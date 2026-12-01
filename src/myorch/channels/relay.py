@@ -30,6 +30,10 @@ from myorch.runs import flow_inputs_of, inherited_labels, label_index, run_label
 from myorch.storage.base import run_dir, step_dir
 from myorch.storage.events import EventLog, LoggedEvent, OutputChunk
 
+class NotAllowed(ValueError):
+    """The person may not act on this run (RunState.deciders: its initiator and the project's approvers)."""
+
+
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 log = logging.getLogger(__name__)
 REQUEST_FILE = "docs/external/request.md"
@@ -232,7 +236,8 @@ class Relay:
     async def reply(self, run_id: str, step: str, text: str, *, via: str, account: str) -> None:
         if not (text or "").strip():
             raise ValueError("The reply cannot be empty.")
-        await tc.reply(self.client, check_run_id(run_id), step, text)
+        await self.decider(run_id, via=via, account=account)
+        await tc.reply(self.client, run_id, step, text)
 
     async def write_attachment(self, run_id: str, data: bytes, ext: str) -> str:
         """Save an image the user attached to a message into the run's workspace; returns its path there.
@@ -242,21 +247,32 @@ class Relay:
         await asyncio.to_thread(self.store.write_run_file, check_run_id(run_id), rel, data)
         return rel
 
+    async def decider(self, run_id: str, *, via: str, account: str) -> str:
+        """The person behind the account, if they may act on the run (answer, approve, reject, send back,
+        cancel, re-run); else NotAllowed. The engine checks approvals again (workflow signals)."""
+        person = self.person(via, account)
+        state = await tc.get_status(self.client, check_run_id(run_id))
+        if state is not None and not state.may_decide(person):
+            who = ", ".join(sorted(state.deciders() or []))
+            raise NotAllowed(f"{person} may not act on this run: only its initiator and the project's approvers ({who}) may.")
+        return person
+
     async def approve(self, run_id: str, step: str, *, via: str, account: str) -> None:
-        await tc.approve(self.client, check_run_id(run_id), step, self.person(via, account))
+        await tc.approve(self.client, run_id, step, await self.decider(run_id, via=via, account=account))
 
     async def reject(self, run_id: str, step: str, *, via: str, account: str) -> None:
-        await tc.reject(self.client, check_run_id(run_id), step, self.person(via, account))
+        await tc.reject(self.client, run_id, step, await self.decider(run_id, via=via, account=account))
 
     async def request_changes(self, run_id: str, step: str, text: str, *, via: str, account: str) -> None:
-        await tc.request_changes(self.client, check_run_id(run_id), step, self.person(via, account), text)
+        await tc.request_changes(self.client, run_id, step, await self.decider(run_id, via=via, account=account), text)
 
     async def cancel(self, run_id: str, *, via: str, account: str) -> None:
-        await tc.cancel(self.client, check_run_id(run_id))
+        await self.decider(run_id, via=via, account=account)
+        await tc.cancel(self.client, run_id)
 
     async def resume(self, run_id: str, steps: list[str] | None, *, via: str, account: str) -> list[str]:
         """Continue a failed or cancelled run from its failed steps (all of them, or `steps`)."""
-        return await tc.resume_run(self.client, check_run_id(run_id), steps, self.person(via, account))
+        return await tc.resume_run(self.client, run_id, steps, await self.decider(run_id, via=via, account=account))
 
     # ---- content: myorch -> adapters --------------------------------------------------
 

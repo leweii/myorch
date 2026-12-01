@@ -166,7 +166,7 @@ def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None
             if lp["status"] == "waiting_input" and lp["question"]:
                 waiting.append({"step": lid, "kind": "loop", "text": lp["question"]["question"],
                                 "options": lp["question"]["options"]})
-    mandate = {k: started.get(k) for k in ("initiator", "initiator_aliases", "requested_at", "source")} if started else None
+    mandate = {k: started.get(k) for k in ("initiator", "initiator_aliases", "requested_at", "source", "deciders")} if started else None
     return {"flow": started.get("flow") or flow.flow, "role": started.get("role") or flow.kind, "status": status, "inputs": started.get("inputs") or {},
             "project": started.get("project") or None, "mandate": mandate, "tree": tree, "waiting": waiting,
             "said": said, "finished": finished, "source": "events"}

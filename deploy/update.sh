@@ -19,7 +19,12 @@
 # - Every successful deploy is a local tag deploy-<UTC time>; `git tag -l 'deploy-*'` is the history.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-URL=${MYORCH_URL:-http://127.0.0.1:8800}
+envval() { [ -f deploy/.env ] && sed -n "s/^$1=//p" deploy/.env | tail -1 || true; }
+ui_port=$(envval MYORCH_UI_PORT)
+URL=${MYORCH_URL:-http://127.0.0.1:${ui_port:-8800}}
+# With console sign-in on (channels/auth.py) the API needs a personal token: MYORCH_TOKEN, or the file
+# deploy/secrets/update-token (chmod 600). It reaches python through the environment, not the command line.
+export MYORCH_TOKEN=${MYORCH_TOKEN:-$(cat deploy/secrets/update-token 2>/dev/null || true)}
 WAIT_MAX=${WAIT_MAX:-21600}
 COMPOSE=(docker compose -f deploy/compose.yaml)
 check=false; [ "${1:-}" = "--check" ] && check=true
@@ -48,7 +53,9 @@ busy() {  # how many runs are in the way; prints them
   python3 - "$URL" "$strict" <<'PY'
 import json, sys, urllib.request
 url, strict = sys.argv[1], sys.argv[2] == "true"
-get = lambda p: json.load(urllib.request.urlopen(url + p, timeout=30))
+import os
+auth = {"Authorization": "Bearer " + os.environ["MYORCH_TOKEN"]} if os.environ.get("MYORCH_TOKEN") else {}
+get = lambda p: json.load(urllib.request.urlopen(urllib.request.Request(url + p, headers=auth), timeout=30))
 def running_steps(node):
     if isinstance(node, dict):
         if "attempts" in node and node.get("status") == "running":

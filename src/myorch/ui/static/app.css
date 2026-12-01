@@ -801,3 +801,22 @@ button.add:hover { background: var(--hover); color: var(--accent); }
 kbd { display: inline-block; min-width: 20px; padding: 1px 6px; font: 500 11.5px/18px var(--mono); text-align: center; color: var(--text-strong);
   background: var(--well); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 5px; }
 @media (max-width: 640px) { .keysdlg .kd-groups { grid-template-columns: 1fr; } }
+
+/* your profile and notifications (me.js) */
+#meta.me-link { cursor: pointer; border-radius: var(--r-md); padding: 1px 6px; margin-left: -6px; }
+#meta.me-link:hover, #meta.me-link:focus-visible { background: var(--well); color: var(--text-strong); }
+.medlg { width: min(620px, 94vw); }
+.medlg form { max-height: 86vh; overflow: auto; }
+.medlg h4 { margin: 18px 0 6px; font-size: 12.5px; font-weight: 600; color: var(--text-faint); }
+.me-notify { display: grid; gap: 6px; }
+.me-state { margin: -2px 0 4px 22px; }
+.me-state.off { color: var(--warn-text, var(--text-faint)); }
+.me-tokens { display: grid; gap: 6px; }
+.me-tokens .row { display: flex; gap: 8px; align-items: center; }
+.me-tokens .row input { flex: 1; }
+.me-token { display: flex; gap: 10px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.me-token > span:first-child { font-weight: 600; }
+.me-token .muted { flex: 1; }
+.me-fresh { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--well); }
+.me-fresh code { display: block; margin-top: 4px; word-break: break-all; user-select: all; font-family: var(--mono); }
+

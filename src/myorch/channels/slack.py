@@ -314,10 +314,11 @@ class SlackState:
 
 class SlackAdapter:
     def __init__(self, relay, data_root: Path, config_dir: Path, kb_root: Path, *,
-                 bot_token: str, app_token: str, console_url: str, web=None) -> None:
+                 bot_token: str, app_token: str, console_url: str, web=None, profiles=None) -> None:
         from slack_sdk.web.async_client import AsyncWebClient
 
         self.relay = relay
+        self.profiles = profiles  # channels/auth.py AuthStore: a person can turn Slack messages off
         self.config_dir = config_dir
         self.kb_root = kb_root
         self.state = SlackState(data_root / "slack" / "state.json")
@@ -376,9 +377,12 @@ class SlackAdapter:
     async def handle_event(self, e: dict[str, Any]) -> None:
         kind, rid = e["kind"], e["run_id"]
         if kind == "run_started":
-            user = self.slack_user(e["data"].get("initiator", ""))
+            initiator = e["data"].get("initiator", "")
+            user = self.slack_user(initiator)
             if not user:
                 return  # the initiator has no Slack account: this run stays out of Slack
+            if self.profiles is not None and not self.profiles.profile(initiator).get("slack", True):
+                return  # they turned Slack messages off in their profile (console)
             conv = await self.web.conversations_open(users=user)
             channel = conv["channel"]["id"]
             text, blocks = root_message(e, self.console)

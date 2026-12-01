@@ -61,6 +61,11 @@ def calls(monkeypatch):
         return [("r1", "RUNNING"), ("r2", "TERMINATED")]
 
     monkeypatch.setattr(relay_mod.tc, "list_runs", list_runs)
+
+    async def get_status(client, run_id):  # no engine state: the decider check has nothing to refuse
+        return None
+
+    monkeypatch.setattr(relay_mod.tc, "get_status", get_status)
     return seen
 
 

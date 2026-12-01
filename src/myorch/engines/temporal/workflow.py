@@ -514,22 +514,25 @@ class FlowWorkflow:
 
     @workflow.signal
     def approve(self, inp: ApproveInput) -> None:
+        # Only the run's deciders (RunState.deciders: initiator and project approvers); the relay refuses
+        # the others before signalling, this is the engine's own check (the CLI signals directly).
         inst = self._state.instances.get(inp.step_id) if self._state else None
-        if inst is not None and inst.status == "waiting_approval":
+        if inst is not None and inst.status == "waiting_approval" and self._state.may_decide(inp.approver):
             self._approvals.setdefault(inp.step_id, set()).add(inp.approver)
             inst.approvals = sorted(self._approvals[inp.step_id])  # visible to status while waiting
 
     @workflow.signal
     def reject(self, inp: ApproveInput) -> None:
         inst = self._state.instances.get(inp.step_id) if self._state else None
-        if inst is not None and inst.status == "waiting_approval":
+        if inst is not None and inst.status == "waiting_approval" and self._state.may_decide(inp.approver):
             self._rejected[inp.step_id] = inp.approver
 
     @workflow.signal
     def request_changes(self, inp: ChangesInput) -> None:
         # Only while the gate waits, only at gates that configure approval.changes, first request wins.
         inst = self._state.instances.get(inp.step_id) if self._state else None
-        if inst is None or inst.status != "waiting_approval" or inp.step_id in self._changes or not inp.text.strip():
+        if inst is None or inst.status != "waiting_approval" or inp.step_id in self._changes or not inp.text.strip() \
+                or not self._state.may_decide(inp.approver):
             return
         approval = self._state.step_of(inp.step_id).approval  # type: ignore[union-attr]
         if approval is not None and approval.changes is not None:

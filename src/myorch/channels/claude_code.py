@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from myorch.storage.base import turn_log_order
+from myorch.storage.events import token_header
 
 log = logging.getLogger("myorch.claude_code")
 SERVER = {"name": "myorch", "version": "0.1.0"}
@@ -193,7 +194,8 @@ class Myorch:
 
         self.url = url.rstrip("/")
         host = self.url.split("://", 1)[-1].split("/", 1)[0]
-        self.headers = {"Host": host, "X-Myorch-UI": "1", "X-Myorch-Via": VIA}
+        # With console sign-in on, MYORCH_TOKEN (a personal token) says who; a token never approves.
+        self.headers = {"Host": host, "X-Myorch-UI": "1", "X-Myorch-Via": VIA, **token_header()}
         self.http = aiohttp.ClientSession(headers=self.headers, timeout=aiohttp.ClientTimeout(total=None, sock_read=60))
 
     async def get(self, endpoint: str, /, **params: Any) -> Any:

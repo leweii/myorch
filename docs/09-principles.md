@@ -95,6 +95,7 @@ Messages and documents are only inputs to a decision; they cannot change the aut
 - The mandate is written to `.myorch/mandate.json`.
 - When the delivery step (`deliver`) finds HEAD differs from the approved commit, it refuses to push (exit code 3) and requires a new run and a new approval.
 - `require_initiator` (default true) requires the initiator to be one of the approvers.
+- Only the run's deciders may approve: its initiator and the project's `approvers`, fixed at start with the project config (`RunState.deciders`). Approvals from anyone else do not count, and their rejections and change requests are ignored. The same people answer questions, cancel and re-run.
 - An agent's approval does not count. Approval comes only from people: the buttons in the console or Slack, or the CLI.
 
 ## 9. Changes stay on this machine until approved
@@ -110,6 +111,8 @@ The project pack's `review` has a single value, `local`. The `deliver` fragment 
 People interact in the local console: start, reply, approve, review changes. Since 2026-11-05 they can also start, reply and approve in Slack direct messages (the user asked for it). Both sides are platform adapters on the channel layer and show the same run. When you answer a question on one side, the question on the other side is marked **Replied**. Approvals work the same way.
 
 When interaction is spread over GitHub, terminals and web pages, people have to hunt for "where is something waiting for me". So every entry point is only a view of the same run state and keeps no state of its own. Things that need a person (questions, approvals) send notifications, so people do not have to look for them.
+
+With sign-in on (`channels/auth.py`), every person sees every run, but only a run's initiator and the project's approvers can act on it, and each person gets notifications only for what they can act on and for runs they started.
 
 No agent relays between people and the run: what you write goes to the run unchanged, and write operations are buttons. The final decision stays with people, and untrusted content cannot change a button.
 

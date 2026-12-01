@@ -529,8 +529,23 @@ class RunState(BaseModel):
             return None
         return render_template(approval.subject, self.context(self.instances[iid]))
 
+    def deciders(self) -> set[str] | None:
+        """Who may answer, approve, reject, send back, cancel or re-run this run: its initiator (with
+        their other accounts) and the project's approvers, as fixed when the run started. None when
+        the run has no mandate or no known initiator ("unknown": started without one, e.g. a run from
+        before mandates or a bare engine client): anyone, as before."""
+        if self.mandate is None or self.mandate.initiator in ("", "unknown"):
+            return None
+        return {self.mandate.initiator, *self.mandate.initiator_aliases, *((self.project or {}).get("approvers") or [])}
+
+    def may_decide(self, person: str) -> bool:
+        deciders = self.deciders()
+        return deciders is None or person in deciders
+
     def approval_missing(self, iid: str, approvers: set[str]) -> str | None:
-        """None when the given approvers satisfy the gate, else what is still missing."""
+        """None when the given approvers satisfy the gate, else what is still missing. Approvals from
+        people who may not decide this run (deciders()) do not count."""
+        approvers = {a for a in approvers if self.may_decide(a)}
         needed = self.approvals_required(iid)
         approval = self.step_of(iid).approval
         missing = []

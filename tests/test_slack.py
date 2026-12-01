@@ -97,6 +97,16 @@ async def test_a_run_of_someone_without_a_slack_account_stays_out_of_slack(adapt
     assert adapter.web.calls == []
 
 
+
+async def test_a_person_who_turned_slack_off_gets_no_messages(adapter, tmp_path):
+    from myorch.channels.auth import AuthStore
+
+    adapter.profiles = AuthStore(tmp_path / "auth.db")
+    adapter.profiles.save_profile("jakobhe", {"slack": False})
+    await start_run(adapter)
+    await adapter.handle_event(ev("question", "analyze", question="?", options=[]))
+    assert adapter.web.calls == []
+
 async def test_progress_is_one_message_edited_in_place(adapter):
     await start_run(adapter)
     await adapter.handle_event(ev("step_started", "sync-master"))

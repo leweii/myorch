@@ -25,6 +25,8 @@ x-myorch: &myorch
     MYORCH_VERTEX_REGION: ${MYORCH_VERTEX_REGION:-global}
     # Extra Host values the console accepts (host:port, comma-separated), with MYORCH_UI_BIND below.
     MYORCH_UI_ALLOWED_HOSTS: ${MYORCH_UI_ALLOWED_HOSTS:-}
+    # The address people open (e.g. https://192.168.11.15): GitHub sign-in's callback and links in Slack.
+    MYORCH_PUBLIC_URL: ${MYORCH_PUBLIC_URL:-}
     # Who the console and the CLI act as (getpass.getuser() reads USER / LOGNAME): the host's user,
     # as in channels.yaml identities, not root. Set MYORCH_USER when compose runs without a login shell.
     USER: ${MYORCH_USER:-${USER:-}}
@@ -135,6 +137,10 @@ services:
     env_file:
       - path: ${MYORCH_SECRETS_DIR:-./secrets}/slack.env
         required: false
+      # GitHub sign-in (channels/auth.py): MYORCH_GITHUB_CLIENT_ID and MYORCH_GITHUB_CLIENT_SECRET. Without the
+      # file the console has no sign-in and acts as MYORCH_USER, as on a single-user machine.
+      - path: ${MYORCH_SECRETS_DIR:-./secrets}/github-oauth.env
+        required: false
     # Same port inside and out: the console only accepts Host 127.0.0.1:<its port> (DNS rebinding).
     command: [ui, --host, 0.0.0.0, --port, "${MYORCH_UI_PORT:-8800}"]
     ports:
@@ -143,5 +149,22 @@ services:
       init: { condition: service_completed_successfully }
       temporal: { condition: service_started }
 
+  # HTTPS for the console on a LAN address (deploy/Caddyfile). Only with COMPOSE_PROFILES=https in deploy/.env.
+  https:
+    image: caddy:2.10-alpine
+    profiles: [https]
+    environment:
+      MYORCH_PUBLIC_HOST: ${MYORCH_PUBLIC_HOST:-localhost}
+      MYORCH_UI_PORT: ${MYORCH_UI_PORT:-8800}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    ports:
+      - ${MYORCH_HTTPS_BIND:-127.0.0.1}:${MYORCH_HTTPS_PORT:-443}:443
+    depends_on:
+      ui: { condition: service_started }
+    restart: unless-stopped
+
 volumes:
   gateway-state:
+  caddy-data:

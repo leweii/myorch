@@ -27,6 +27,7 @@ import yaml
 
 from myorch.attachments import (ATTACH_DIR, ATTACH_MARK, ATTACH_PATH, MAX_ATTACH, MAX_ATTACH_BYTES, attach_block,  # noqa: F401
                                check_images, new_path, sniff_image)
+from myorch.channels.auth import acting_kind, acting_user
 from myorch.core.flow import role_of
 from myorch.core.inputs import role_view
 
@@ -82,7 +83,7 @@ class Service:
         self.relay = relay
         self.config = config
         self.kb_root = kb_root
-        self.user = user
+        self.default_user = user  # without login (channels/auth.py) every request acts as this person
         self.log_dir = log_dir
         self._requests: dict[str, str | None] = {}  # run id -> request.md text (it never changes)
         self._events: dict[str, list[LoggedEvent]] = {}  # run id -> its events so far (appended by seq)
@@ -93,6 +94,34 @@ class Service:
         self.state_errors: dict[str, str] = {}  # run id -> why it could not be read
         self._knowledge: dict[str, list[dict[str, Any]]] = {}  # run id -> Mandate.knowledge
         self._catalog: dict[str, tuple[float, list[dict[str, Any]]]] = {}  # project -> knowledge catalog
+
+    @property
+    def user(self) -> str:
+        """Who the current request acts as: the signed-in person (channels/auth.py), else the host's user."""
+        return acting_user(self.default_user)
+
+    def deciders(self, view: dict[str, Any]) -> set[str] | None:
+        """Who may act on a run (RunState.deciders), from its run view. A run started before run_started
+        carried them: its initiator and aliases plus the project's approvers as the pack has them now.
+        None: unknown (no mandate), anyone."""
+        m = view.get("mandate") or {}
+        if m.get("deciders"):
+            return set(m["deciders"])
+        if not m.get("initiator"):
+            return None
+        approvers: list[str] = []
+        if view.get("project"):
+            from myorch import project as projects
+
+            try:
+                approvers = projects.load_project(self.kb_root, view["project"]).approvers
+            except Exception:  # a broken or removed pack: the initiator alone
+                approvers = []
+        return {m["initiator"], *(m.get("initiator_aliases") or []), *approvers}
+
+    def can_act(self, view: dict[str, Any]) -> bool:
+        d = self.deciders(view)
+        return d is None or self.user in d
 
     # ---- reading through the relay ------------------------------------------------------
 
@@ -152,7 +181,8 @@ class Service:
             if v is None:
                 continue
             prog[rid] = runview.progress(v)
-            if any(r["run_id"] == rid for r in recent):
+            # Signed in (channels/auth.py): only what this person may act on waits on them.
+            if any(r["run_id"] == rid for r in recent) and (acting_kind() == "local" or self.can_act(v)):
                 inbox += [{**w, "run_id": rid, "project": v.get("project"), "flow": v.get("flow")} for w in v["waiting"]]
         return {"runs": [{**r, **({"progress": prog[r["run_id"]]} if r["run_id"] in prog else {})} for r in rows],
                 "inbox": inbox, "volume_error": self.volume_error}

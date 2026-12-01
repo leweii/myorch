@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import getpass
 import logging
 import os
 from pathlib import Path
@@ -20,7 +21,8 @@ from pathlib import Path
 from starlette.applications import Starlette
 from starlette.routing import Mount
 
-from myorch.channels.http import create_channel_app
+from myorch.channels.auth import AuthGate, AuthSettings, AuthStore
+from myorch.channels.http import allowed_hosts, create_channel_app
 from myorch.channels.model import load_config
 from myorch.channels.relay import Relay
 from myorch.channels.slack import SlackAdapter, tokens_from_env
@@ -34,6 +36,8 @@ def create_serve_app(*, client, store, config: Path, kb_root: Path, data_root: P
     from myorch.ui.app import create_app as create_console_app
 
     cfg = load_config(config / "channels.yaml")
+    settings = AuthSettings.from_env()  # GitHub login when configured (channels/auth.py); raises on half a config
+    auth = AuthStore(data_root / "auth.db")
     events = EventLog(data_root / "events.db")
     relay = Relay(client, store, events, config, kb_root, cfg)
     watchdog = Watchdog(relay, store, data_root / "watchdog.json", WatchdogConfig(**cfg.watchdog))
@@ -44,7 +48,8 @@ def create_serve_app(*, client, store, config: Path, kb_root: Path, data_root: P
     tokens = tokens_from_env()
     if tokens:  # the Slack adapter (channels/slack.py), only with both tokens (deploy/secrets/slack.env)
         slack = SlackAdapter(relay, data_root, config, kb_root, bot_token=tokens[0], app_token=tokens[1],
-                             console_url=os.environ.get("MYORCH_CONSOLE_URL", f"http://127.0.0.1:{port}/"))
+                             console_url=os.environ.get("MYORCH_CONSOLE_URL", settings.public_url or f"http://127.0.0.1:{port}/"),
+                             profiles=auth)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
@@ -57,5 +62,10 @@ def create_serve_app(*, client, store, config: Path, kb_root: Path, data_root: P
             for t in tasks:
                 t.cancel()
 
-    return Starlette(routes=[Mount("/channel", app=create_channel_app(relay, port)), Mount("/", app=console)],
-                     lifespan=lifespan)
+    app = Starlette(routes=[Mount("/channel", app=create_channel_app(relay, port)), Mount("/", app=console)],
+                    lifespan=lifespan)
+    if settings.enabled:
+        log.info("GitHub login on: %s", settings.public_url)
+    # Always wrapped: without login it only serves /auth/me (profile, notification settings) for the host's user.
+    return AuthGate(app, settings=settings, store=auth, cfg=cfg, default_user=os.environ.get("MYORCH_USER") or getpass.getuser(),
+                    allowed_hosts=allowed_hosts(port))  # type: ignore[return-value]

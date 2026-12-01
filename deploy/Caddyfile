@@ -1,0 +1,19 @@
+# HTTPS in front of the console (deploy/compose.yaml, service https; COMPOSE_PROFILES=https).
+# Browser notifications and the sign-in cookie need a secure origin; a LAN address over plain http is not one.
+# `tls internal`: Caddy's own certificate authority, kept in the caddy-data volume. Each person trusts its
+# root certificate once (deploy/README.md, "HTTPS and sign-in").
+{
+	auto_https disable_redirects
+	skip_install_trust
+	admin off
+}
+
+https://{$MYORCH_PUBLIC_HOST} {
+	tls internal
+	encode gzip
+	reverse_proxy ui:{$MYORCH_UI_PORT} {
+		# The console checks Host (DNS rebinding): it sees the address people open, as Caddy received it.
+		header_up Host {host}
+		flush_interval -1
+	}
+}

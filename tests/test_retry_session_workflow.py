@@ -128,13 +128,14 @@ async def wait_for(h, pred):
     raise AssertionError("the run never got there")
 
 
-async def run_flow(client: Client, runner: Runner, flow: str = FLOW, store: Store | None = None, drive=None):
+async def run_flow(client: Client, runner: Runner, flow: str = FLOW, store: Store | None = None, drive=None,
+                   initiator: str = "unknown"):
     queue = f"q-{uuid.uuid4().hex[:8]}"
     acts = Activities(store or Store(), runner, actions=None)
     with ThreadPoolExecutor(max_workers=4) as executor:
         async with Worker(client, task_queue=queue, workflows=[FlowWorkflow], activities=acts.all(),
                           activity_executor=executor, workflow_runner=UnsandboxedWorkflowRunner()):
-            h = await client.start_workflow(FlowWorkflow.run, FlowInput(flow_yaml=flow),
+            h = await client.start_workflow(FlowWorkflow.run, FlowInput(flow_yaml=flow, initiator=initiator),
                                             id=f"t-{uuid.uuid4().hex[:8]}", task_queue=queue)
             if drive is not None:
                 await drive(h)
@@ -208,6 +209,27 @@ async def test_a_change_request_keeps_counting_attempts(client):
     assert risk_attempts(runner) == [1, 2, 3]  # the second visit is attempt 3 in logs and sessions
     risk = state.instances["risk"]
     assert (risk.attempts, risk.attempts_before) == (1, 2)  # people see attempt 1 of this visit
+    await replay(history)
+
+
+async def outsiders_then_initiator(h):
+    """Someone who is neither the initiator nor a project approver rejects, sends back and approves:
+    the engine ignores all three (RunState.deciders). Then the initiator approves."""
+    await wait_for(h, lambda s: s.instances["human"].status == "waiting_approval")
+    await h.signal(FlowWorkflow.reject, ApproveInput(step_id="human", approver="mallory"))
+    await h.signal(FlowWorkflow.request_changes, ChangesInput(step_id="human", approver="mallory", text="redo it"))
+    await h.signal(FlowWorkflow.approve, ApproveInput(step_id="human", approver="mallory"))
+    await asyncio.sleep(0.3)
+    s = await h.query(FlowWorkflow.status)
+    assert s.instances["human"].status == "waiting_approval" and s.instances["human"].approvals == []
+    assert not (s.approvals.get("human") and s.approvals["human"].changes)
+    await h.signal(FlowWorkflow.approve, ApproveInput(step_id="human", approver="alice"))
+
+
+async def test_only_deciders_count_at_the_gate(client):
+    state, history = await run_flow(client, Runner(), CHANGES_FLOW, drive=outsiders_then_initiator, initiator="alice")
+    assert state.status == "succeeded"
+    assert state.approvals["human"].approvers == ["alice"]
     await replay(history)
 
 

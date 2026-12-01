@@ -228,6 +228,23 @@ def test_initiator_aliases_count_as_the_initiator():
     assert "initiator leweii" in s.approval_missing("human", {"bob"})
 
 
+
+def test_only_the_initiator_and_project_approvers_decide():
+    from myorch.core.run import Mandate
+    flow = FLOW.replace(
+        'approval: {when: "steps.verify.outputs.blocking == 0", count: "steps.implement.outputs.approvers"}',
+        'approval: {count: 2}')
+    s = RunState.create("r1", flow, {"task": "t"}, project={"name": "p", "approvers": ["alice", "carol"]})
+    assert s.deciders() is None and s.may_decide("anyone")  # no mandate yet (a run from before mandates)
+    s.mandate = Mandate(initiator="alice", initiator_aliases=["al"], requested_at="t0", request={}, flow={"name": "d", "sha256": "x"})
+    assert s.deciders() == {"alice", "al", "carol"}
+    assert s.may_decide("carol") and not s.may_decide("bob")
+    assert s.approval_missing("human", {"alice", "bob"}) == "1 more approval(s) needed"  # bob's does not count
+    assert s.approval_missing("human", {"alice", "carol"}) is None
+    s2 = RunState.create("r2", flow, {"task": "t"})  # no project: the initiator alone
+    s2.mandate = s.mandate
+    assert s2.deciders() == {"alice", "al"}
+
 def test_failure_escalation_question_and_replies():
     from myorch.core.run import failure_question, failure_reason, parse_failure_reply
     from myorch.core.types import StepResult

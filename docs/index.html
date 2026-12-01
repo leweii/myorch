@@ -2281,6 +2281,7 @@ Docker volume myorch-artifacts   ④ Runtime files: workspaces, snapshots, cache
     <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/relay.py">relay.py</a>             Relay layer: events, commands, contents
     <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/http.py">http.py</a>              HTTP and SSE interface of the relay layer (/channel)
     <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/model.py">model.py</a>             channels.yaml: identity mapping, Watchdog settings
+    <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/auth.py">auth.py</a>              Sign-in: GitHub OAuth, sessions, personal tokens, profiles; who a request acts as
     <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/serve.py">serve.py</a>             myorch serve: relay layer + console + Slack adapter + Watchdog
     <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/slack.py">slack.py</a>             Slack adapter: DM threads, questions, approval buttons, starting runs with /myorch
     <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/claude_code.py">claude_code.py</a>       Claude Code channel: local MCP server, pushes events, provides tools (a separate process)
@@ -2725,6 +2726,11 @@ channels.yaml            Identity mapping (who is which account on which platfor
 <td>myorch serve</td>
 </tr>
 <tr>
+<td><code>auth.db</code></td>
+<td>Sign-in sessions and personal tokens (hashed), and each person's profile</td>
+<td>myorch serve</td>
+</tr>
+<tr>
 <td><code>learn/&lt;project&gt;/takeaways.json</code></td>
 <td>Takeaways learn has already read</td>
 <td>Host action <code>takeaways-learned</code></td>
@@ -2966,9 +2972,13 @@ channels.yaml            Identity mapping (who is which account on which platfor
 <ul>
 <li>The console is the web adapter of the channel layer. It neither calls Temporal directly nor reads the volume directly; all reads and writes go through <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/relay.py"><code>channels/relay.py</code></a>. The run state is built from events by <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/ui/runview.py"><code>ui/runview.py</code></a>, and the browser receives new events through SSE (<code>/channel/events</code>). Old runs without detailed events fall back to a Temporal query for now.</li>
 <li>There is no agent in the console. A run's tab is its conversation. The first message you write is the request, and its original text is written to <code>docs/external/request.md</code>. Later messages are sent unchanged to the step that is asking.</li>
-<li>Approvals are buttons. The approver is the local user. In compose, the container gets the host's user name (<code>USER</code>, <code>LOGNAME</code>), so it is not <code>root</code>.</li>
+<li>Approvals are buttons. Who presses them:</li>
+<li>Without sign-in (a single-user machine), every request acts as the local user. In compose, the container gets the host's user name (<code>USER</code>, <code>LOGNAME</code>, from <code>MYORCH_USER</code>), so it is not <code>root</code>.</li>
+<li>With GitHub sign-in configured (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/auth.py"><code>channels/auth.py</code></a>), every request needs a person, including requests to <code>127.0.0.1</code>: a browser session from signing in with GitHub, or a personal token for programs. A GitHub login is a person only when <code>channels.yaml</code> identities lists it. Tokens can never approve, reject or request changes. Setup: <a href="https://github.com/leweii/myorch/blob/main/deploy/README.md#https-and-sign-in">deploy/README.md, HTTPS and sign-in</a>; design: <a href="https://github.com/leweii/myorch/blob/main/docs/notes/2026-12-01-console-login.md">notes/2026-12-01-console-login.md</a>.</li>
+<li>Either way, only a run's deciders may answer it, approve, reject, request changes, cancel or re-run: its initiator and the project's <code>approvers</code> (<code>RunState.deciders</code> in <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/core/run.py"><code>core/run.py</code></a>). The relay refuses the others, the engine ignores their approvals, and the console shows the run read-only to them. <strong>Waiting on you</strong> lists only what the signed-in person may act on.</li>
+<li>Each person sets their display name, email and notifications in the console (click your name at the bottom left). While the console is open in a tab you are not looking at, a new question or approval that waits on you, or the end of a run you started, shows as a browser notification. Browsers allow notifications only on https or localhost.</li>
 <li>What the console shows comes from the run and is not trusted. The console has these protections:</li>
-<li>Host must be <code>127.0.0.1:&lt;port&gt;</code> or <code>localhost:&lt;port&gt;</code>, against DNS rebinding.</li>
+<li>Host must be <code>127.0.0.1:&lt;port&gt;</code>, <code>localhost:&lt;port&gt;</code> or a value in <code>MYORCH_UI_ALLOWED_HOSTS</code>, against DNS rebinding.</li>
 <li>Every POST must carry the <code>X-Myorch-UI</code> header, against cross-site requests.</li>
 <li>Markdown rendering does not keep raw HTML, and links may only be http(s) or relative paths.</li>
 <li>CSP allows only scripts under <code>/static</code>.</li>
@@ -3332,7 +3342,7 @@ uv run lint-imports    # checks the layer dependencies
 </code></pre>
 <p>After changing <a class="code" href="https://github.com/leweii/myorch/tree/main/src"><code>src/</code></a>: run the tests, then rebuild and restart the worker and the console. When you change the workflow's deterministic logic (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/engines/temporal/workflow.py"><code>engines/temporal/workflow.py</code></a> or <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/core/run.py"><code>core/run.py</code></a>), old runs that have not finished may fail to replay. See <a href="#10-conventions--code">10. Conventions</a> and <a href="#ch-11-troubleshooting">11. Troubleshooting</a>.</p>
 <h2 id="04-setup--46-running-with-docker-compose">4.6 Running with docker compose</h2>
-<p>For the services in compose, who calls whom and the start order, see <a href="#02-services--services-in-docker-compose">2. Services and dependencies</a>. Sandboxes are still containers on the host's Docker. Only used on macOS; Linux hosts are not tested yet.</p>
+<p>For the services in compose, who calls whom and the start order, see <a href="#02-services--services-in-docker-compose">2. Services and dependencies</a>. Sandboxes are still containers on the host's Docker. The everyday environment is macOS; a Linux host also works with one extra setting (deploy/README.md, Known limitations).</p>
 <p>How the commands on the host and compose divide the work:</p>
 <ul>
 <li><code>uv run myorch ...</code> on the host works as usual: it connects to the Temporal published at <code>127.0.0.1:7233</code>, reads and writes the volume through the host's Docker, and reads the event log through the console.</li>
@@ -6040,6 +6050,7 @@ steps:
 <li>The mandate is written to <code>.myorch/mandate.json</code>.</li>
 <li>When the delivery step (<code>deliver</code>) finds HEAD differs from the approved commit, it refuses to push (exit code 3) and requires a new run and a new approval.</li>
 <li><code>require_initiator</code> (default true) requires the initiator to be one of the approvers.</li>
+<li>Only the run's deciders may approve: its initiator and the project's <code>approvers</code>, fixed at start with the project config (<code>RunState.deciders</code>). Approvals from anyone else do not count, and their rejections and change requests are ignored. The same people answer questions, cancel and re-run.</li>
 <li>An agent's approval does not count. Approval comes only from people: the buttons in the console or Slack, or the CLI.</li>
 </ul>
 <h2 id="09-principles--9-changes-stay-on-this-machine-until-approved">9. Changes stay on this machine until approved</h2>
@@ -6049,6 +6060,7 @@ steps:
 <h2 id="09-principles--10-people-see-one-and-the-same-run">10. People see one and the same run</h2>
 <p>People interact in the local console: start, reply, approve, review changes. Since 2026-11-05 they can also start, reply and approve in Slack direct messages (the user asked for it). Both sides are platform adapters on the channel layer and show the same run. When you answer a question on one side, the question on the other side is marked <strong>Replied</strong>. Approvals work the same way.</p>
 <p>When interaction is spread over GitHub, terminals and web pages, people have to hunt for "where is something waiting for me". So every entry point is only a view of the same run state and keeps no state of its own. Things that need a person (questions, approvals) send notifications, so people do not have to look for them.</p>
+<p>With sign-in on (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/auth.py"><code>channels/auth.py</code></a>), every person sees every run, but only a run's initiator and the project's approvers can act on it, and each person gets notifications only for what they can act on and for runs they started.</p>
 <p>No agent relays between people and the run: what you write goes to the run unchanged, and write operations are buttons. The final decision stays with people, and untrusted content cannot change a button.</p>
 <p>A local Claude Code session can also connect (the Claude Code channel). It is an independent actor, not an intermediary between people and the run: it can read logs, start flows and answer questions, but it cannot approve. Only people approve, in the console or Slack, and the channel interface also rejects approvals sent by an agent.</p>
 <p>The code is in <a class="code" href="https://github.com/leweii/myorch/tree/main/src/myorch/ui"><code>src/myorch/ui/</code></a> and <a class="code" href="https://github.com/leweii/myorch/tree/main/src/myorch/channels"><code>src/myorch/channels/</code></a>. The CLI keeps the same capabilities for scripts and troubleshooting. GitHub only gets the pushed branch; whether to open a PR and whether to merge is up to people.</p>

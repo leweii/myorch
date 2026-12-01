@@ -152,6 +152,39 @@ After that, http://127.0.0.1:8800/ on this computer is the new machine's console
 
 If a forward is not practical, the console can be published on a LAN address instead (in `deploy/.env`): `MYORCH_UI_BIND=0.0.0.0` and `MYORCH_UI_ALLOWED_HOSTS=<address>:<port>`, the Host the browser sends (comma-separated for several). The console has no login: anyone who can reach that address can start, answer and approve runs, so do this only on a network you trust. The Host check still rejects every other name, so DNS rebinding stays blocked. Keep Temporal (7233, and its UI on 8233) and the gateway (17671) off the LAN: both are unauthenticated and give full control.
 
+## HTTPS and sign-in
+
+For a machine several people use over the network (for example a server). People sign in with GitHub; only a run's initiator and its project's approvers can act on it; each person gets their own notifications. Without this the console has no login and acts as `MYORCH_USER`, which is right for a single-user machine reached through an SSH forward. Design: [docs/notes/2026-12-01-console-login.md](../docs/notes/2026-12-01-console-login.md).
+
+1. **People.** Everyone who may sign in is a person in `channels.yaml` with their GitHub login: `alice: {github: alice-gh, slack: U...}`. A GitHub account not listed there is refused. In each project pack, `approvers:` names the people (as in `channels.yaml`) who may approve that project's runs besides the initiator. Removing someone from `channels.yaml` signs them out and deletes their tokens at the next start of `ui`.
+2. **GitHub OAuth app.** On GitHub: Settings → Developer settings → OAuth Apps → New OAuth App. Homepage URL `https://<address>/`, Authorization callback URL `https://<address>/auth/callback` (the address people open, e.g. `https://192.168.11.15`). Generate a client secret.
+3. **Credentials** (a channel credential: only the `ui` service reads the file):
+   ```sh
+   printf 'MYORCH_GITHUB_CLIENT_ID=%s\nMYORCH_GITHUB_CLIENT_SECRET=%s\n' '<client id>' '<client secret>' > deploy/secrets/github-oauth.env
+   chmod 600 deploy/secrets/github-oauth.env
+   ```
+   With only some of the three values (id, secret, `MYORCH_PUBLIC_URL`) the console refuses to start rather than run without sign-in.
+4. **Settings** in `deploy/.env`. Browser notifications and the sign-in cookie need https, so the `https` service (Caddy, `deploy/Caddyfile`) serves the console on port 443 with its own certificate authority:
+   ```sh
+   COMPOSE_PROFILES=https
+   MYORCH_PUBLIC_HOST=192.168.11.15          # the address people open (an IP address or a name)
+   MYORCH_PUBLIC_URL=https://192.168.11.15
+   MYORCH_HTTPS_BIND=0.0.0.0                 # 443 on the network
+   MYORCH_UI_ALLOWED_HOSTS=192.168.11.15     # the Host the browser sends through Caddy (no port on 443)
+   MYORCH_UI_BIND=127.0.0.1                  # plain http stays on this machine
+   ```
+   Then `docker compose -f deploy/compose.yaml up -d`. `docker compose -f deploy/compose.yaml logs ui` shows `GitHub login on: https://...`.
+5. **Trust the certificate**, once on each computer that opens the console. Copy Caddy's root certificate out of the server, then on a Mac add it to the keychain as trusted (other systems: their certificate store):
+   ```sh
+   docker compose -f deploy/compose.yaml cp https:/data/caddy/pki/authorities/local/root.crt myorch-root.crt   # on the server
+   sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain myorch-root.crt     # on the Mac
+   ```
+   Restart the browser. The root certificate lives in the `myorch_caddy-data` volume; recreating that volume makes a new one, which everyone then trusts again.
+6. **Notifications.** Each person clicks their name at the bottom left of the console: display name, email, which notifications they want, and "Allow in this browser". Notifications show while the console is open in a tab; Slack messages (if on) also reach a closed one.
+7. **Programs** sign in with a personal token (same dialog, Personal tokens). A token acts as its person but can never approve, reject or request changes.
+   - The host CLI and the Claude Code channel: `export MYORCH_TOKEN=mo_...` (and `MYORCH_URL` if the console is not on `http://127.0.0.1:8800`).
+   - `deploy/update.sh`: put a token in `deploy/secrets/update-token` (`chmod 600`); it reads the console's port from `deploy/.env`.
+
 ## Slack
 
 The Slack adapter (`src/myorch/channels/slack.py`) runs in the console process: it sends direct messages to initiators, and handles answers to questions, approvals, and `/myorch` to start a run. For the design, see [docs/notes/2026-11-05-slack-adapter.md](../docs/notes/2026-11-05-slack-adapter.md).

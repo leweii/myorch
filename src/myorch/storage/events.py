@@ -153,11 +153,25 @@ class HttpEventLog:
         if run_id:
             q["run"] = run_id
         try:
-            with urllib.request.urlopen(f"{self.url}/channel/events.json?{urllib.parse.urlencode(q)}", timeout=30) as r:
+            req = urllib.request.Request(f"{self.url}/channel/events.json?{urllib.parse.urlencode(q)}", headers=token_header())
+            with urllib.request.urlopen(req, timeout=30) as r:
                 return [LoggedEvent.model_validate(e) for e in json.loads(r.read())]
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                raise RuntimeError(f"the console ({self.url}) needs a sign-in: create a personal token in the console "
+                                   "(your name at the bottom left, then Tokens) and set MYORCH_TOKEN") from e
+            raise RuntimeError(f"cannot read the event log from the console ({self.url}): HTTP {e.code}") from e
         except (urllib.error.URLError, OSError) as e:
             raise RuntimeError(f"cannot read the event log: the console ({self.url}) does not answer ({e}). Commands on the host read events "
                                "through the console and do not open events.db directly. Start the console first, or run this command in the container") from e
+
+
+def token_header() -> dict[str, str]:
+    """A personal token for the console's API when it requires sign-in (channels/auth.py): MYORCH_TOKEN."""
+    import os
+
+    token = os.environ.get("MYORCH_TOKEN", "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 def open_event_log(data_root: Path, url: str | None = None):

@@ -36,6 +36,7 @@ async function api(path, opts = {}) {
   if (init.body && typeof init.body !== "string") { init.body = JSON.stringify(init.body); init.headers["Content-Type"] = "application/json"; }
   const r = await fetch(path, init);
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : await r.text();
+  if (r.status === 401) { location.href = (data && data.login) || "/auth/login"; throw new Error("Sign in first."); }  // session ended
   if (!r.ok && !(data && data.status)) throw new Error((data && data.error) || `HTTP ${r.status}`);
   return data;
 }
@@ -114,6 +115,7 @@ function renderInbox(data) {
   $("#stInbox").textContent = items.length ? `${items.length} waiting on you` : "Nothing waiting on you";
   $("#stInbox").classList.toggle("hot", items.length > 0);
   S.inboxRuns = new Set(items.map((w) => w.run_id));
+  window.onInbox?.(items);  // me.js: browser notifications for what is new
 }
 
 function renderStatus() {
@@ -732,11 +734,14 @@ function renderItem(it) {
 function renderComposer(d, target) {
   S.target = target;
   const input = $("#input"), send = $("#sendBtn"), hint = $("#composerHint");
-  $("#approveBar").hidden = target.mode !== "approve";
+  // Signed in (channels/auth.py): only the run's initiator and the project's approvers answer, approve,
+  // cancel or re-run it; the server refuses the others too. Without sign-in can_act is always true.
+  const may = d.can_act !== false, deciders = (d.deciders || []).join(", ");
+  $("#approveBar").hidden = target.mode !== "approve" || !may;
   $("#changesBtn").hidden = !d.can_request_changes;
-  $("#cancelRunBtn").hidden = d.status !== "running";
+  $("#cancelRunBtn").hidden = d.status !== "running" || !may;
   const retry = resumable(d);
-  $("#resumeRunBtn").hidden = !retry.length;
+  $("#resumeRunBtn").hidden = !retry.length || !may;
   $("#resumeRunBtn").title = retry.length ? `Re-run: ${retry.join(", ")}, and the later steps they blocked` : "";
   $("#continueRunBtn").hidden = !canContinue(d);  // newrun.js: a flow input with a `continue` spec
   if (canContinue(d)) $("#continueRunBtn").textContent = continueLabel(d);
@@ -763,7 +768,14 @@ function renderComposer(d, target) {
     hint.textContent = retry.length ? "Steps that succeeded keep their results and do not run again." : "";
     can = false;
   }
-  const attach = target.mode === "reply" && target.kind === "question";
+  if (!may && (target.mode === "reply" || target.mode === "approve")) {
+    label = `${target.step} waits for ${deciders || "the initiator"}`;
+    placeholder = `Only the initiator and the project's approvers (${deciders}) can answer or approve this run.`;
+    hint.textContent = "";
+    can = false;
+  }
+  const decide = target.mode === "approve" && may;
+  const attach = target.mode === "reply" && target.kind === "question" && may;
   $("#attachBtn").hidden = !attach;
   if (attach) hint.textContent = `${hint.textContent} Paste or drop images to send them to ${target.step}.`.trim();
   renderAttachBar();
@@ -771,12 +783,12 @@ function renderComposer(d, target) {
   $("#target").className = `target mode-${target.mode}`;
   // Nothing to write (running or ended): one row with the status, the explanation and the buttons,
   // instead of a disabled text box. The text box is kept for replies and approval notes.
-  const compact = !can && target.mode !== "approve";
+  const compact = !can && !decide;
   $("#composer").classList.toggle("compact", compact);
   if (compact) hint.textContent = [placeholder, hint.textContent].filter(Boolean).join(" ");
   hint.title = compact ? hint.textContent : "";
   input.placeholder = placeholder;
-  input.disabled = !(can || target.mode === "approve");
+  input.disabled = !(can || decide);
   send.hidden = !can;
 }
 
@@ -1550,6 +1562,7 @@ function connectLive(after) {
     let e = null;
     try { e = JSON.parse(m.data); } catch { return; }
     if (e.run_id && watched(e.run_id)) liveSoon(`detail:${e.run_id}`, () => loadDetail(e.run_id), 120);
+    window.onLiveEvent?.(e);  // me.js: a run of yours finished
     liveSoon("runs", loadRuns, 400);
     if (e.run_id === S.run && e.kind === "step_finished") {
       if (activeTab()?.kind === "docs") liveSoon("docs", () => loadDocs(true), 800);
@@ -1564,6 +1577,7 @@ function connectLive(after) {
 (async () => {
   let seq = 0;
   try { const m = await api("/api/meta"); $("#meta").textContent = m.user; seq = m.seq || 0; } catch { /* ignore */ }
+  window.loadMe?.();  // me.js: profile, notification settings
   loadProjects();
   showView(store.get("myorch.view", "runs"));
   if (store.get("myorch.side", "on") === "off") document.body.classList.add("side-off");

@@ -37,7 +37,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from myorch.channels.relay import Relay
+from myorch.channels.auth import acting_kind, acting_user
+from myorch.channels.relay import NotAllowed, Relay
 
 
 def allowed_hosts(port: int) -> set[str]:
@@ -67,7 +68,7 @@ def labels_of(body: dict) -> list[str] | None:
 
 
 def create_channel_app(relay: Relay, port: int, user: str | None = None):
-    account = user or getpass.getuser()
+    default_account = user or getpass.getuser()  # without login (channels/auth.py); else the signed-in person
 
     def via_of(req: Request) -> str:
         v = req.headers.get("x-myorch-via", "web")
@@ -145,7 +146,7 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
                 via = via_of(req)
                 run_id = await relay.start(str(b.get("flow") or ""), (str(b.get("project") or "") or None),
                                            dict(b.get("inputs") or {}), str(b.get("message") or ""),
-                                           via=via, account=account, source="console" if via == "web" else via,
+                                           via=via, account=acting_user(default_account), source="console" if via == "web" else via,
                                            labels=labels_of(b))
             except (ValueError, FileNotFoundError) as e:
                 return err(str(e))
@@ -163,7 +164,9 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
             return err(str(e))
         if via != "web" and cmd in HUMAN_ONLY:
             return err(f"Only a person can do {cmd}, in the console or in Slack; {via} cannot", 403)
-        who = {"via": via, "account": account}
+        if acting_kind() == "token" and cmd in HUMAN_ONLY:  # a program holding a token, maybe an agent
+            return err(f"A personal token cannot {cmd}: sign in to the console, or use Slack", 403)
+        who = {"via": via, "account": acting_user(default_account)}
         try:
             if cmd == "reply":
                 await relay.reply(rid, step, text, **who)
@@ -180,6 +183,8 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
                 return JSONResponse({"ok": True, "reset": await relay.resume(rid, steps or None, **who)})
             else:
                 return err(f"unknown command {cmd!r}", 404)
+        except NotAllowed as e:  # not the initiator or one of the project's approvers
+            return err(str(e), 403)
         except (ValueError, RuntimeError) as e:
             return err(str(e))
         return JSONResponse({"ok": True})

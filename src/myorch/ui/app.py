@@ -34,8 +34,11 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from myorch.attachments import MAX_ATTACH_BYTES
+from myorch.channels.auth import acting_kind
+from myorch.channels.http import HUMAN_ONLY
 from myorch.channels.http import allowed_hosts as channel_allowed_hosts
 from myorch.channels.http import labels_of
+from myorch.channels.relay import NotAllowed
 from myorch.ui.flowgraph import FlowDefs
 from myorch.ui.service import Service, image_type
 
@@ -110,13 +113,13 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                relay=None, watchdog=None) -> Starlette:
     """The console: the web adapter of the channel layer. `myorch serve` passes its relay and its
     watchdog; the console reads and writes runs only through the relay."""
-    user = getpass.getuser()
     if relay is None:  # standalone (tests): a relay of its own
         from myorch.channels.relay import Relay
         from myorch.storage.events import EventLog
 
         relay = Relay(client, store, EventLog(data_root / "events.db"), config, kb_root)
-    svc = Service(relay, config, kb_root, user, log_dir=data_root / "ui" / "runs")
+    # The person of each request comes from channels/auth.py (svc.user); without login, the host's user.
+    svc = Service(relay, config, kb_root, getpass.getuser(), log_dir=data_root / "ui" / "runs")
 
     def err(msg: str, code: int = 400) -> JSONResponse:
         return JSONResponse({"error": msg}, status_code=code)
@@ -141,7 +144,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
             seq = await asyncio.to_thread(relay.events_log.last_seq)
         except Exception:  # no event log yet
             seq = 0
-        return JSONResponse({"user": user, "data": str(data_root), "seq": seq})
+        return JSONResponse({"user": svc.user, "auth": acting_kind() != "local", "data": str(data_root), "seq": seq})
 
     async def runs(req: Request) -> Response:
         if req.method == "POST":  # start: the first message is the request, saved verbatim
@@ -189,6 +192,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                 items.append({"kind": "watchdog", "step": a["instance"], "alert": a["id"], "label": a["label"],
                               "reason": a["reason"], "evidence": a["evidence"], "at": a["at"]})
         d["can_request_changes"] = svc.can_request_changes
+        deciders = svc.deciders(d)
+        d["deciders"], d["can_act"] = sorted(deciders) if deciders is not None else None, svc.can_act(d)
         return JSONResponse(d)
 
     async def act(req: Request) -> Response:
@@ -196,6 +201,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         rid, action = req.path_params["rid"], req.path_params["action"]
         b = await body_of(req)
         step, text = str(b.get("step") or ""), str(b.get("text") or "")
+        if action in HUMAN_ONLY and acting_kind() == "token":
+            return err(f"A personal token cannot {action}: sign in to the console, or use Slack.", 403)
         try:
             if action == "reply":
                 images = [str(x) for x in b.get("images") or []]
@@ -216,10 +223,12 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                     return err("Write your change requests.")
                 await svc.request_changes(rid, step, text)
             elif action == "dismiss":  # a watchdog alert, seen by the user
-                if watchdog is None or not watchdog.dismiss(text, user):
+                if watchdog is None or not watchdog.dismiss(text, svc.user):
                     return err("No such alert, or it was already handled.", 404)
             else:
                 return err("Unknown action.", 404)
+        except NotAllowed as e:  # not the initiator or one of the project's approvers
+            return err(str(e), 403)
         except ValueError as e:  # the step is not waiting for this, bad ids
             return err(str(e), 409)
         return JSONResponse({"ok": True})
@@ -277,7 +286,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         if req.method == "POST":
             b = await body_of(req)
             try:
-                return JSONResponse(evals.decide(data_root, req.path_params["cid"], list(b.get("keep") or []), user))
+                return JSONResponse(evals.decide(data_root, req.path_params["cid"], list(b.get("keep") or []), svc.user))
             except ValueError as e:
                 return err(str(e))
         def with_replays():  # a postmortem case: did each replay catch the expected findings?
