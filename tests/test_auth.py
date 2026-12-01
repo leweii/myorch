@@ -375,3 +375,11 @@ async def test_console_api_refuses_tokens_and_non_deciders(tmp_path, relay, monk
     assert r["status"] == 200 and relay.seen[-1] == ("approve", ("r1", "human", "carol"))
     meta = await call(app, "GET", "/api/meta", cookies={SESSION_COOKIE: carol})
     assert meta["json"]["user"] == "carol" and meta["json"]["auth"] is True
+
+
+def test_channels_yaml_refuses_accounts_that_name_someone_else():
+    with pytest.raises(ValueError, match="name of another person"):
+        ChannelsConfig(identities={"alice": {"github": "bob"}, "bob": {}})
+    with pytest.raises(ValueError, match="belongs to both"):
+        ChannelsConfig(identities={"alice": {"github": "x"}, "bob": {"github": "X"}})
+    ChannelsConfig(identities={"jakobhe": {"github": "leweii", "slack": "U1"}, "alice": {"github": "alice"}})  # own name is fine

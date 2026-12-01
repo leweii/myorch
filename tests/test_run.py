@@ -301,3 +301,15 @@ steps:
     assert started(s.plan()) == ["ship"]
     assert s.instances["human"].status == "skipped"
     assert render_template(s.flow.step("ship").prompt, s.context(s.instances["ship"])) == "approved="
+
+
+def test_a_capped_gate_says_so():
+    from myorch.core.run import Mandate
+    flow = FLOW.replace(
+        'approval: {when: "steps.verify.outputs.blocking == 0", count: "steps.implement.outputs.approvers"}',
+        'approval: {count: 2}')
+    s = RunState.create("r1", flow, {"task": "t"})
+    s.mandate, s.deciders_on = Mandate(initiator="alice", requested_at="t0", request={}, flow={"name": "d", "sha256": "x"}), True
+    missing = s.approval_missing("human", set())
+    assert "1 more approval(s) needed" in missing and "asked for 2 approvals, but only 1 person(s)" in missing
+    assert s.approval_missing("human", {"alice"}) is None

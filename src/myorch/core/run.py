@@ -504,6 +504,13 @@ class RunState(BaseModel):
         return self.flow.step(self.instances[iid].step_id)
 
     def approvals_required(self, iid: str) -> int:
+        """The approvals the gate needs: what the flow asks (approvals_asked), but never more than there
+        are people who may give them (else the gate could never pass). approval_missing says so."""
+        asked = self.approvals_asked(iid)
+        people = self.decider_people()
+        return min(asked, len(people)) if people is not None else asked
+
+    def approvals_asked(self, iid: str) -> int:
         inst = self.instances[iid]
         approval = self.flow.step(inst.step_id).approval
         if approval is None:
@@ -513,12 +520,9 @@ class RunState(BaseModel):
             return 0
         count = approval.count if isinstance(approval.count, int) else evaluate(approval.count, ctx)
         try:
-            needed = max(0, int(count or 0))
+            return max(0, int(count or 0))
         except (TypeError, ValueError):
-            needed = 1  # an unreadable count must not silently skip the human
-        people = self.decider_people()
-        # Never more approvals than there are people who may give them (else the gate could never pass).
-        return min(needed, len(people)) if people is not None else needed
+            return 1  # an unreadable count must not silently skip the human
 
     def branch(self) -> str:
         """The run's working branch: the project's template (rendered at run time) or myorch/<run_id>.
@@ -574,6 +578,10 @@ class RunState(BaseModel):
         if needed > 0 and approval is not None and approval.require_initiator and initiator \
                 and not (same_person & approvers):
             missing.append(f"the initiator {initiator} must be one of the approvers")
+        asked = self.approvals_asked(iid)
+        if missing and asked > needed:  # capped: say it, a smaller review must not pass unnoticed
+            missing.append(f"the flow asked for {asked} approvals, but only {needed} person(s) may decide this run "
+                           "(its initiator and the project's approvers); add people to approvers in the project pack for more")
         return "; ".join(missing) or None
 
     def upstream(self, iid: str) -> dict[str, Manifest]:

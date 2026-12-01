@@ -6,12 +6,30 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class ChannelsConfig(BaseModel):
     identities: dict[str, dict[str, str]] = Field(default_factory=dict)  # person -> {channel: account}
     watchdog: dict = Field(default_factory=dict)  # settings for myorch/watchdog.py (WatchdogConfig); empty: defaults
+
+    @model_validator(mode="after")
+    def _accounts_are_unambiguous(self) -> ChannelsConfig:
+        """An account names one person, and is not another person's name: else sign-in (channels/auth.py)
+        and deciders (RunState.deciders) could mistake one person for another."""
+        owner: dict[tuple[str, str], str] = {}
+        people = {p.lower(): p for p in self.identities}
+        for person, accounts in self.identities.items():
+            for channel, account in (accounts or {}).items():
+                a = str(account or "").lower()
+                if not a:
+                    continue
+                if a in people and people[a] != person:
+                    raise ValueError(f"channels.yaml: {person}'s {channel} account {account!r} is the name of another person ({people[a]})")
+                if (channel, a) in owner and owner[(channel, a)] != person:
+                    raise ValueError(f"channels.yaml: {channel} account {account!r} belongs to both {owner[(channel, a)]} and {person}")
+                owner[(channel, a)] = person
+        return self
 
     def person(self, channel: str, account: str) -> str:
         """The person behind a channel account (falls back to the account itself)."""
