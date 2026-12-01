@@ -229,9 +229,8 @@ body.resizing .work, body.resizing-y .work, body.resizing .side { pointer-events
 .welcome h2 { color: var(--text-strong); font-size: 20px; margin: 0 0 8px; }
 .welcome .row { display: flex; gap: 8px; margin-top: 18px; }
 
-/* a page inside a pane (step, changes) */
-.page { max-width: 1180px; padding: 16px 28px 48px; }
-.page.wide { max-width: none; }
+/* a page inside a pane (step, changes): fills the pane, as the bottom panel does */
+.page { padding: 16px 28px 48px; }
 .page h4 { margin: 20px 0 8px; font-size: 12.5px; font-weight: 600; color: var(--text-faint); display: flex; align-items: center; gap: 6px; }
 .page .row { display: flex; align-items: center; gap: 8px; }
 .page .row h4 { flex: none; }

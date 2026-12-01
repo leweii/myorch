@@ -1438,7 +1438,7 @@ async function loadChanges(force = false) {
         el("td", {}, el("div", { text: f.title || "" }), f.evidence ? el("div", { class: "muted", text: f.evidence }) : null)))));
   }
   if (d.risk_html) kids.push(el("h4", { text: "Risk verdict" }), Object.assign(el("div", { class: "md small" }), { innerHTML: d.risk_html }));
-  const page = el("div", { class: "page wide" }, kids);
+  const page = el("div", { class: "page" }, kids);
   CH.set(runId, page);
   if (runId === S.run && activeTab()?.kind === "changes") pane.replaceChildren(page);
 }
