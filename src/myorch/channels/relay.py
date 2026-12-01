@@ -214,6 +214,8 @@ class Relay:
             await asyncio.to_thread(_continue_from, self.events_log, inputs, project, declared)
         fi.check(declared, inputs, _flow_doc(path).get("require_one_of"))
         pub = _load_project(self.kb_root, project, inputs, path)
+        if pub and pub.get("approvers"):  # people, as in channels.yaml: a pack may name their GitHub accounts
+            pub = {**pub, "approvers": sorted({self.person("github", str(a)) for a in pub["approvers"]})}
         flow_yaml = read_flow_file(path, inputs, pub)
         files = {REQUEST_FILE: request_file(text, person, via)} if text else {}
         if meta["role"] == "learn":
@@ -251,7 +253,12 @@ class Relay:
         """The person behind the account, if they may act on the run (answer, approve, reject, send back,
         cancel, re-run); else NotAllowed. The engine checks approvals again (workflow signals)."""
         person = self.person(via, account)
-        state = await tc.get_status(self.client, check_run_id(run_id))
+        try:
+            state = await tc.get_status(self.client, check_run_id(run_id))
+        except ValueError:
+            raise
+        except Exception as e:  # no such run in Temporal, or its state cannot be read
+            raise ValueError(f"Cannot read run {run_id}: {str(e).splitlines()[0][:200] if str(e) else type(e).__name__}") from e
         if state is not None and not state.may_decide(person):
             who = ", ".join(sorted(state.deciders() or []))
             raise NotAllowed(f"{person} may not act on this run: only its initiator and the project's approvers ({who}) may.")

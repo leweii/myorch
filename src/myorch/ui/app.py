@@ -239,6 +239,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
             return err(f"The image is larger than {MAX_ATTACH_BYTES // 1_000_000} MB.", 413)
         try:
             return JSONResponse(await svc.attach(req.path_params["rid"], await req.body()))
+        except NotAllowed as e:
+            return err(str(e), 403)
         except (ValueError, RuntimeError) as e:
             return err(str(e))
 

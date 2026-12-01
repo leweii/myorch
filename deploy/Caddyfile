@@ -6,6 +6,9 @@
 	auto_https disable_redirects
 	skip_install_trust
 	admin off
+	# Browsers send no SNI to an IP address; without this Caddy looks for a certificate for the
+	# container's own address and the handshake fails.
+	default_sni {$MYORCH_PUBLIC_HOST}
 }
 
 https://{$MYORCH_PUBLIC_HOST} {

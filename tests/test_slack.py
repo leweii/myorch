@@ -307,3 +307,15 @@ def test_a_restarted_adapter_keeps_its_threads(tmp_path):
     b = SlackAdapter(FakeRelay(), tmp_path, REPO, tmp_path, bot_token="xoxb-x", app_token="xapp-x",
                      console_url="http://x/", web=FakeWeb())
     assert b.state.run("r") == {"channel": "D1", "ts": "1.1"}
+
+
+async def test_a_refused_change_request_is_said_in_the_runs_thread(adapter):
+    await start_run(adapter)
+
+    async def refuse(*a, **kw):
+        raise ValueError("bob may not act on this run")
+
+    adapter.relay.request_changes = refuse
+    await adapter._changes("blog-development-1", "human", "redo", "U0BOB")
+    last = adapter.web.named("chat_postMessage")[-1]
+    assert "Change request not delivered: bob may not act" in last["text"] and last["thread_ts"] == "1.2"

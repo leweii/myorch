@@ -27,7 +27,7 @@ import yaml
 
 from myorch.attachments import (ATTACH_DIR, ATTACH_MARK, ATTACH_PATH, MAX_ATTACH, MAX_ATTACH_BYTES, attach_block,  # noqa: F401
                                check_images, new_path, sniff_image)
-from myorch.channels.auth import acting_kind, acting_user
+from myorch.channels.auth import acting_user
 from myorch.core.flow import role_of
 from myorch.core.inputs import role_view
 
@@ -100,24 +100,12 @@ class Service:
         """Who the current request acts as: the signed-in person (channels/auth.py), else the host's user."""
         return acting_user(self.default_user)
 
-    def deciders(self, view: dict[str, Any]) -> set[str] | None:
-        """Who may act on a run (RunState.deciders), from its run view. A run started before run_started
-        carried them: its initiator and aliases plus the project's approvers as the pack has them now.
-        None: unknown (no mandate), anyone."""
-        m = view.get("mandate") or {}
-        if m.get("deciders"):
-            return set(m["deciders"])
-        if not m.get("initiator"):
-            return None
-        approvers: list[str] = []
-        if view.get("project"):
-            from myorch import project as projects
-
-            try:
-                approvers = projects.load_project(self.kb_root, view["project"]).approvers
-            except Exception:  # a broken or removed pack: the initiator alone
-                approvers = []
-        return {m["initiator"], *(m.get("initiator_aliases") or []), *approvers}
+    @staticmethod
+    def deciders(view: dict[str, Any]) -> set[str] | None:
+        """Who may act on a run (RunState.deciders), as its run_started recorded. None: anyone (a run
+        started before the rule, or without a known initiator), as the engine treats it."""
+        d = (view.get("mandate") or {}).get("deciders")
+        return set(d) if isinstance(d, list) else None
 
     def can_act(self, view: dict[str, Any]) -> bool:
         d = self.deciders(view)
@@ -181,8 +169,8 @@ class Service:
             if v is None:
                 continue
             prog[rid] = runview.progress(v)
-            # Signed in (channels/auth.py): only what this person may act on waits on them.
-            if any(r["run_id"] == rid for r in recent) and (acting_kind() == "local" or self.can_act(v)):
+            # Only what this person may act on waits on them (the run page shows the same).
+            if any(r["run_id"] == rid for r in recent) and self.can_act(v):
                 inbox += [{**w, "run_id": rid, "project": v.get("project"), "flow": v.get("flow")} for w in v["waiting"]]
         return {"runs": [{**r, **({"progress": prog[r["run_id"]]} if r["run_id"] in prog else {})} for r in rows],
                 "inbox": inbox, "volume_error": self.volume_error}
@@ -608,8 +596,13 @@ class Service:
     async def attach(self, run_id: str, data: bytes) -> dict[str, Any]:
         """Save an image the user pasted or dropped into the reply box; the reply names it afterwards."""
         ext = check_images([data])[0]
-        if await self.run_detail(check_run_id(run_id)) is None:
+        view = await self.run_detail(check_run_id(run_id))
+        if view is None:
             raise ValueError(f"No such run: {run_id}")
+        if not self.can_act(view):  # only someone who may reply attaches images to the reply
+            from myorch.channels.relay import NotAllowed
+
+            raise NotAllowed(f"{self.user} may not act on this run: only {', '.join(sorted(self.deciders(view) or []))} may.")
         return {"path": await self.relay.write_attachment(run_id, data, ext), "bytes": len(data)}
 
     async def reply(self, run_id: str, step: str, text: str, images: list[str] | None = None) -> None:

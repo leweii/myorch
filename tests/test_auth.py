@@ -60,8 +60,8 @@ async def echo(scope, receive, send):
 
 
 class FakeGitHub:
-    def __init__(self, login="alice-gh", fail=False):
-        self.login, self.fail, self.codes = login, fail, []
+    def __init__(self, login="alice-gh", fail=False, uid=101):
+        self.login, self.fail, self.codes, self.uid = login, fail, [], uid
 
     def authorize_url(self, state):
         return f"https://github.example/authorize?state={state}"
@@ -70,7 +70,7 @@ class FakeGitHub:
         self.codes.append(code)
         if self.fail:
             raise ValueError("GitHub did not accept the sign-in")
-        return self.login
+        return self.login, self.uid
 
 
 def gate(tmp_path: Path, settings=ON, github=None, cfg=CFG):
@@ -96,6 +96,8 @@ def test_settings_from_env():
     assert s.enabled and s.secure and s.callback == "https://h/auth/callback"
     with pytest.raises(RuntimeError):  # half a configuration never means "no login"
         AuthSettings.from_env({"MYORCH_GITHUB_CLIENT_ID": "a"})
+    with pytest.raises(RuntimeError):  # published at an address, but the secrets file is missing
+        AuthSettings.from_env({"MYORCH_PUBLIC_URL": "https://192.168.11.15"})
 
 
 def test_github_login_maps_to_a_registered_person_only():
@@ -298,3 +300,78 @@ def test_sessions_use_the_clock(tmp_path):
     st = AuthStore(tmp_path / "auth.db")
     raw = st.new_session("alice")
     assert st.session_person(raw, now=time.time() + 60) == "alice"
+
+
+async def sign_in(g, gh_login="Alice-GH"):
+    st = await call(g, "GET", "/auth/github")
+    state, _ = cookie_of(st, STATE_COOKIE)
+    return await call(g, "GET", "/auth/callback", query=f"code=c&state={state}", cookies={STATE_COOKIE: state})
+
+
+async def test_a_renamed_login_taken_by_someone_else_is_refused(tmp_path):
+    gh = FakeGitHub("Alice-GH", uid=101)
+    g, store = gate(tmp_path, github=gh)
+    assert (await sign_in(g))["status"] == 303  # first sign-in pins alice to GitHub id 101
+    gh.uid = 999  # alice renamed her account; a stranger registered "Alice-GH"
+    r = await sign_in(g)
+    assert r["status"] == 403 and b"Not this account" in r["body"]
+    gh.uid = 101
+    assert (await sign_in(g))["status"] == 303
+    # The administrator gives alice another login in channels.yaml: the pin moves with it.
+    cfg = ChannelsConfig(identities={"alice": {"github": "alice-new"}})
+    g2 = AuthGate(echo, settings=ON, store=store, cfg=cfg, default_user="x", allowed_hosts={HOST},
+                  github=FakeGitHub("alice-new", uid=202))
+    assert (await sign_in(g2))["status"] == 303
+
+
+async def test_odd_cookies_and_state_do_not_break_sign_in(tmp_path):
+    g, store = gate(tmp_path)
+    raw = store.new_session("alice")
+    # Another app on the same host set a cookie SimpleCookie cannot parse: ours still counts.
+    r = await call(g, "GET", "/api/runs", headers={"Cookie": f'x={{"a":1}}; {SESSION_COOKIE}={raw}'})
+    assert r["json"]["user"] == "alice"
+    r = await call(g, "GET", "/auth/callback", query="code=c&state=%C3%A9", cookies={STATE_COOKIE: "abc"})
+    assert r["status"] == 400  # not a crash
+
+
+async def test_a_token_changes_neither_profile_nor_tokens(tmp_path):
+    g, store = gate(tmp_path)
+    tok = store.new_token("alice", "agent")["token"]
+    h = {"Authorization": f"Bearer {tok}", "X-Myorch-UI": "1"}
+    r = await call(g, "POST", "/auth/me/profile", body={"slack": False, "browser": False}, headers=h)
+    assert r["status"] == 403 and store.profile("alice")["slack"] is True
+    assert (await call(g, "GET", "/auth/me", headers=h))["json"]["user"] == "alice"  # reading is fine
+
+
+async def test_websockets_are_closed_when_sign_in_is_on(tmp_path):
+    g, _ = gate(tmp_path)
+    sent = []
+
+    async def send(m):
+        sent.append(m)
+
+    await g({"type": "websocket", "path": "/x", "headers": []}, None, send)
+    assert sent == [{"type": "websocket.close", "code": 1008}]
+
+
+async def test_console_api_refuses_tokens_and_non_deciders(tmp_path, relay, monkeypatch):
+    from myorch.ui.app import create_app
+
+    monkeypatch.setenv("MYORCH_UI_ALLOWED_HOSTS", HOST)
+    (tmp_path / "flows").mkdir(exist_ok=True)
+    console = create_app(client=None, store=None, config=tmp_path, kb_root=tmp_path / "kb", data_root=tmp_path,
+                         port=8800, relay=relay)
+    store = AuthStore(tmp_path / "auth.db")
+    app = AuthGate(console, settings=ON, store=store, cfg=CFG, default_user="host-user", allowed_hosts={HOST})
+    ui = {"X-Myorch-UI": "1"}
+    tok = store.new_token("alice", "agent")["token"]
+    r = await call(app, "POST", "/api/runs/r1/do/approve", body={"step": "human"}, headers={**ui, "Authorization": f"Bearer {tok}"})
+    assert r["status"] == 403 and "token" in r["json"]["error"]
+    bob = store.new_session("bob")
+    r = await call(app, "POST", "/api/runs/r1/do/approve", body={"step": "human"}, headers=ui, cookies={SESSION_COOKIE: bob})
+    assert r["status"] == 403 and "may not act" in r["json"]["error"]
+    carol = store.new_session("carol")
+    r = await call(app, "POST", "/api/runs/r1/do/approve", body={"step": "human"}, headers=ui, cookies={SESSION_COOKIE: carol})
+    assert r["status"] == 200 and relay.seen[-1] == ("approve", ("r1", "human", "carol"))
+    meta = await call(app, "GET", "/api/meta", cookies={SESSION_COOKIE: carol})
+    assert meta["json"]["user"] == "carol" and meta["json"]["auth"] is True

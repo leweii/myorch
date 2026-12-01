@@ -174,6 +174,10 @@ class RunState(BaseModel):
     # of this run moves it to the version it wrote. Other runs keep theirs.
     project_version: str = ""
     resumes: int = 0  # how many times a failed or cancelled run was continued (reopen)
+    # Only the run's deciders (deciders()) may answer and decide it. Set when the run starts, by runs
+    # started after the rule shipped (workflow DECIDERS_PATCH); older runs keep "anyone", so their
+    # recorded histories replay unchanged.
+    deciders_on: bool = False
 
     _flow: Flow | None = PrivateAttr(default=None)
 
@@ -509,9 +513,12 @@ class RunState(BaseModel):
             return 0
         count = approval.count if isinstance(approval.count, int) else evaluate(approval.count, ctx)
         try:
-            return max(0, int(count or 0))
+            needed = max(0, int(count or 0))
         except (TypeError, ValueError):
-            return 1  # an unreadable count must not silently skip the human
+            needed = 1  # an unreadable count must not silently skip the human
+        people = self.decider_people()
+        # Never more approvals than there are people who may give them (else the gate could never pass).
+        return min(needed, len(people)) if people is not None else needed
 
     def branch(self) -> str:
         """The run's working branch: the project's template (rendered at run time) or myorch/<run_id>.
@@ -529,23 +536,34 @@ class RunState(BaseModel):
             return None
         return render_template(approval.subject, self.context(self.instances[iid]))
 
-    def deciders(self) -> set[str] | None:
-        """Who may answer, approve, reject, send back, cancel or re-run this run: its initiator (with
-        their other accounts) and the project's approvers, as fixed when the run started. None when
-        the run has no mandate or no known initiator ("unknown": started without one, e.g. a run from
-        before mandates or a bare engine client): anyone, as before."""
-        if self.mandate is None or self.mandate.initiator in ("", "unknown"):
+    def decider_people(self) -> set[str] | None:
+        """The people who may answer, approve, reject, send back, cancel or re-run this run: its
+        initiator and the project's approvers (people, as in channels.yaml; the relay maps accounts
+        when the run starts), fixed when the run started. None: anyone, as before: a run started
+        before the rule (deciders_on), without a mandate, or without a known initiator ("unknown")."""
+        if not self.deciders_on or self.mandate is None or self.mandate.initiator in ("", "unknown"):
             return None
-        return {self.mandate.initiator, *self.mandate.initiator_aliases, *((self.project or {}).get("approvers") or [])}
+        return {self.mandate.initiator, *((self.project or {}).get("approvers") or [])}
+
+    def deciders(self) -> set[str] | None:
+        """decider_people() and the initiator's other accounts (an approval given as either counts)."""
+        people = self.decider_people()
+        return None if people is None else people | set(self.mandate.initiator_aliases if self.mandate else [])
+
+    def person_of(self, name: str) -> str:
+        """One of the initiator's other accounts stands for the initiator: one person, one approval."""
+        m = self.mandate
+        return m.initiator if m is not None and name in m.initiator_aliases else name
 
     def may_decide(self, person: str) -> bool:
         deciders = self.deciders()
         return deciders is None or person in deciders
 
     def approval_missing(self, iid: str, approvers: set[str]) -> str | None:
-        """None when the given approvers satisfy the gate, else what is still missing. Approvals from
-        people who may not decide this run (deciders()) do not count."""
-        approvers = {a for a in approvers if self.may_decide(a)}
+        """None when the given approvers satisfy the gate, else what is still missing. With deciders on,
+        only deciders count, and once each: the initiator and their alias are one approval."""
+        if self.decider_people() is not None:
+            approvers = {self.person_of(a) for a in approvers if self.may_decide(a)}
         needed = self.approvals_required(iid)
         approval = self.step_of(iid).approval
         missing = []

@@ -476,6 +476,17 @@ class SlackAdapter:
         finally:
             await client.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id, payload=ack))
 
+    async def _changes(self, run_id: str, step: str, text: str, user: str) -> None:
+        """Change requests from the form; a refusal (e.g. not one of the run's deciders) is said in its thread."""
+        try:
+            await self.relay.request_changes(run_id, step, text, via=VIA, account=user)
+        except Exception as ex:
+            r = self.state.run(run_id)
+            if r is None:
+                log.info("slack: change request for %s not delivered: %s", run_id, ex)
+                return
+            await self.web.chat_postMessage(channel=r["channel"], thread_ts=r["ts"], text=f"Change request not delivered: {ex}")
+
     async def _guard(self, coro) -> None:
         try:
             await coro
@@ -571,8 +582,7 @@ class SlackAdapter:
         if cb == "request_changes":
             meta = json.loads(view.get("private_metadata") or "{}")
             text = view["state"]["values"]["text"]["v"].get("value") or ""
-            asyncio.create_task(self._guard(self.relay.request_changes(meta["run"], meta["step"], text,
-                                                                       via=VIA, account=user)))
+            asyncio.create_task(self._changes(meta["run"], meta["step"], text, user))
             return None
         if cb == "start":
             pick, inputs = form_values(view)

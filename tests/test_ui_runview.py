@@ -213,3 +213,33 @@ def test_fold_drops_the_model_logged_on_script_steps():
     analyze, review, _ = v["tree"]
     assert analyze["instances"][0]["model"] == "opus"
     assert review["rounds"][0]["instances"][0]["model"] is None
+
+
+def test_waiting_on_you_and_can_act_follow_the_runs_deciders(tmp_path: Path):
+    from myorch.channels.auth import CURRENT_USER
+
+    started = (STARTED[0], STARTED[1], {**STARTED[2], "initiator": "alice", "deciders": ["alice", "carol"]})
+    relay = FakeRelay(events(started, ("question", "analyze", {"question": "Q?", "options": []})))
+    svc = Service(relay, tmp_path, tmp_path, "jakobhe")
+
+    async def as_person(person):
+        tok = CURRENT_USER.set(person)
+        try:
+            d = await svc.run_detail("r1")
+            return [w["step"] for w in (await svc.runs())["inbox"]], svc.can_act(d)
+        finally:
+            CURRENT_USER.reset(tok)
+
+    async def go():
+        assert await as_person(None) == ([], False)  # the host's user (jakobhe) is not a decider
+        assert await as_person("carol") == (["analyze"], True)
+        assert await as_person("bob") == ([], False)
+        old = FakeRelay(events(STARTED, ("question", "analyze", {"question": "Q?", "options": []})))  # no deciders recorded
+        svc2 = Service(old, tmp_path, tmp_path, "jakobhe")
+        tok = CURRENT_USER.set("bob")
+        try:
+            assert svc2.can_act(await svc2.run_detail("r1")) and [w["step"] for w in (await svc2.runs())["inbox"]] == ["analyze"]
+        finally:
+            CURRENT_USER.reset(tok)
+
+    asyncio.run(go())

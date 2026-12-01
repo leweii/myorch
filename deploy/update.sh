@@ -19,7 +19,10 @@
 # - Every successful deploy is a local tag deploy-<UTC time>; `git tag -l 'deploy-*'` is the history.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-envval() { [ -f deploy/.env ] && sed -n "s/^$1=//p" deploy/.env | tail -1 || true; }
+envval() {  # a value from deploy/.env: last one wins; a trailing comment and quotes dropped
+  [ -f deploy/.env ] || return 0
+  sed -n "s/^$1=//p" deploy/.env | tail -1 | sed -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//' | tr -d "\"'"
+}
 ui_port=$(envval MYORCH_UI_PORT)
 URL=${MYORCH_URL:-http://127.0.0.1:${ui_port:-8800}}
 # With console sign-in on (channels/auth.py) the API needs a personal token: MYORCH_TOKEN, or the file

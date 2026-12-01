@@ -75,6 +75,9 @@ CHANGES_ATTEMPTS_PATCH = "changes-keep-attempts-v1"
 # workflow.patched marker: new runs first fill repo/ from a clone on the worker's machine
 # (myorch/localrepo.py), so sync-master only fetches what is new from GitHub.
 SEED_PATCH = "seed-repo-v1"
+# workflow.patched marker: runs where only the deciders (RunState.deciders: initiator and project
+# approvers) may decide. Runs started before it accept anyone, so their histories replay unchanged.
+DECIDERS_PATCH = "deciders-v1"
 # Copying a large clone into the volume takes about a minute; the activity never fails the run.
 _SEED = dict(
     start_to_close_timeout=timedelta(minutes=15),
@@ -119,6 +122,7 @@ class FlowWorkflow:
                 "at": workflow.now().isoformat(timespec="seconds")}))
         else:
             state = RunState.create(run_id, inp.flow_yaml, inp.inputs, project=inp.project)
+            state.deciders_on = workflow.patched(DECIDERS_PATCH)
             self._state = state
             project_name = (inp.project or {}).get("name")
             project_version = await workflow.execute_activity_method(

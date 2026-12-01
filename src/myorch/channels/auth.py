@@ -4,8 +4,8 @@ With GitHub OAuth configured (MYORCH_GITHUB_CLIENT_ID, MYORCH_GITHUB_CLIENT_SECR
 the address people open), every request needs a person: a browser session from signing in with GitHub,
 or a personal token (`Authorization: Bearer mo_...`) for the host CLI, the Claude Code channel and
 deploy/update.sh. A GitHub login is a person only when channels.yaml identities lists it (`github:`);
-nobody else gets in. Without OAuth (a single-user machine) nothing changes: every request acts as the
-host's user (MYORCH_USER), as before.
+nobody else gets in. Without OAuth (a single-user machine) there is no sign-in: every request acts as the
+host's user (MYORCH_USER), as before. Who may decide a run (RunState.deciders) applies either way.
 
 - Sessions and tokens are stored hashed in myorch-data/auth.db; the GitHub access token is used once to
   read the login and then revoked, never stored.
@@ -31,7 +31,6 @@ import threading
 import time
 from dataclasses import dataclass
 from html import escape
-from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -95,9 +94,11 @@ class AuthSettings:
         e = os.environ if env is None else env
         s = cls(e.get("MYORCH_GITHUB_CLIENT_ID", "").strip(), e.get("MYORCH_GITHUB_CLIENT_SECRET", "").strip(),
                 e.get("MYORCH_PUBLIC_URL", "").strip())
-        if (s.client_id or s.client_secret) and not (s.client_id and s.client_secret and s.public_url):
-            # Half a configuration must not silently mean "no login": refuse to start instead.
-            raise RuntimeError("GitHub login needs MYORCH_GITHUB_CLIENT_ID, MYORCH_GITHUB_CLIENT_SECRET and MYORCH_PUBLIC_URL together")
+        if (s.client_id or s.client_secret or s.public_url) and not (s.client_id and s.client_secret and s.public_url):
+            # Half a configuration must not silently mean "no login" (e.g. a missing secrets file while the
+            # console is published at MYORCH_PUBLIC_URL): refuse to start instead.
+            raise RuntimeError("GitHub login needs MYORCH_GITHUB_CLIENT_ID, MYORCH_GITHUB_CLIENT_SECRET (deploy/secrets/github-oauth.env) "
+                               "and MYORCH_PUBLIC_URL together; with MYORCH_PUBLIC_URL set, the other two are missing")
         return s
 
 
@@ -140,6 +141,7 @@ class AuthStore:
                 CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL,
                     person TEXT NOT NULL, name TEXT NOT NULL, created REAL NOT NULL, used REAL);
                 CREATE TABLE IF NOT EXISTS profiles (person TEXT PRIMARY KEY, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS github (person TEXT PRIMARY KEY, login TEXT NOT NULL, id INTEGER NOT NULL);
             """)
 
     def _q(self, sql: str, args: tuple = ()) -> list[tuple]:
@@ -206,6 +208,17 @@ class AuthStore:
             self._q("UPDATE tokens SET used = ? WHERE id = ?", (now, tid))
         return person
 
+    # GitHub accounts: a login can be renamed and the old name registered by someone else, so the
+    # numeric id of the first sign-in is kept. The administrator changing the person's login in
+    # channels.yaml (a different login) moves the pin.
+    def pin_github(self, person: str, login: str, uid: int) -> bool:
+        rows = self._q("SELECT login, id FROM github WHERE person = ?", (person,))
+        if rows and rows[0][0].lower() == login.lower() and rows[0][1] != uid:
+            return False
+        self._q("INSERT INTO github VALUES (?, ?, ?) ON CONFLICT(person) DO UPDATE SET login = excluded.login, id = excluded.id",
+                (person, login, uid))
+        return True
+
     # profiles
     def profile(self, person: str) -> dict[str, Any]:
         rows = self._q("SELECT data FROM profiles WHERE person = ?", (person,))
@@ -231,8 +244,8 @@ class GitHub:
         return GITHUB_AUTHORIZE + "?" + urlencode({"client_id": self.s.client_id, "redirect_uri": self.s.callback,
                                                    "state": state, "allow_signup": "false"})
 
-    async def login_of(self, code: str) -> str:
-        """Exchange the code, read the login, revoke the token. Raises ValueError on any failure."""
+    async def login_of(self, code: str) -> tuple[str, int]:
+        """Exchange the code, read the login and numeric id, revoke the token. ValueError on any failure."""
         import aiohttp
 
         timeout = aiohttp.ClientTimeout(total=20)
@@ -246,7 +259,8 @@ class GitHub:
             try:
                 async with http.get(GITHUB_API + "/user", headers={"Authorization": f"Bearer {tok}",
                                                                   "Accept": "application/vnd.github+json"}) as r:
-                    login = (await r.json(content_type=None) or {}).get("login") if r.status == 200 else None
+                    user = (await r.json(content_type=None) or {}) if r.status == 200 else {}
+                    login, uid = user.get("login"), user.get("id")
             finally:
                 try:  # we only needed the login: the token is not kept
                     async with http.delete(f"{GITHUB_API}/applications/{self.s.client_id}/token",
@@ -255,19 +269,17 @@ class GitHub:
                         pass
                 except aiohttp.ClientError:
                     log.warning("could not revoke the GitHub token after sign-in")
-        if not login:
+        if not login or not uid:
             raise ValueError("could not read the GitHub account")
-        return str(login)
+        return str(login), int(uid)
 
 
 def _cookies(scope) -> dict[str, str]:
-    raw = "; ".join(v.decode("latin-1") for k, v in scope.get("headers", []) if k == b"cookie")
-    c = SimpleCookie()
-    try:
-        c.load(raw)
-    except Exception:  # a malformed cookie header: treat as none
-        return {}
-    return {k: m.value for k, m in c.items()}
+    """Cookies as browsers send them. Lenient (Starlette's parser): one malformed cookie of another app
+    on the same host does not hide ours."""
+    from starlette.requests import cookie_parser
+
+    return cookie_parser("; ".join(v.decode("latin-1") for k, v in scope.get("headers", []) if k == b"cookie"))
 
 
 def _cookie(name: str, value: str, *, max_age: int, path: str, secure: bool) -> str:
@@ -308,6 +320,8 @@ class AuthGate:
                 log.warning("GitHub login is on but no identity in channels.yaml has a github: login; nobody can sign in")
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "websocket" and self.s.enabled:  # no websocket routes; none unauthenticated either
+            return await send({"type": "websocket.close", "code": 1008})
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         path = scope.get("path", "")
@@ -381,11 +395,11 @@ class AuthGate:
         expected = _cookies(scope).get(STATE_COOKIE, "")
         clear_state = (b"set-cookie", _cookie(STATE_COOKIE, "", max_age=0, path="/auth/", secure=self.s.secure).encode())
         again = "<p><a class=\"btn\" href=\"/auth/github\">Try again</a></p>"
-        if not code or not expected or not secrets.compare_digest(state, expected):
+        if not code or not expected or not secrets.compare_digest(state.encode(), expected.encode()):
             return await self._respond(send, *_page("Sign-in failed", "<h1>Sign-in failed</h1><p>The sign-in link "
                                                       "expired or did not come from this page.</p>" + again, 400, [clear_state]))
         try:
-            login = await self.github.login_of(code)
+            login, uid = await self.github.login_of(code)
         except Exception as e:  # network, GitHub refusal
             log.warning("GitHub sign-in failed: %s", e)
             return await self._respond(send, *_page("Sign-in failed", f"<h1>Sign-in failed</h1><p>{escape(str(e))}</p>"
@@ -397,6 +411,12 @@ class AuthGate:
                                                       f"<code>{escape(login)}</code> is not a person in myorch. Ask the "
                                                       "administrator to add it to <code>channels.yaml</code> identities "
                                                       f"(<code>github: {escape(login)}</code>).</p>", 403, [clear_state]))
+        if not self.store.pin_github(person, login, uid):
+            # Same login, another account: the login was renamed and taken by someone else.
+            log.warning("GitHub login %s (id %s) is not the account %s first signed in with: refused", login, uid, person)
+            return await self._respond(send, *_page("Not this account", f"<h1>Not this account</h1><p><code>{escape(login)}</code> "
+                                                      "is not the GitHub account this person first signed in with (the name may have "
+                                                      "changed hands). Ask the administrator.</p>", 403, [clear_state]))
         raw = self.store.new_session(person)
         log.info("%s signed in (GitHub %s)", person, login)
         cookie = _cookie(SESSION_COOKIE, raw, max_age=SESSION_DAYS * 86400, path="/", secure=self.s.secure)
@@ -404,18 +424,18 @@ class AuthGate:
 
     async def _me(self, scope, receive, send, path: str, method: str, person: str, kind: str):
         """GET /auth/me; POST /auth/me/profile {..}; POST /auth/me/tokens {name}; POST /auth/me/tokens/<id>/revoke.
-        Tokens are managed from a browser session only: a token cannot mint more tokens."""
+        A token can only read: profile and tokens change from a signed-in browser (or without sign-in)."""
         if method == "GET" and path == "/auth/me":
             return await self._json(send, 200, {
                 "user": person, "auth": self.s.enabled, "kind": kind, "profile": self.store.profile(person),
                 "accounts": self.cfg.identities.get(person, {}), "tokens": self.store.tokens(person)})
         if method != "POST":
             return await self._json(send, 405, {"error": "method not allowed"})
+        if kind == "token":  # a program holding a token (maybe an agent) changes neither tokens nor notifications
+            return await self._json(send, 403, {"error": "Change your profile and tokens in the console, signed in."})
         body = await self._body(receive)
         if path == "/auth/me/profile":
             return await self._json(send, 200, {"profile": self.store.save_profile(person, body)})
-        if kind == "token":
-            return await self._json(send, 403, {"error": "Manage tokens from the console, signed in."})
         if path == "/auth/me/tokens":
             return await self._json(send, 200, self.store.new_token(person, str(body.get("name") or "")))
         parts = path.split("/")

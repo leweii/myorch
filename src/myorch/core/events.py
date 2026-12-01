@@ -60,7 +60,7 @@ def _started_data(state: RunState) -> dict[str, Any]:
             "inputs": dict(state.inputs), "flow_file": ".myorch/flow.yaml", "mandate_file": ".myorch/mandate.json",
             "initiator": m.initiator if m else "", "initiator_aliases": list(m.initiator_aliases) if m else [],
             "requested_at": m.requested_at if m else "", "source": m.source if m else "",
-            "labels": list(m.labels) if m else [], "deciders": sorted(state.deciders() or [])}
+            "labels": list(m.labels) if m else [], "deciders": sorted(d) if (d := state.deciders()) is not None else None}
 
 
 def _detail_events(state: RunState) -> list[RunEvent]:

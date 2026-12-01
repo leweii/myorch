@@ -25,7 +25,7 @@ from myorch.core.types import StepResult
 from myorch.engines.temporal.activities import Activities
 from myorch.core.manifest import Manifest, Question
 from myorch.engines.temporal.models import ApproveInput, ChangesInput, FlowInput, ReplyInput
-from myorch.engines.temporal.workflow import CHANGES_ATTEMPTS_PATCH, RETRY_SESSION_PATCH, FlowWorkflow
+from myorch.engines.temporal.workflow import CHANGES_ATTEMPTS_PATCH, DECIDERS_PATCH, RETRY_SESSION_PATCH, FlowWorkflow
 
 FLOW = """
 flow: t
@@ -260,6 +260,21 @@ async def test_a_run_recorded_before_the_changes_patch_replays_the_old_way(clien
     runner = Runner(risk=[CRASHED, OK])
     _, history = await run_flow(client, runner, CHANGES_FLOW, drive=send_back_once)
     assert risk_attempts(runner) == [1, 2, 1]  # old behaviour: numbered from 1 again
+    monkeypatch.undo()
+    await replay(history)
+
+
+async def outsider_approves(h):
+    await wait_for(h, lambda s: s.instances["human"].status == "waiting_approval")
+    await h.signal(FlowWorkflow.approve, ApproveInput(step_id="human", approver="mallory"))
+
+
+async def test_a_run_recorded_before_the_deciders_patch_replays_the_old_way(client, monkeypatch):
+    """Before the rule anyone could approve: such a history (initiator alice, approved by mallory)
+    still replays, e.g. when a finished run is queried or resumed after the upgrade."""
+    monkeypatch.setattr(wfmod, "workflow", WithoutPatch(wfmod.workflow, DECIDERS_PATCH))
+    state, history = await run_flow(client, Runner(), CHANGES_FLOW, drive=outsider_approves, initiator="alice")
+    assert state.status == "succeeded" and state.approvals["human"].approvers == ["mallory"] and not state.deciders_on
     monkeypatch.undo()
     await replay(history)
 
