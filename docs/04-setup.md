@@ -153,7 +153,7 @@ After changing `src/`: run the tests, then rebuild and restart the worker and th
 
 ## 4.6 Running with docker compose
 
-For the services in compose, who calls whom and the start order, see [2. Services and dependencies](02-services.md#services-in-docker-compose). Sandboxes are still containers on the host's Docker. Only used on macOS; Linux hosts are not tested yet.
+For the services in compose, who calls whom and the start order, see [2. Services and dependencies](02-services.md#services-in-docker-compose). Sandboxes are still containers on the host's Docker. The everyday environment is macOS; a Linux host also works with one extra setting (deploy/README.md, Known limitations).
 
 How the commands on the host and compose divide the work:
 

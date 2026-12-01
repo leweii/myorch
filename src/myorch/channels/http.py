@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import getpass
 import json
+import os
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -37,6 +38,15 @@ from starlette.responses import JSONResponse, PlainTextResponse, Response, Strea
 from starlette.routing import Route
 
 from myorch.channels.relay import Relay
+
+
+def allowed_hosts(port: int) -> set[str]:
+    """Host values the console and the relay accept: 127.0.0.1/localhost (DNS rebinding), plus
+    MYORCH_UI_ALLOWED_HOSTS (host:port, comma-separated) when the console is reached by a LAN address.
+    The console has no login: whoever reaches such an address can start and approve runs."""
+    extra = {h.strip() for h in os.environ.get("MYORCH_UI_ALLOWED_HOSTS", "").split(",") if h.strip()}
+    return {f"127.0.0.1:{port}", f"localhost:{port}"} | extra
+
 
 KEEPALIVE = 15.0  # seconds: an SSE comment line keeps proxies and the browser from closing the stream
 
@@ -216,12 +226,12 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
         Route("/runs/{rid}/changes", changes),
         Route("/runs/{rid}/{cmd}", command, methods=["POST"]),
     ])
-    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    hosts = allowed_hosts(port)
 
     async def guarded(scope, receive, send):
         if scope["type"] == "http":
             headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
-            if headers.get("host", "") not in allowed_hosts:
+            if headers.get("host", "") not in hosts:
                 return await PlainTextResponse("bad host", 403)(scope, receive, send)
             if scope.get("method", "GET") not in ("GET", "HEAD") and headers.get("x-myorch-ui") != "1":
                 return await PlainTextResponse("missing X-Myorch-UI header", 403)(scope, receive, send)

@@ -34,6 +34,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from myorch.attachments import MAX_ATTACH_BYTES
+from myorch.channels.http import allowed_hosts as channel_allowed_hosts
 from myorch.channels.http import labels_of
 from myorch.ui.flowgraph import FlowDefs
 from myorch.ui.service import Service, image_type
@@ -394,7 +395,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         Mount("/static", app=StaticFiles(directory=STATIC)),
     ]
     app = Starlette(routes=routes)
-    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    allowed_hosts = channel_allowed_hosts(port)
 
     class Guard:
         def __init__(self, inner) -> None:

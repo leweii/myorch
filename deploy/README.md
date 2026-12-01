@@ -2,7 +2,7 @@
 
 For how the services call each other and the order they start in, see the diagram in [2. Services and dependencies](../docs/02-services.md#services-in-docker-compose).
 
-Status: **the everyday environment since 2026-11-05 (macOS, Docker Desktop)**. The smoke test passes. All 8 credentials were tested from a sandbox (including git reads from github.com). Linux hosts are not tested yet. For the investigation, see [docs/notes/2026-11-04-gateway-in-docker.md](../docs/notes/2026-11-04-gateway-in-docker.md).
+Status: **the everyday environment since 2026-11-05 (macOS, Docker Desktop)**. The smoke test passes. All 8 credentials were tested from a sandbox (including git reads from github.com). Also runs on a Linux host (Ubuntu 24.04, amd64, Docker Engine) since 2026-12-01: smoke test and a Claude step on Vertex pass; see "Linux hosts" below. For the investigation, see [docs/notes/2026-11-04-gateway-in-docker.md](../docs/notes/2026-11-04-gateway-in-docker.md).
 
 compose has these services:
 
@@ -150,6 +150,8 @@ ssh -N -L 8800:127.0.0.1:8800 <user>@<new machine>.local
 
 After that, http://127.0.0.1:8800/ on this computer is the new machine's console. The Claude Code channel works the same way: it runs on the computer you use (it needs the myorch repository and uv), and the `127.0.0.1:8800` it connects to reaches the new machine through the forward.
 
+If a forward is not practical, the console can be published on a LAN address instead (in `deploy/.env`): `MYORCH_UI_BIND=0.0.0.0` and `MYORCH_UI_ALLOWED_HOSTS=<address>:<port>`, the Host the browser sends (comma-separated for several). The console has no login: anyone who can reach that address can start, answer and approve runs, so do this only on a network you trust. The Host check still rejects every other name, so DNS rebinding stays blocked. Keep Temporal (7233, and its UI on 8233) and the gateway (17671) off the LAN: both are unauthenticated and give full control.
+
 ## Slack
 
 The Slack adapter (`src/myorch/channels/slack.py`) runs in the console process: it sends direct messages to initiators, and handles answers to questions, approvals, and `/myorch` to start a run. For the design, see [docs/notes/2026-11-05-slack-adapter.md](../docs/notes/2026-11-05-slack-adapter.md).
@@ -213,7 +215,7 @@ deploy/update.sh           # fast-forward main → wait until no step is running
 
 ## Ports
 
-All are published on `127.0.0.1` only.
+All are published on `127.0.0.1` by default. The address can change with `MYORCH_UI_BIND`, `TEMPORAL_UI_BIND` and `MYORCH_GATEWAY_BIND`.
 
 | Port | Service | Can it change |
 |---|---|---|
@@ -221,13 +223,13 @@ All are published on `127.0.0.1` only.
 | 7233 / 8233 | Temporal / Temporal UI | `TEMPORAL_PORT` / `TEMPORAL_UI_PORT` |
 | 17671 | gateway | Fixed. Sandbox supervisors connect back to this port through the host, and `grpc_endpoint` in `gateway.toml` hard-codes it. To change it, change both places |
 
-The gateway has no TLS and no user authentication. Anyone who can reach 17671 can control it, so it may only be published on `127.0.0.1`.
+The gateway has no TLS and no user authentication. Anyone who can reach 17671 can control it, so it may only be published on `127.0.0.1` (macOS) or the docker0 address (Linux, see below).
 
 ## Known limitations
 
 - **Seeding from local clones has no effect.** `myorch-data/local-repos.yaml` holds host paths (for example `~/Github/...`), which do not exist in the container. So the seed is skipped and `sync-master` clones fully from GitHub. A failed seed does not affect the run. To use seeding, mount the clone into the worker at the same absolute path as on the host, because `seed_repo` hands that path to the host's Docker to resolve (`seed_repo` in `src/myorch/storage/docker_volume.py`).
 - **Knowledge sources of kind `dir`** must have their folder under `MYORCH_KB_ROOT` (default `~/orca/kb`). compose mounts only this directory into the console and the worker; folders elsewhere are reported as a problem in the console.
-- **Linux hosts are not tested.** The supervisor connects back to the gateway through `host.docker.internal`. On Linux this points to the docker0 bridge, and ports published on `127.0.0.1` cannot be reached from the bridge. See "How the supervisor connects back to the gateway" in the [investigation note](../docs/notes/2026-11-04-gateway-in-docker.md#3-how-the-supervisor-connects-back-to-the-gateway).
+- **Linux hosts** need `MYORCH_GATEWAY_BIND=<docker0 address>` (usually `172.17.0.1`, see `ip -4 addr show docker0`) in `deploy/.env`. The supervisor connects back to the gateway through `host.docker.internal`, which on Linux is the docker0 bridge, and a port published on `127.0.0.1` cannot be reached from there ("How the supervisor connects back to the gateway" in the [investigation note](../docs/notes/2026-11-04-gateway-in-docker.md#3-how-the-supervisor-connects-back-to-the-gateway)). Docker's NAT rule for that address also matches traffic from the LAN interface, so a machine on the same subnet could reach the gateway by routing to the docker0 address through the host; drop it with `iptables -I DOCKER-USER -i <lan interface> -p tcp -m conntrack --ctorigdstport 17671 -j DROP` and make the rule persistent. `deploy/bootstrap-mac.sh` is macOS only: on Linux follow the Installation steps above. The gateway's docker driver takes about half a minute to start on a small host; a run started earlier fails with `failed to connect to gateway`.
 - `myorch review` calls macOS `open`, which does not exist in the container. Use `--no-open`.
 - **Processes on the host must not open `myorch-data/events.db` directly**: it makes queries in the container fail with `disk I/O error`. The CLI on the host reads events through the console; see [2. Services and dependencies](../docs/02-services.md#who-reads-and-writes-files-and-configuration).
 - The sandbox image and project development images are not in compose and must be built separately.

@@ -242,6 +242,18 @@ async def test_http_guards_and_routes(relay, calls):
     assert (await call(app, "GET", "/runs/r1/changes"))["status"] == 400  # base is required
 
 
+async def test_extra_hosts_come_from_the_environment(relay, monkeypatch):
+    monkeypatch.setenv("MYORCH_UI_ALLOWED_HOSTS", " 192.168.1.20:8800 , ,lan.example:8800")
+    app = create_channel_app(relay, 8800)
+    assert (await call(app, "GET", "/events.json", host="192.168.1.20:8800"))["status"] == 200
+    assert (await call(app, "GET", "/events.json", host="lan.example:8800"))["status"] == 200
+    assert (await call(app, "GET", "/events.json", host="127.0.0.1:8800"))["status"] == 200
+    for bad in ("192.168.1.20", "192.168.1.20:9999", "evil.example:8800", ""):
+        assert (await call(app, "GET", "/events.json", host=bad))["status"] == 403
+    # the header check still applies on an allowed LAN host
+    assert (await call(app, "POST", "/runs/r1/approve", host="192.168.1.20:8800", body={"step": "hr"}))["status"] == 403
+
+
 async def test_start_writes_attached_images_into_the_new_run_before_it_starts(relay, calls):
     relay.store.write_run_file = lambda rid, rel, data: calls.append(("write", (rid, rel, data), {}))  # same list as the engine calls: order is visible
     rel = "docs/attachments/" + "a" * 16 + ".png"

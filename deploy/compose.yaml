@@ -23,6 +23,8 @@ x-myorch: &myorch
     # Claude on Vertex AI (runner/harnesses/claude_code.py); empty: api.anthropic.com.
     MYORCH_VERTEX_PROJECT: ${MYORCH_VERTEX_PROJECT:-}
     MYORCH_VERTEX_REGION: ${MYORCH_VERTEX_REGION:-global}
+    # Extra Host values the console accepts (host:port, comma-separated), with MYORCH_UI_BIND below.
+    MYORCH_UI_ALLOWED_HOSTS: ${MYORCH_UI_ALLOWED_HOSTS:-}
     # Who the console and the CLI act as (getpass.getuser() reads USER / LOGNAME): the host's user,
     # as in channels.yaml identities, not root. Set MYORCH_USER when compose runs without a login shell.
     USER: ${MYORCH_USER:-${USER:-}}
@@ -52,7 +54,7 @@ services:
       - ${MYORCH_DATA_DIR:-../../myorch-data}:/data
     ports:
       - 127.0.0.1:${TEMPORAL_PORT:-7233}:7233
-      - 127.0.0.1:${TEMPORAL_UI_PORT:-8233}:8233
+      - ${TEMPORAL_UI_BIND:-127.0.0.1}:${TEMPORAL_UI_PORT:-8233}:8233
     restart: unless-stopped
 
   # Sandbox launch-signing keys (Ed25519), made once into the gateway's state volume. The brew
@@ -93,7 +95,9 @@ services:
       - ./gateway.toml:/cfg/gateway.toml:ro
     ports:
       # Fixed: gateway.toml's grpc_endpoint names this port, and the supervisors reach it through the host.
-      - 127.0.0.1:17671:17671
+      # Linux: set MYORCH_GATEWAY_BIND to the docker0 address (e.g. 172.17.0.1); host.docker.internal
+      # resolves there and 127.0.0.1 is not reachable from the bridge.
+      - ${MYORCH_GATEWAY_BIND:-127.0.0.1}:17671:17671
     restart: unless-stopped
 
   # Creates the artifacts volume with its approval labels and installs tools/ into it. Idempotent.
@@ -134,7 +138,7 @@ services:
     # Same port inside and out: the console only accepts Host 127.0.0.1:<its port> (DNS rebinding).
     command: [ui, --host, 0.0.0.0, --port, "${MYORCH_UI_PORT:-8800}"]
     ports:
-      - 127.0.0.1:${MYORCH_UI_PORT:-8800}:${MYORCH_UI_PORT:-8800}
+      - ${MYORCH_UI_BIND:-127.0.0.1}:${MYORCH_UI_PORT:-8800}:${MYORCH_UI_PORT:-8800}
     depends_on:
       init: { condition: service_completed_successfully }
       temporal: { condition: service_started }

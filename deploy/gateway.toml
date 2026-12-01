@@ -13,7 +13,8 @@ allow_unauthenticated_users = true
 [openshell.drivers.docker]
 # The supervisor container cannot join the compose network (only auto | host | bridge), so it calls
 # back through the host: the gateway port is published there. Docker Desktop: works with the port on
-# 127.0.0.1. Linux: not tested; host.docker.internal is the docker0 bridge there.
+# 127.0.0.1. Linux: host.docker.internal is the docker0 bridge, so publish it there
+# (MYORCH_GATEWAY_BIND=172.17.0.1 in deploy/.env; deploy/README.md, Known limitations).
 supervisor_network_mode = "bridge"
 # The same port as the gateway service in compose.yaml (17671 there, fixed).
 grpc_endpoint = "http://host.docker.internal:17671"
