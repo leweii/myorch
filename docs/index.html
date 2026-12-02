@@ -5142,7 +5142,7 @@ index: Read tickets with getJiraIssue. Find related tickets with searchJiraIssue
 <p>What is submitted to Temporal is the expanded YAML. Other <code>{{...}}</code> (<code>inputs</code>, <code>steps</code>, <code>run</code>, <code>loop</code>, etc.) are replaced at run time. See "Template variables".</p>
 <h2 id="08-flow-syntax--top-level-structure">Top-level structure</h2>
 <pre><code class="language-yaml">flow: development                 # flow name, also the prefix of run_id
-role: development                 # development / review / postmortem / learn / sweep / eval / onboard
+role: development                 # development / review / postmortem / learn / sweep / eval / onboard / warm / qa
 projects: [cookbook]                   # optional: the projects that can use it. Leave out for all projects (none of the current flows set it). With the wrong project the run does not start
 label: Development                # optional: the name on the console's task button. Defaults to the role's name
 hint: From requirement to PR...   # optional: one line of description under the task in the console. Defaults to the role's description
@@ -5655,6 +5655,12 @@ item:                             # one step (has id) or one loop (has loop). Th
 <td>A single step (script, can ask questions): lists the proposals in <code>&lt;dir&gt;/proposals.json</code> for you to pick by number, writes <code>&lt;dir&gt;/accepted.json</code>, outputs <code>accepted</code></td>
 <td><code>dir</code> (required), <code>what</code> (default <code>change proposals</code>)</td>
 <td>learn, postmortem, onboard</td>
+</tr>
+<tr>
+<td><code>qa-code</code></td>
+<td>A single step (script, dev-git, shared <code>git-mirror</code>): runs the project pack's <code>qa/bin/code.mjs &lt;command&gt;</code> on a throwaway clone in its own sandbox, exports the commits a test-case round may see into <code>code/</code> (no git history) and empties <code>repo/</code></td>
+<td><code>command</code> (required: <code>snapshot</code> or <code>prepare</code>)</td>
+<td>test-case-plan, test-case-verify</td>
 </tr>
 <tr>
 <td><code>deliver</code></td>

@@ -300,7 +300,9 @@
 <li class="ch"><a class="ch-link" href="#ch-learn">learn<span class="role">Learn</span></a><ul class="sub"><li><a href="#learn--inputs">Inputs</a></li><li><a href="#learn--steps">Step graph</a></li><li><a href="#learn--which-runs-it-learns-from">Which runs it learns from</a></li><li><a href="#learn--which-signals-it-reads">Which signals it reads</a></li><li><a href="#learn--what-each-step-does">What each step does</a></li><li><a href="#learn--where-you-step-in">Where you step in</a></li><li><a href="#learn--writing-back-to-the-project-pack">Writing back to the project pack</a></li><li><a href="#learn--artifacts">Artifacts</a></li><li><a href="#learn--scheduled-runs">Scheduled runs</a></li></ul></li>
 <li class="ch"><a class="ch-link" href="#ch-eval">eval<span class="role">Eval</span></a><ul class="sub"><li><a href="#eval--inputs">Inputs</a></li><li><a href="#eval--steps">Step graph</a></li><li><a href="#eval--where-cases-come-from">Where cases come from</a></li><li><a href="#eval--what-each-step-does">What each step does</a></li><li><a href="#eval--not-leaking-the-answers">Not leaking the answers</a></li><li><a href="#eval--how-scoring-works">How scoring works</a></li><li><a href="#eval--where-you-step-in">Where you step in</a></li></ul></li>
 <li class="ch"><a class="ch-link" href="#ch-onboard">onboard<span class="role">Onboard project</span></a><ul class="sub"><li><a href="#onboard--inputs">Inputs</a></li><li><a href="#onboard--steps">Step graph</a></li><li><a href="#onboard--before-you-start">Before you start</a></li><li><a href="#onboard--what-each-step-does">What each step does</a></li><li><a href="#onboard--where-you-step-in">Where you step in</a></li><li><a href="#onboard--writing-back-to-the-project-pack">Writing back to the project pack</a></li><li><a href="#onboard--artifacts">Artifacts</a></li></ul></li>
-<li class="ch"><a class="ch-link" href="#ch-warm">warm<span class="role">Warm caches</span></a><ul class="sub"><li><a href="#warm--inputs">Inputs</a></li><li><a href="#warm--when-to-run-it">When to run it</a></li><li><a href="#warm--what-each-step-does">What each step does</a></li><li><a href="#warm--the-warmsh-convention">The warm.sh convention</a></li></ul></li>
+<li class="ch"><a class="ch-link" href="#ch-test-case-plan">test-case-plan<span class="role">Test cases</span></a><ul class="sub"><li><a href="#test-case-plan--inputs">Inputs</a></li><li><a href="#test-case-plan--steps">Step graph</a></li><li><a href="#test-case-plan--what-each-step-does">What each step does</a></li><li><a href="#test-case-plan--where-you-step-in">Where you step in</a></li><li><a href="#test-case-plan--differences-from-upstream">Differences from upstream</a></li></ul></li>
+<li class="ch"><a class="ch-link" href="#ch-test-case-verify">test-case-verify<span class="role">Test cases</span></a><ul class="sub"><li><a href="#test-case-verify--inputs">Inputs</a></li><li><a href="#test-case-verify--steps">Step graph</a></li><li><a href="#test-case-verify--what-each-step-does">What each step does</a></li><li><a href="#test-case-verify--where-you-step-in">Where you step in</a></li><li><a href="#test-case-verify--differences-from-upstream">Differences from upstream</a></li></ul></li>
+<li class="ch"><a class="ch-link" href="#ch-warm">warm<span class="role">Warm caches</span></a><ul class="sub"><li><a href="#warm--inputs">Inputs</a></li><li><a href="#warm--steps">Step graph</a></li><li><a href="#warm--when-to-run-it">When to run it</a></li><li><a href="#warm--what-each-step-does">What each step does</a></li><li><a href="#warm--the-warmsh-convention">The warm.sh convention</a></li></ul></li>
 <li class="grp-t">Reference</li><li class="ch"><a class="ch-link" href="#ch-fragments">Fragments</a></li>
   </ul>
   <p class="empty hidden" id="empty">Nothing matches. Try a command, a flow or a file name.</p>
@@ -414,6 +416,13 @@
 <td>Analyzes the repository, trial-runs the checks, proposes changes to the project pack</td>
 <td>Only the local <code>myorch-knowledge</code></td>
 <td><a href="#ch-onboard">onboard</a></td>
+</tr>
+<tr>
+<td><code>qa</code></td>
+<td>Test cases ① / ②</td>
+<td>Test cases for a ticket: round 1 from the requirement before the implementation is known, round 2 checks them against the implementation (bug drafts, PM questions)</td>
+<td>Nothing. Only reads Jira and the repository</td>
+<td><a href="#ch-test-case-plan">test-case-plan</a>, <a href="#ch-test-case-verify">test-case-verify</a></td>
 </tr>
 </tbody>
 </table>
@@ -830,7 +839,7 @@ repo/myorch/&lt;date&gt;-&lt;run ID&gt;/  task.md, takeaway.md (committed on the
 <li>cookbook: the core-ng template's default is 1. Database migrations, interface modules, build and dependencies, CI and deployment, environment config, entity field annotations and destructive SQL need 2. cookbook's protos submodule needs 2 and spec documents need 1. So every run needs exactly 1.</li>
 <li>blog: <code>default: 1</code>, but with <code>auto_publish</code> the gate is skipped: the number is computed and shown, it does not gate.</li>
 <li>myorch: <code>default: 0</code>; the platform's boundaries (code for sandbox, credentials, profiles, deployment, scheduling and approval) need 2. When both judgments give 0 (for example only docs changed), approval passes automatically and <code>deliver</code> pushes the branch right away. Only the branch is pushed; merging and deployment are done by a person.</li>
-<li>The person who started the run must be one of the approvers (<code>require_initiator</code>). An agent's approval does not count.</li>
+<li>Anyone who may decide the run approves: on a server with sign-in, anyone who sees the project, whoever started the run; without sign-in, the initiator and the project's <code>approvers:</code>. The initiator need not be among them. An agent's approval does not count.</li>
 <li>Approval is bound to a commit: <code>head_sha</code> is recorded when approval opens, and <code>deliver</code> checks it before pushing.</li>
 <li>Request changes: back to <code>review-fix</code>, at most 2 more rounds. Then takeaway, the risk verdict and approval run again from the start.</li>
 <li>After 24 hours with no action, one reminder is sent. After 7 days with no action, the step fails ("approval timed out") and nothing is pushed.</li>
@@ -1948,15 +1957,158 @@ uv run myorch run flows/onboard.yaml --project &lt;project&gt; -i focus=&quot;da
   open-questions.md    questions for a person to answer
   accepted.json        the numbers you adopted
 </code></pre><p class="src">Source of this page: <a href="https://github.com/leweii/myorch/blob/main/flows/onboard.md"><code>flows/onboard.md</code></a></p></section>
+<section class="chapter" id="ch-test-case-plan"><h1>test-case-plan <small>Test cases</small></h1><table class="meta"><tbody><tr><td>File</td><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/test-case-plan.yaml"><code>flows/test-case-plan.yaml</code></a>, prose <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/test-case-plan.md"><code>flows/test-case-plan.md</code></a></td></tr><tr><td>Role</td><td><code>qa</code> (the console task “Test cases”)</td></tr><tr><td>Projects</td><td>shared by every project</td></tr><tr><td>In short</td><td>Round 1: test cases from the requirement and the code without the ticket, before the implementation is known. Then run Test cases ② on this run.</td></tr><tr><td>Fragments</td><td><a href="#fragments--qa-code"><code>lib/qa-code.yaml</code></a></td></tr></tbody></table><p>Test cases, round 1. From a ticket's requirement and the code QA runs without the ticket, an agent designs the test cases (scope, scenarios with steps and expectations, open questions for the PM) as if no implementation existed. Round 2, <a href="#ch-test-case-verify">test-case-verify</a>, later checks this plan against the implementation; because round 1 never saw the implementation, the two are independent. Role <code>qa</code>.</p>
+<p>It is a port of the cookbook team's qa-platform (<code>qa-platform/</code> in the project repository), its first phase: no tests are run, no QA site, cluster or database is touched, nothing is written to Jira. The flow holds only the structure. The content is in the project pack's <code>qa/</code> (mounted at <code>project/qa/</code> in the sandbox): the prompts, the step briefs, the output schemas, the checks and the code steps' scripts, kept close to upstream so its changes can be synced. A project without <code>qa/</code> cannot run it; currently only cookbook has one.</p>
+<pre><code class="language-sh">uv run myorch run flows/test-case-plan.yaml --project cookbook -i ticket=18862
+</code></pre>
+<p>Console: project, then <strong>Test cases ①</strong>, the ticket number. The first message can stay empty.</p>
+<h2 id="test-case-plan--inputs">Inputs</h2><table><thead><tr><th>Input</th><th>Label</th><th>Type</th><th>Required</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>ticket</code></td><td>Jira ticket</td><td>ticket</td><td>required</td><td></td><td>e.g. 18862 or MD-18862<br><span class="small">shown only for projects where <code>project.jira.url</code> holds</span></td></tr></tbody></table><h2 id="test-case-plan--steps">Step graph</h2><p class="small">Generated from <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/test-case-plan.yaml"><code>flows/test-case-plan.yaml</code></a>, expanded for project <code>cookbook</code> with default inputs (another project's pack may leave steps out or change parameters); the same as <code>myorch expand</code> and the console's Flows page.</p><div class="fg"><div class="fg-row"><div class="fg-c k-script" title="requirement"><b>requirement</b><span>script · ticket-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="snapshot"><b>snapshot</b><span>script · dev-git</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="briefs"><b>briefs</b><span>script · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-agent" title="plan"><b>plan</b><span>agent · Opus · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="check-plan"><b>check-plan</b><span>script · dev-read</span></div></div><div class="fg-legend"><span><i class="sw agent"></i>agent</span><span><i class="sw script"></i>script</span><span><i class="sw host"></i>host action</span><span><i class="sw human"></i>needs you: approvals, questions</span><span><i class="sw cond"></i>conditional (hover over “conditional” to see the expression)</span><span>steps in the same row run in parallel</span></div></div><details class="facts"><summary>Each step's executor, condition and outputs (generated from the YAML)</summary><table><thead><tr><th>Step</th><th>Runs as</th><th>Condition</th><th>outputs</th><th>People and parallelism</th><th>Limits</th></tr></thead><tbody><tr><td><code>requirement</code></td><td>script · ticket-read</td><td></td><td><code>key</code>, <code>title</code></td><td></td><td>timeout 5m · retries 1</td></tr><tr><td><code>snapshot</code></td><td>script · dev-git</td><td></td><td><code>ticket</code></td><td></td><td>timeout 20m · retries 1</td></tr><tr><td><code>briefs</code></td><td>script · dev-read</td><td></td><td><code>plan</code></td><td></td><td>timeout 5m</td></tr><tr><td><code>plan</code></td><td>agent · Opus · dev-read</td><td></td><td></td><td></td><td>timeout 60m · retries 1</td></tr><tr><td><code>check-plan</code></td><td>script · dev-read</td><td></td><td><code>scenarios</code>, <code>blocking_questions</code></td><td></td><td>timeout 5m</td></tr></tbody></table></details>
+
+<h2 id="test-case-plan--what-each-step-does">What each step does</h2>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What it does</th>
+<th>Artifacts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>requirement</code></td>
+<td>Reads the ticket through the Jira REST API (<code>ticket-read</code>): the description, the description of every sub-task whose title starts with "UI", and only the comments the PM wrote (<code>qa/config.json</code> <code>team.pm</code>). Developer and QA comments are left out: they can describe the implementation</td>
+<td><code>docs/qa/input/requirement/requirement.md</code></td>
+</tr>
+<tr>
+<td><code>snapshot</code></td>
+<td><a href="https://github.com/leweii/myorch/blob/main/flows/lib/qa-code.yaml"><code>lib/qa-code.yaml</code></a>: finds the ticket's PR or branch and exports develop just before the ticket's first merge (the current develop tip when it is not merged yet) as a plain folder, without <code>.git</code>, <code>.claude/</code> or <code>CLAUDE.md</code>. It works on a throwaway clone in its own sandbox and empties <code>repo/</code>, so no later step can read a history that holds the implementation</td>
+<td><code>code/pre/</code>, <code>docs/qa/context.json</code></td>
+</tr>
+<tr>
+<td><code>briefs</code></td>
+<td>Renders the plan step's brief (<code>qa/steps/plan.md</code>) with the run's paths and values</td>
+<td>outputs</td>
+</tr>
+<tr>
+<td><code>plan</code></td>
+<td>The agent: reads <code>qa/prompts/requirement-planner.md</code>, writes the scope first, then the plan, then a JSON summary that must fit <code>qa/schemas/plan.json</code>; runs the check itself before it ends</td>
+<td><code>docs/qa/phase1/scope.md</code>, <code>plan.md</code>, <code>plan.json</code></td>
+</tr>
+<tr>
+<td><code>check-plan</code></td>
+<td>Runs the same check again (files written, the JSON fits the schema) and fails the run when it does not pass; keeps the planner's version in <code>docs/qa/phase1/.agent/</code> so round 2 can tell what QA changed</td>
+<td>outputs: <code>scenarios</code>, <code>blocking_questions</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="test-case-plan--where-you-step-in">Where you step in</h2>
+<p>No questions, no approvals. Read <code>docs/qa/phase1/scope.md</code> (the blocking questions are for the PM and the developer while development runs) and <code>plan.md</code> in the <strong>Docs</strong> tab. When development is finished, start <strong>Test cases ②</strong> on this run.</p>
+<h2 id="test-case-plan--differences-from-upstream">Differences from upstream</h2>
+<ul>
+<li>The requirement is read by a script, not by an agent with Jira tools. Wiki markup is converted with the same rules as upstream's eval snapshots. Linked Confluence pages are not read yet (the Jira provider allows only issues).</li>
+<li>QA Mongo is not available: the brief says so, and the planner describes the data a scenario needs instead of querying it.</li>
+<li>Agents have Bash (the sandbox is the boundary), where upstream gives them only file tools.</li>
+</ul><p class="src">Source of this page: <a href="https://github.com/leweii/myorch/blob/main/flows/test-case-plan.md"><code>flows/test-case-plan.md</code></a></p></section>
+<section class="chapter" id="ch-test-case-verify"><h1>test-case-verify <small>Test cases</small></h1><table class="meta"><tbody><tr><td>File</td><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/test-case-verify.yaml"><code>flows/test-case-verify.yaml</code></a>, prose <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/test-case-verify.md"><code>flows/test-case-verify.md</code></a></td></tr><tr><td>Role</td><td><code>qa</code> (the console task “Test cases”)</td></tr><tr><td>Projects</td><td>shared by every project</td></tr><tr><td>In short</td><td>Round 2: once development is finished, check a Test cases ① run against the implementation; updated plan, bug drafts and PM questions.</td></tr><tr><td>Fragments</td><td><a href="#fragments--qa-code"><code>lib/qa-code.yaml</code></a></td></tr></tbody></table><p>Test cases, round 2. Once development is finished, it checks a <a href="#ch-test-case-plan">test-case-plan</a> run's plan against the implementation, the way qa-platform's round 2 does: a cross-check lists every inconsistency (D-n) between the plan, the requirement and the code; prosecution (the plan's side) and defense (the implementation's side) argue each one in parallel without seeing each other; a judge decides; feedback updates the plan, drafts bugs and writes questions for the PM. Nothing leaves the run: no Jira write-back, no bugs filed, no tests run (those come later). Role <code>qa</code>.</p>
+<pre><code class="language-sh">uv run myorch run flows/test-case-verify.yaml --project cookbook -i ticket=18862 -i plan_run=test-case-plan-1a2b3c4d
+</code></pre>
+<p>Console: project, then <strong>Test cases ②</strong>, pick the round-1 run (the ticket is copied from it).</p>
+<h2 id="test-case-verify--inputs">Inputs</h2><table><thead><tr><th>Input</th><th>Label</th><th>Type</th><th>Required</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>plan_run</code></td><td>Round 1</td><td>run</td><td>required</td><td></td><td></td></tr><tr><td><code>ticket</code></td><td>Jira ticket</td><td>ticket</td><td>required</td><td></td><td>e.g. 18862 or MD-18862<br><span class="small">shown only for projects where <code>project.jira.url</code> holds</span></td></tr></tbody></table><h2 id="test-case-verify--steps">Step graph</h2><p class="small">Generated from <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/test-case-verify.yaml"><code>flows/test-case-verify.yaml</code></a>, expanded for project <code>cookbook</code> with default inputs (another project's pack may leave steps out or change parameters); the same as <code>myorch expand</code> and the console's Flows page.</p><div class="fg"><div class="fg-row"><div class="fg-c k-script" title="wait-dev-complete"><b>wait-dev-complete</b><span>script · ticket-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="round1"><b>round1</b><span>script · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="requirement"><b>requirement</b><span>script · ticket-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="prepare"><b>prepare</b><span>script · dev-git</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="briefs"><b>briefs</b><span>script · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-agent" title="crosscheck"><b>crosscheck</b><span>agent · Opus · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="check-crosscheck"><b>check-crosscheck</b><span>script · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-agent" title="prosecution"><b>prosecution</b><span>agent · Opus · dev-read</span></div><div class="fg-c k-agent" title="defense"><b>defense</b><span>agent · Opus · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="collect"><b>collect</b><span>script · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-agent" title="judge"><b>judge</b><span>agent · Opus · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="check-judge"><b>check-judge</b><span>script · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-agent" title="feedback"><b>feedback</b><span>agent · Opus · dev-read</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="check-feedback"><b>check-feedback</b><span>script · dev-read</span></div></div><div class="fg-legend"><span><i class="sw agent"></i>agent</span><span><i class="sw script"></i>script</span><span><i class="sw host"></i>host action</span><span><i class="sw human"></i>needs you: approvals, questions</span><span><i class="sw cond"></i>conditional (hover over “conditional” to see the expression)</span><span>steps in the same row run in parallel</span></div></div><details class="facts"><summary>Each step's executor, condition and outputs (generated from the YAML)</summary><table><thead><tr><th>Step</th><th>Runs as</th><th>Condition</th><th>outputs</th><th>People and parallelism</th><th>Limits</th></tr></thead><tbody><tr><td><code>wait-dev-complete</code></td><td>script · ticket-read</td><td></td><td><code>status</code></td><td>on failure <code>ask</code></td><td>timeout 5m</td></tr><tr><td><code>round1</code></td><td>script · dev-read</td><td></td><td></td><td></td><td>timeout 5m</td></tr><tr><td><code>requirement</code></td><td>script · ticket-read</td><td></td><td></td><td></td><td>timeout 5m · retries 1</td></tr><tr><td><code>prepare</code></td><td>script · dev-git</td><td></td><td><code>ticket</code></td><td></td><td>timeout 20m · retries 1</td></tr><tr><td><code>briefs</code></td><td>script · dev-read</td><td></td><td><code>crosscheck</code>, <code>prosecution</code>, <code>defense</code>, <code>judge</code>, <code>feedback</code></td><td></td><td>timeout 5m</td></tr><tr><td><code>crosscheck</code></td><td>agent · Opus · dev-read</td><td></td><td></td><td></td><td>timeout 60m · retries 1</td></tr><tr><td><code>check-crosscheck</code></td><td>script · dev-read</td><td></td><td><code>inconsistencies</code></td><td></td><td>timeout 5m</td></tr><tr><td><code>prosecution</code></td><td>agent · Opus · dev-read</td><td></td><td></td><td></td><td>timeout 60m · retries 1</td></tr><tr><td><code>defense</code></td><td>agent · Opus · dev-read</td><td></td><td></td><td></td><td>timeout 60m · retries 1</td></tr><tr><td><code>collect</code></td><td>script · dev-read</td><td></td><td></td><td></td><td>timeout 5m</td></tr><tr><td><code>judge</code></td><td>agent · Opus · dev-read</td><td></td><td></td><td></td><td>timeout 60m · retries 1</td></tr><tr><td><code>check-judge</code></td><td>script · dev-read</td><td></td><td><code>verdicts</code></td><td></td><td>timeout 5m</td></tr><tr><td><code>feedback</code></td><td>agent · Opus · dev-read</td><td></td><td></td><td></td><td>timeout 60m · retries 1</td></tr><tr><td><code>check-feedback</code></td><td>script · dev-read</td><td></td><td><code>bug_drafts</code>, <code>pm_questions</code></td><td></td><td>timeout 5m</td></tr></tbody></table></details>
+
+<h2 id="test-case-verify--what-each-step-does">What each step does</h2>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What it does</th>
+<th>Artifacts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>wait-dev-complete</code></td>
+<td>Reads the ticket's Jira status. It passes when the status is one of <code>qa/config.json</code> <code>devCompleteStatuses</code> (Code Review, In QA, READY FOR UAT, In UAT, Done); otherwise the run asks you (<code>on_failed: ask</code>, up to 14 days)</td>
+<td>outputs: <code>status</code></td>
+</tr>
+<tr>
+<td><code>round1</code></td>
+<td>Copies the round-1 run's plan, requirement snapshot and context (mounted read-only with <code>observe_runs</code>) and checks it is the same ticket</td>
+<td><code>docs/qa/phase1/</code>, <code>docs/qa/input/requirement-r1/</code>, <code>docs/qa/context.json</code></td>
+</tr>
+<tr>
+<td><code>requirement</code></td>
+<td>The requirement as it is now, with the same rules as round 1</td>
+<td><code>docs/qa/input/requirement/requirement.md</code></td>
+</tr>
+<tr>
+<td><code>prepare</code></td>
+<td><a href="https://github.com/leweii/myorch/blob/main/flows/lib/qa-code.yaml"><code>lib/qa-code.yaml</code></a>: the ticket's diff (PR head against where the branch was cut, as GitHub shows it) and commits; the code QA runs with the ticket (the develop merge that brought the PR in) and the round-1 code again, as plain folders; whether QA edited the round-1 plan</td>
+<td><code>docs/qa/input/implementation/</code>, <code>code/final/</code>, <code>code/pre/</code></td>
+</tr>
+<tr>
+<td><code>briefs</code></td>
+<td>Renders the briefs of the five agent steps</td>
+<td>outputs</td>
+</tr>
+<tr>
+<td><code>crosscheck</code>, <code>check-crosscheck</code></td>
+<td><code>qa/prompts/implementation-crosscheck.md</code></td>
+<td><code>docs/qa/phase2/crosscheck/</code></td>
+</tr>
+<tr>
+<td><code>prosecution</code>, <code>defense</code></td>
+<td><code>qa/prompts/adjudicator.md</code>, one role each, in parallel. Each writes only into its own <code>out/</code>, so neither can read the other while it works</td>
+<td>step files</td>
+</tr>
+<tr>
+<td><code>collect</code></td>
+<td>Checks both positions and puts them in <a class="code" href="https://github.com/leweii/myorch/tree/main/docs"><code>docs/</code></a> for the judge</td>
+<td><code>docs/qa/phase2/adjudication/{prosecution,defense}/</code></td>
+</tr>
+<tr>
+<td><code>judge</code>, <code>check-judge</code></td>
+<td>Decides each D-n (7 verdicts) after checking the cited code itself</td>
+<td><code>docs/qa/phase2/adjudication/verdicts.md</code></td>
+</tr>
+<tr>
+<td><code>feedback</code>, <code>check-feedback</code></td>
+<td><code>qa/prompts/plan-feedback.md</code>: the round-2 plan with its write-step table (W-n, not run in this phase), bug drafts (<code>## BUG-n</code>) and the PM question table (PQ-n). The check is upstream's own parser (<code>write-steps.mjs</code>, <code>feedback-docs.mjs</code>): what it cannot read completely fails the run</td>
+<td><code>docs/qa/phase2/feedback/plan.md</code>, <code>bugs-draft.md</code>, <code>pm-questions.md</code>; outputs: <code>bug_drafts</code>, <code>pm_questions</code></td>
+</tr>
+</tbody>
+</table>
+<p>Every agent step runs the project's check on its own outputs before it ends and fixes the format once if needed; the check step after it runs the same check and fails the run when it still does not pass (upstream gives the session one format repair, commit 7a13b0e).</p>
+<h2 id="test-case-verify--where-you-step-in">Where you step in</h2>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Development is not finished yet</td>
+<td>The run asks. Reply <strong>1</strong> to check the status again, <strong>2</strong> to go on anyway (you decide development is done), <strong>3</strong> to stop</td>
+</tr>
+<tr>
+<td>After the run</td>
+<td>Read <code>docs/qa/phase2/feedback/</code> in the <strong>Docs</strong> tab: the bug drafts to confirm, the PM questions to ask, the updated plan</td>
+</tr>
+</tbody>
+</table>
+<h2 id="test-case-verify--differences-from-upstream">Differences from upstream</h2>
+<ul>
+<li>Upstream's feedback step continues the round-1 planner's session. Here it starts a new session that first reads the planner's rules, the requirement and the round-1 plan. If evals show this loses findings, a step option to continue another step's session will be added.</li>
+<li>The requirement is read again at the start of round 2 (as upstream's eval does with its round-2 snapshot); the round-1 snapshot is kept beside it.</li>
+<li>QA Mongo is not available; agents have Bash.</li>
+</ul><p class="src">Source of this page: <a href="https://github.com/leweii/myorch/blob/main/flows/test-case-verify.md"><code>flows/test-case-verify.md</code></a></p></section>
 <section class="chapter" id="ch-warm"><h1>warm <small>Warm caches</small></h1><table class="meta"><tbody><tr><td>File</td><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/warm.yaml"><code>flows/warm.yaml</code></a>, prose <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/warm.md"><code>flows/warm.md</code></a></td></tr><tr><td>Role</td><td><code>warm</code> (the console task “Warm caches”)</td></tr><tr><td>Projects</td><td>shared by every project</td></tr><tr><td>In short</td><td>Build the project&#x27;s shared caches (e.g. Gradle dependencies) fresh from the base branch, so later runs do not download everything. Run once on a new machine, then weekly.</td></tr><tr><td>Fragments</td><td><a href="#fragments--sync-base"><code>lib/sync-base.yaml</code></a></td></tr></tbody></table><p>Builds a project's shared caches fresh from the latest base branch, so later runs do not download every dependency again. For a Core-NG project that is the Gradle dependency cache, the build cache and the Gradle distribution in <code>shared/&lt;project&gt;/gradle</code> on the volume; the steps of every run read them (<code>gradle-env.sh</code> in the template). How to warm is the project pack's <code>warm.sh</code>; a pack without one has nothing to warm, and the run says so.</p>
 <pre><code class="language-sh">uv run myorch run flows/warm.yaml --project &lt;project&gt;
 myorch schedule add weekly-warm-&lt;project&gt; --flow warm --project &lt;project&gt; --cron '0 3 * * 0'
 </code></pre>
 <p>Console: choose the project, then the task <strong>Warm caches</strong>. It has no inputs.</p>
-<h2 id="warm--inputs">Inputs</h2><p>No inputs.</p><p class="err">Expansion failed: 1 validation error for Flow
-role
-  Input should be &#x27;development&#x27;, &#x27;review&#x27;, &#x27;postmortem&#x27;, &#x27;learn&#x27;, &#x27;sweep&#x27;, &#x27;eval&#x27; or &#x27;onboard&#x27; [type=literal_error, input_value=&#x27;warm&#x27;, input_type=str]
-    For further information visit https://errors.pydantic.dev/2.14/v/literal_error</p>
+<h2 id="warm--inputs">Inputs</h2><p>No inputs.</p><h2 id="warm--steps">Step graph</h2><p class="small">Generated from <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/warm.yaml"><code>flows/warm.yaml</code></a>, expanded for project <code>cookbook</code> with default inputs (another project's pack may leave steps out or change parameters); the same as <code>myorch expand</code> and the console's Flows page.</p><div class="fg"><div class="fg-row"><div class="fg-c k-script" title="sync"><b>sync</b><span>script · dev-git</span></div></div><div class="fg-down"><i></i></div><div class="fg-row"><div class="fg-c k-script" title="warm"><b>warm</b><span>script · dev-write</span></div></div><div class="fg-legend"><span><i class="sw agent"></i>agent</span><span><i class="sw script"></i>script</span><span><i class="sw host"></i>host action</span><span><i class="sw human"></i>needs you: approvals, questions</span><span><i class="sw cond"></i>conditional (hover over “conditional” to see the expression)</span><span>steps in the same row run in parallel</span></div></div><details class="facts"><summary>Each step's executor, condition and outputs (generated from the YAML)</summary><table><thead><tr><th>Step</th><th>Runs as</th><th>Condition</th><th>outputs</th><th>People and parallelism</th><th>Limits</th></tr></thead><tbody><tr><td><code>sync</code></td><td>script · dev-git</td><td></td><td></td><td></td><td>timeout 15m · retries 1</td></tr><tr><td><code>warm</code></td><td>script · dev-write</td><td></td><td><code>warmed</code></td><td></td><td>timeout 90m</td></tr></tbody></table></details>
 
 <h2 id="warm--when-to-run-it">When to run it</h2>
 <ul>
@@ -1998,7 +2150,7 @@ role
 <li>Build failures on the base branch do not fail the warm: what was downloaded is kept. No downloaded dependencies at all fails it.</li>
 <li>Space: two generations, each roughly the size of one full build's cache (cookbook: about 2 GB).</li>
 </ul><p class="src">Source of this page: <a href="https://github.com/leweii/myorch/blob/main/flows/warm.md"><code>flows/warm.md</code></a></p></section>
-<section class="chapter" id="ch-fragments"><h1>Fragments</h1><p>Fragments are reusable steps or loops in <a class="code" href="https://github.com/leweii/myorch/tree/main/flows/lib"><code>flows/lib/</code></a>. A flow refers to one with <code>use:</code>; it is expanded when a run starts. Syntax: <a href="../index.html#ch-08-flow-syntax">User manual · 8. Writing flows</a>. This table is generated from the fragment files.</p><table><thead><tr><th>File</th><th>Kind</th><th>What it does</th><th>Params</th><th>Used by</th></tr></thead><tbody><tr id="fragments--choose-proposals"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/choose-proposals.yaml"><code>flows/lib/choose-proposals.yaml</code></a></td><td>step</td><td>Lists proposals and lets a person pick which ones to adopt</td><td><code>dir</code>, <code>what</code></td><td><a href="#ch-learn">learn</a>, <a href="#ch-onboard">onboard</a>, <a href="#ch-postmortem">postmortem</a></td></tr><tr id="fragments--deliver"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/deliver.yaml"><code>flows/lib/deliver.yaml</code></a></td><td>step</td><td>After approval, pushes the branch, writes the delivery notes and, if the project asks, opens the pull request and merges it into master</td><td><code>approved</code>, <code>open_pr</code>, <code>merge</code>, <code>publish</code>, <code>reviewed</code></td><td><a href="#ch-development">development</a></td></tr><tr id="fragments--e2e"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/e2e.yaml"><code>flows/lib/e2e.yaml</code></a></td><td>loop</td><td>End-to-end tests: the project&#x27;s fixed smoke cases + (optional) cases written from the acceptance criteria → (optional) fix, round after round until all pass</td><td><code>image</code>, <code>profile</code>, <code>acceptance</code>, <code>base</code>, <code>max_rounds</code>, <code>fix</code>, <code>on_exhausted</code>, <code>requirement_doc</code>, <code>check_model</code>, <code>fix_model</code></td><td><a href="#ch-review">review</a></td></tr><tr id="fragments--review-loop"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/review-loop.yaml"><code>flows/lib/review-loop.yaml</code></a></td><td>loop</td><td>CI → parallel reviewers + security → verify vote → (optional) fix, round after round until no blocking issue is left</td><td><code>base</code>, <code>reviewers</code>, <code>max_rounds</code>, <code>security</code>, <code>fix</code>, <code>on_exhausted</code>, <code>since</code>, <code>requirement_doc</code>, <code>review_model</code>, <code>verify_model</code>, <code>fix_model</code></td><td><a href="#ch-development">development</a>, <a href="#ch-eval">eval</a>, <a href="#ch-review">review</a></td></tr><tr id="fragments--sync-base"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/sync-base.yaml"><code>flows/lib/sync-base.yaml</code></a></td><td>step</td><td>Clones or updates the project&#x27;s repository, checks out the latest base branch, initialises submodules</td><td>none</td><td><a href="#ch-development">development</a>, <a href="#ch-onboard">onboard</a>, <a href="#ch-sweep">sweep</a>, <a href="#ch-warm">warm</a></td></tr></tbody></table></section>
+<section class="chapter" id="ch-fragments"><h1>Fragments</h1><p>Fragments are reusable steps or loops in <a class="code" href="https://github.com/leweii/myorch/tree/main/flows/lib"><code>flows/lib/</code></a>. A flow refers to one with <code>use:</code>; it is expanded when a run starts. Syntax: <a href="../index.html#ch-08-flow-syntax">User manual · 8. Writing flows</a>. This table is generated from the fragment files.</p><table><thead><tr><th>File</th><th>Kind</th><th>What it does</th><th>Params</th><th>Used by</th></tr></thead><tbody><tr id="fragments--choose-proposals"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/choose-proposals.yaml"><code>flows/lib/choose-proposals.yaml</code></a></td><td>step</td><td>Lists proposals and lets a person pick which ones to adopt</td><td><code>dir</code>, <code>what</code></td><td><a href="#ch-learn">learn</a>, <a href="#ch-onboard">onboard</a>, <a href="#ch-postmortem">postmortem</a></td></tr><tr id="fragments--deliver"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/deliver.yaml"><code>flows/lib/deliver.yaml</code></a></td><td>step</td><td>After approval, pushes the branch, writes the delivery notes and, if the project asks, opens the pull request and merges it into master</td><td><code>approved</code>, <code>open_pr</code>, <code>merge</code>, <code>publish</code>, <code>reviewed</code></td><td><a href="#ch-development">development</a></td></tr><tr id="fragments--e2e"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/e2e.yaml"><code>flows/lib/e2e.yaml</code></a></td><td>loop</td><td>End-to-end tests: the project&#x27;s fixed smoke cases + (optional) cases written from the acceptance criteria → (optional) fix, round after round until all pass</td><td><code>image</code>, <code>profile</code>, <code>acceptance</code>, <code>base</code>, <code>max_rounds</code>, <code>fix</code>, <code>on_exhausted</code>, <code>requirement_doc</code>, <code>check_model</code>, <code>fix_model</code></td><td><a href="#ch-review">review</a></td></tr><tr id="fragments--qa-code"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/qa-code.yaml"><code>flows/lib/qa-code.yaml</code></a></td><td>step</td><td>Exports the commits a test-case round may see into code/ (no git history) and empties repo/</td><td><code>command</code></td><td><a href="#ch-test-case-plan">test-case-plan</a>, <a href="#ch-test-case-verify">test-case-verify</a></td></tr><tr id="fragments--review-loop"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/review-loop.yaml"><code>flows/lib/review-loop.yaml</code></a></td><td>loop</td><td>CI → parallel reviewers + security → verify vote → (optional) fix, round after round until no blocking issue is left</td><td><code>base</code>, <code>reviewers</code>, <code>max_rounds</code>, <code>security</code>, <code>fix</code>, <code>on_exhausted</code>, <code>since</code>, <code>requirement_doc</code>, <code>review_model</code>, <code>verify_model</code>, <code>fix_model</code></td><td><a href="#ch-development">development</a>, <a href="#ch-eval">eval</a>, <a href="#ch-review">review</a></td></tr><tr id="fragments--sync-base"><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/lib/sync-base.yaml"><code>flows/lib/sync-base.yaml</code></a></td><td>step</td><td>Clones or updates the project&#x27;s repository, checks out the latest base branch, initialises submodules</td><td>none</td><td><a href="#ch-development">development</a>, <a href="#ch-onboard">onboard</a>, <a href="#ch-sweep">sweep</a>, <a href="#ch-warm">warm</a></td></tr></tbody></table></section>
 </main>
 <aside class="toc"><div class="toc-box hidden" id="toc"><p class="toc-title">On this page</p><div id="toc-links"></div></div></aside>
 </div>

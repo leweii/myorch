@@ -1,0 +1,50 @@
+# The code a test-case round sees, as plain folders without git history: project/qa/bin/code.mjs <command>
+# (snapshot: code/pre, develop without the ticket; prepare: the ticket's diff in docs/qa/input/implementation/,
+# code/final and code/pre again). It works on a throwaway clone inside this step's own sandbox (objects borrowed
+# from the shared git mirror), never in the workspace, and empties repo/: the run's agents get no history that
+# could hold the implementation (round 1) or later fixes (a replay).
+#
+#   - use: lib/qa-code.yaml
+#     id: snapshot
+#     with: {command: snapshot}
+#
+# Docs: https://leweii.github.io/myorch/workflows/#fragments--qa-code
+fragment: qa-code
+description: Exports the commits a test-case round may see into code/ (no git history) and empties repo/
+
+params:
+  command: {type: string, required: true, enum: [snapshot, prepare]}
+
+item:
+  harness: script
+  profile: dev-git
+  shared: [git-mirror]
+  limits: { timeout: 20m, retries: 1 }
+  outputs:
+    ticket: "The full ticket key"
+  prompt: |
+      set -euo pipefail
+      qa="$MYORCH_WORKSPACE/project/qa"
+      auth="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"  # placeholder; see sync-base
+      url="https://github.com/$MYORCH_PROJECT_REPO.git"
+      mirror_dir="$MYORCH_WORKSPACE/shared/git-mirror"; mirror="$mirror_dir/repo.git"
+      tmp=$(mktemp -d)
+      if [ -d "$mirror_dir" ] && (
+        flock -w 600 9 || exit 1
+        [ -d "$mirror/objects" ] || git -c "http.extraHeader=$auth" clone --quiet --bare "$url" "$mirror"
+        git -c "http.extraHeader=$auth" -C "$mirror" fetch --quiet --prune origin '+refs/heads/*:refs/heads/*'
+      ) 9>"$mirror_dir/.lock"; then
+        git -c "http.extraHeader=$auth" clone --quiet --no-checkout --reference "$mirror" "$url" "$tmp/git"
+      else
+        echo "git mirror unavailable, cloning from GitHub" >&2
+        git -c "http.extraHeader=$auth" clone --quiet --no-checkout "$url" "$tmp/git"
+      fi
+      git -C "$tmp/git" config http.extraHeader "$auth"   # code.mjs fetches PR heads; the clone lives in /tmp of this sandbox
+      export QA_JIRA_KEY="{{project.jira.key}}"
+      node "$qa/bin/code.mjs" {{params.command}} "$tmp/git" "$MYORCH_WORKSPACE" > "$tmp/out.json"
+      find "$MYORCH_WORKSPACE/repo" -mindepth 1 -delete 2>/dev/null || true
+      node -e 'const o = require(process.argv[1]); const cmd = process.argv[2];
+        const summary = cmd === "snapshot" ? `${o.ticket}: round-1 code ${o.pre_base} (${o.mode})`
+          : `${o.ticket}: ${o.branch}, ${o.commits} commit(s), ${o.files} file(s), base ${o.base}, tip ${o.tip}, final code ${o.final_code}`;
+        require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok", summary, files: [], outputs: o}))' \
+        "$tmp/out.json" {{params.command}}

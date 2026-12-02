@@ -1,0 +1,233 @@
+# Test cases, round 2: once development is finished, check the round-1 plan (a test-case-plan run) against the
+# implementation: cross-check, prosecution and defense argue each inconsistency without seeing each other, a judge
+# decides, and feedback updates the plan and drafts bugs and questions for the PM. Reads Jira and the repository;
+# writes nothing outside the run (no Jira write-back, no bugs filed, no tests run).
+#
+#   uv run myorch run flows/test-case-verify.yaml --project cookbook -i ticket=18862 -i plan_run=test-case-plan-1a2b3c4d
+#
+# The content is the project pack's qa/ (project/qa/ in the sandbox), as in test-case-plan.
+#
+# Docs: https://leweii.github.io/myorch/workflows/#ch-test-case-verify
+flow: test-case-verify
+role: qa
+label: Test cases ②
+hint: "Round 2: once development is finished, check a Test cases ① run against the implementation; updated plan, bug drafts and PM questions."
+inputs:
+  plan_run:
+    type: run
+    label: Round 1
+    role: qa
+    empty: Pick the Test cases ① run of the ticket
+    option: "{run_id} · {inputs.ticket} · {status}"
+    carry: [ticket]
+    required: true
+  ticket:
+    if: "project.jira.url"
+    type: ticket
+    label: Jira ticket
+    hint: e.g. 18862 or MD-18862
+    prefix: "{{project.jira.key}}-"
+    required: true
+image: "{{project.image}}"
+model: claude-opus-5-5
+
+steps:
+  # Development finished: the ticket's Jira status is one of qa/config.json devCompleteStatuses. Until then the run
+  # asks: reply 1 to check again, 2 to go on anyway (a person decides development is done), 3 to stop.
+  - id: wait-dev-complete
+    harness: script
+    profile: ticket-read
+    on_failed: ask
+    limits: { timeout: 5m, input_timeout: 14d }
+    outputs:
+      status: "The ticket's Jira status"
+    prompt: |
+      set -uo pipefail
+      qa="$MYORCH_WORKSPACE/project/qa"
+      export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_KEY="{{project.jira.key}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
+      python3 "$qa/bin/requirement.py" --status > /tmp/status.json; rc=$?
+      [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || exit "$rc"
+      python3 - "$rc" <<'PY'
+      import json, sys
+      s = json.load(open("/tmp/status.json"))
+      if sys.argv[1] != "0":
+          sys.exit(f"{s['key']} is in {s['status']!r}, not a status that means development is finished "
+                   "(qa/config.json devCompleteStatuses). Reply 1 to check again, 2 to continue anyway.")
+      json.dump({"status": "ok", "summary": f"{s['key']} is in {s['status']}: development is finished", "files": [],
+                 "outputs": {"status": s["status"]}}, open("/sandbox/out/manifest.json", "w"))
+      PY
+
+  # Round 1, from the test-case-plan run: its plan (with the planner's original, to find QA edits), its requirement
+  # snapshot (kept as input/requirement-r1/) and its context (the round-1 code's commit).
+  - id: round1
+    needs: [wait-dev-complete]
+    harness: script
+    profile: dev-read
+    observe_runs: "{{inputs.plan_run}}"
+    limits: { timeout: 5m }
+    prompt: |
+      set -euo pipefail
+      src="$MYORCH_WORKSPACE/observed/{{inputs.plan_run}}/docs/qa"; T="$MYORCH_WORKSPACE/docs/qa"
+      [ -f "$src/phase1/plan.md" ] || { echo "{{inputs.plan_run}} has no round-1 plan (docs/qa/phase1/plan.md): pick a finished Test cases ① run" >&2; exit 1; }
+      ticket=$(node -e 'console.log(require(process.argv[1]).ticket || "")' "$src/context.json")
+      want="{{project.jira.key}}-$MYORCH_INPUT_TICKET"; case "$MYORCH_INPUT_TICKET" in *-*) want="$MYORCH_INPUT_TICKET";; esac
+      [ "$ticket" = "$want" ] || { echo "{{inputs.plan_run}} is round 1 of $ticket, not $want" >&2; exit 1; }
+      mkdir -p "$T/input"
+      cp -r "$src/phase1" "$T/phase1"
+      cp -r "$src/input/requirement" "$T/input/requirement-r1"
+      cp "$src/context.json" "$T/context.json"
+      printf '{"status":"ok","summary":"round 1 of %s from {{inputs.plan_run}}","files":[]}' "$ticket" > /sandbox/out/manifest.json
+
+  # The requirement as it is now (round 2 sees the description and PM comments at the time development finished).
+  - id: requirement
+    needs: [round1]
+    harness: script
+    profile: ticket-read
+    limits: { timeout: 5m, retries: 1 }
+    prompt: |
+      set -euo pipefail
+      qa="$MYORCH_WORKSPACE/project/qa"
+      export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_KEY="{{project.jira.key}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
+      python3 "$qa/bin/requirement.py" "$MYORCH_WORKSPACE/docs/qa/input/requirement" > /tmp/req.json
+      python3 - <<'PY'
+      import json
+      r = json.load(open("/tmp/req.json"))
+      json.dump({"status": "ok", "summary": f"{r['key']} {r['title']}: {r['pm_comments']} PM comment(s)", "files": []},
+                open("/sandbox/out/manifest.json", "w"), ensure_ascii=False)
+      PY
+
+  # The ticket's diff and commits, code/final (what QA runs with the ticket) and code/pre again.
+  - use: lib/qa-code.yaml
+    id: prepare
+    needs: [requirement]
+    with: {command: prepare}
+
+  - id: briefs
+    needs: [prepare]
+    harness: script
+    profile: dev-read
+    limits: { timeout: 5m }
+    outputs:
+      crosscheck: "Brief"
+      prosecution: "Brief"
+      defense: "Brief"
+      judge: "Brief"
+      feedback: "Brief"
+    prompt: |
+      set -euo pipefail
+      node "$MYORCH_WORKSPACE/project/qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" crosscheck prosecution defense judge feedback > /tmp/briefs.json
+      node -e 'const b = require("/tmp/briefs.json"); require("fs").writeFileSync("/sandbox/out/manifest.json",
+        JSON.stringify({status: "ok", summary: `briefs rendered: ${Object.keys(b).join(", ")}`, files: [], outputs: b}))'
+
+  - id: crosscheck
+    needs: [briefs]
+    harness: claude-code
+    profile: dev-read
+    knowledge: false
+    limits: { timeout: 60m, retries: 1 }
+    prompt: |
+      {{steps.briefs.outputs.crosscheck}}
+
+  - id: check-crosscheck
+    needs: [crosscheck]
+    harness: script
+    profile: dev-read
+    limits: { timeout: 5m }
+    outputs:
+      inconsistencies: "Number of D-n inconsistencies"
+    prompt: |
+      set -euo pipefail
+      T="$MYORCH_WORKSPACE/docs/qa"
+      node "$MYORCH_WORKSPACE/project/qa/bin/check.mjs" crosscheck "$T"
+      node -e 'const c = require(process.argv[1]); const n = (c.inconsistencies || []).length;
+        require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+          summary: `${c.behaviors} behaviours, ${c.expects} expects, ${n} inconsistencies`, files: [], outputs: {inconsistencies: n}}))' \
+        "$T/phase2/crosscheck/crosscheck.json"
+
+  # Two sides argue every inconsistency in parallel. Each writes only into its own out/, so neither can read the
+  # other's argument while it works; collect puts both into docs/ for the judge.
+  - id: prosecution
+    needs: [check-crosscheck]
+    harness: claude-code
+    profile: dev-read
+    knowledge: false
+    limits: { timeout: 60m, retries: 1 }
+    prompt: |
+      {{steps.briefs.outputs.prosecution}}
+
+  - id: defense
+    needs: [check-crosscheck]
+    harness: claude-code
+    profile: dev-read
+    knowledge: false
+    limits: { timeout: 60m, retries: 1 }
+    prompt: |
+      {{steps.briefs.outputs.defense}}
+
+  - id: collect
+    needs: [prosecution, defense]
+    harness: script
+    profile: dev-read
+    limits: { timeout: 5m }
+    prompt: |
+      set -euo pipefail
+      qa="$MYORCH_WORKSPACE/project/qa"; A="$MYORCH_WORKSPACE/docs/qa/phase2/adjudication"
+      for side in prosecution defense; do
+        node "$qa/bin/check.mjs" "$side" "$MYORCH_WORKSPACE/docs/qa" "/sandbox/in/$side"
+        mkdir -p "$A/$side"; cp "/sandbox/in/$side/$side.md" "/sandbox/in/$side/$side.json" "$A/$side/"
+      done
+      printf '{"status":"ok","summary":"both positions checked and placed for the judge","files":[]}' > /sandbox/out/manifest.json
+
+  - id: judge
+    needs: [collect]
+    harness: claude-code
+    profile: dev-read
+    knowledge: false
+    limits: { timeout: 60m, retries: 1 }
+    prompt: |
+      {{steps.briefs.outputs.judge}}
+
+  - id: check-judge
+    needs: [judge]
+    harness: script
+    profile: dev-read
+    limits: { timeout: 5m }
+    outputs:
+      verdicts: "Number of verdicts"
+    prompt: |
+      set -euo pipefail
+      T="$MYORCH_WORKSPACE/docs/qa"
+      node "$MYORCH_WORKSPACE/project/qa/bin/check.mjs" judge "$T"
+      node -e 'const v = require(process.argv[1]); const by = {};
+        for (const x of v.verdicts || []) by[x.verdict] = (by[x.verdict] || 0) + 1;
+        require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+          summary: `${(v.verdicts || []).length} verdicts (${Object.entries(by).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}), ${(v.new_findings || []).length} new findings`,
+          files: [], outputs: {verdicts: (v.verdicts || []).length}}))' "$T/phase2/adjudication/verdicts.json"
+
+  # Round 2's plan, bug drafts and PM questions. Upstream continues the round-1 planner's session here; this step
+  # starts a new one and rebuilds that context from the files (its brief says how).
+  - id: feedback
+    needs: [check-judge]
+    harness: claude-code
+    profile: dev-read
+    knowledge: false
+    limits: { timeout: 60m, retries: 1 }
+    prompt: |
+      {{steps.briefs.outputs.feedback}}
+
+  - id: check-feedback
+    needs: [feedback]
+    harness: script
+    profile: dev-read
+    limits: { timeout: 5m }
+    outputs:
+      bug_drafts: "Number of bug drafts (## BUG-n)"
+      pm_questions: "Number of PM questions (PQ-n)"
+    prompt: |
+      set -euo pipefail
+      qa="$MYORCH_WORKSPACE/project/qa"; T="$MYORCH_WORKSPACE/docs/qa"
+      node "$qa/bin/check.mjs" feedback "$T"
+      node "$qa/bin/check.mjs" counts "$T" > /tmp/counts.json
+      node -e 'const c = require("/tmp/counts.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+        summary: `${c.scenarios} scenarios (${c.changed} changed, ${c.added} added), ${c.bug_drafts} bug draft(s), ${c.pm_questions} PM question(s) (${c.blocking} blocking), ${c.write_steps} write step(s)`,
+        files: [], outputs: {bug_drafts: c.bug_drafts, pm_questions: c.pm_questions}}))'
