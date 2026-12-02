@@ -1,8 +1,7 @@
 # Development flow, modelled on "Solving code review at Anthropic": verify before review,
 # parallel reviewers + voting, capped review rounds, risk-based human approval, then the approved
-# commit is pushed to the run's branch; a pull request deliver opened into master is then merged.
-# One flow for every project: what differs is in the project pack (myorch-knowledge/<project>/,
-# mounted at /sandbox/workspace/project/):
+# commit is pushed (never to the base branch). One flow for every project: what differs is in the
+# project pack (myorch-knowledge/<project>/, mounted at /sandbox/workspace/project/):
 #   - flows.development in project.yaml: how hard the review is (reviewers, rounds, security), whether
 #     the run commits its takeaway, whether the `incident` input is offered;
 #   - prompts/develop.md, review.md, verify.md, fix.md, risk.md: the project's own text in those prompts;
@@ -880,8 +879,8 @@ steps:
   # ⑥ Hand off: push exactly the approved commit and write docs/delivery.md (never push the base
   # branch). The run_finished event carries outputs.delivery. With flows.development.open_pr the
   # step also opens the pull request (or reuses the branch's open one) and outputs pr_url;
-  # without it, people open the PR themselves. A pull request into master is then merged: the human
-  # approval is the decision to merge (the user, 2026-12-02). Into any other branch it stays open.
+  # without it, people open the PR themselves. With flows.development.merge_into (cookbook: develop)
+  # the approved branch is also merged into that branch; the PR into the base is never merged by myorch.
   - use: lib/deliver.yaml
     id: deliver
     needs: [human-review, risk-rules]
@@ -890,6 +889,6 @@ steps:
     with:
       approved: "{{approvals.human-review.subject}}"
       open_pr: "{{project.flows.development.open_pr}}"
-      merge: true                                      # only after the approval (never with publish), only into master
+      merge_into: "{{project.flows.development.merge_into}}"   # cookbook: develop; never the base (master stays a person's job)
       publish: "{{project.flows.development.auto_publish}}"
       reviewed: "{{steps.risk-rules.outputs.head_sha}}"

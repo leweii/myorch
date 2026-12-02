@@ -4494,7 +4494,7 @@ uv run myorch run flows/onboard.yaml --project &lt;name&gt;  # analyses the repo
 <tr>
 <td><code>flows.development</code></td>
 <td></td>
-<td>How the shared development flow runs: <code>reviewers</code>, <code>max_rounds</code>, <code>security</code>, <code>on_exhausted</code>, <code>takeaway</code>, <code>incident</code>, <code>open_pr</code>, <code>auto_publish</code>. See "Project settings for the shared flows"</td>
+<td>How the shared development flow runs: <code>reviewers</code>, <code>max_rounds</code>, <code>security</code>, <code>on_exhausted</code>, <code>takeaway</code>, <code>incident</code>, <code>open_pr</code>, <code>merge_into</code>, <code>auto_publish</code>. See "Project settings for the shared flows"</td>
 </tr>
 <tr>
 <td><code>approvers</code></td>
@@ -4602,7 +4602,13 @@ jira: {url: &quot;https://&lt;site&gt;&quot;, key: MD, auth: basic, email: &lt;e
 <td><code>open_pr</code></td>
 <td><code>false</code></td>
 <td></td>
-<td>After approval, <code>deliver</code> also opens the pull request with the project's GitHub provider (or reuses the branch's open one) and outputs <code>pr_url</code>. The console shows it in the run's conversation, and Slack and the run list show it too. The provider needs <code>POST /repos/&lt;repo&gt;/pulls</code> (<code>myorch project github-profile</code> allows it). When the base is <code>master</code>, the PR is then merged after the approval (not with <code>auto_publish</code>), and the provider also needs <code>PUT /repos/&lt;repo&gt;/pulls/*/merge</code> (the generated profile allows it only then). Off: people open the PR themselves</td>
+<td>After approval, <code>deliver</code> also opens the pull request with the project's GitHub provider (or reuses the branch's open one) and outputs <code>pr_url</code>. The console shows it in the run's conversation, and Slack and the run list show it too. The provider needs <code>POST /repos/&lt;repo&gt;/pulls</code> (<code>myorch project github-profile</code> allows it). Off: people open the PR themselves. myorch never merges the PR</td>
+</tr>
+<tr>
+<td><code>merge_into</code></td>
+<td>empty</td>
+<td>a branch that is not the base and not <code>master</code></td>
+<td>After approval, <code>deliver</code> merges the run's branch into this branch (cookbook: <code>develop</code>, the shared test branch) with <code>POST /repos/&lt;repo&gt;/merges</code>; the generated GitHub profile allows that only when this is set. The PR into the base stays open: merging into <code>master</code> is always a person's job. Empty: nothing is merged</td>
 </tr>
 <tr>
 <td><code>auto_publish</code></td>
@@ -5680,8 +5686,8 @@ item:                             # one step (has id) or one loop (has loop). Th
 </tr>
 <tr>
 <td><code>deliver</code></td>
-<td>A single step (script, dev-git): after approval, pushes the approved commit, writes the delivery note <code>docs/delivery.md</code>, outputs <code>delivery</code>. Refuses to push when the branch changed after approval or the current branch is the base branch. With <code>open_pr</code>, also opens (or reuses) the pull request and outputs <code>pr_url</code>; otherwise calls no platform API. With <code>merge</code> and a PR whose base is <code>master</code>, then merges it (pinned to the approved commit) and outputs <code>merged</code>; never with <code>publish</code>. With the project's <code>media</code>, first commits and pushes what the run added in <code>/sandbox/workspace/media</code> (additions inside its <code>paths</code> only)</td>
-<td><code>approved</code> (required: the approved commit), <code>open_pr</code> (default <code>false</code>; development passes the project's <code>flows.development.open_pr</code>), <code>merge</code> (default <code>false</code>; development passes <code>true</code>: only into <code>master</code>), <code>publish</code> and <code>reviewed</code> (default <code>false</code> and empty; with the project's <code>flows.development.auto_publish</code> there is no approval: <code>reviewed</code> is the commit <code>risk-rules</code> fixed, and it is also pushed to the base branch, fast-forward only)</td>
+<td>A single step (script, dev-git): after approval, pushes the approved commit, writes the delivery note <code>docs/delivery.md</code>, outputs <code>delivery</code>. Refuses to push when the branch changed after approval or the current branch is the base branch. With <code>open_pr</code>, also opens (or reuses) the pull request and outputs <code>pr_url</code>; otherwise calls no platform API. With <code>merge_into</code>, then merges the approved commit into that branch (never the base, never <code>master</code>; the PR stays open) and outputs <code>merged_into</code>. With the project's <code>media</code>, first commits and pushes what the run added in <code>/sandbox/workspace/media</code> (additions inside its <code>paths</code> only)</td>
+<td><code>approved</code> (required: the approved commit), <code>open_pr</code> (default <code>false</code>; development passes the project's <code>flows.development.open_pr</code>), <code>merge_into</code> (default empty; development passes the project's <code>flows.development.merge_into</code>), <code>publish</code> and <code>reviewed</code> (default <code>false</code> and empty; with the project's <code>flows.development.auto_publish</code> there is no approval: <code>reviewed</code> is the commit <code>risk-rules</code> fixed, and it is also pushed to the base branch, fast-forward only)</td>
 <td>development</td>
 </tr>
 </tbody>
@@ -6549,7 +6555,7 @@ deploy/update.sh
 <li><strong>One run, one task.</strong> Write development requests concretely with a small scope, and split large requests into several runs. Only with a small scope is the review accurate and the approval meaningful.</li>
 <li><strong>Each time you come back, check the Waiting on you list first</strong>. Look at <strong>Waiting on you</strong> in the console's activity bar on the left (it shows a count), or run <code>uv run myorch list</code>. Waiting too long fails on a timeout; questions default to 24 hours.</li>
 <li><strong>Look at the evidence before approving.</strong> Look at the console's <strong>Changes</strong> page, or <code>myorch review &lt;run&gt;</code>: the diff, the review verdict, the risk verdict, the implementation notes. An approval is bound to a commit. If the code changes after approval, the delivery step (<code>deliver</code>) refuses to push, and the run must be redone.</li>
-<li><strong>Approving means merging into master.</strong> myorch pushes the approved commit to the run's own branch, never straight to the base branch. With <code>open_pr</code> (cookbook) it opens the PR, and a PR into <code>master</code> is merged right after your approval, so approve only what you would merge. A PR into any other branch, and every project without <code>open_pr</code>, is still opened or merged by a person. When the current branch is the base branch, the delivery step refuses to push. For the blog (<code>auto_publish</code>), pushing to master puts it live.</li>
+<li><strong>People merge into master.</strong> myorch pushes the approved commit to the run's own branch. With <code>open_pr</code> (cookbook) it opens the PR into <code>master</code>, and with <code>merge_into</code> it merges the approved branch into <code>develop</code>, so approving puts the change on develop. It never merges into the base branch: the PR into <code>master</code> stays open for a person, always. When the current branch is the base branch, the delivery step refuses to push. For the blog, pushing to master puts it live.</li>
 <li><strong>Cancel when you are not satisfied.</strong> Cancel in the console or with <code>myorch cancel &lt;run&gt;</code>. myorch deletes its sandbox so it does not keep running for nothing.</li>
 <li><strong>To improve an agent's judgment, use learn; do not edit prompts by hand.</strong> learn's proposals come with evidence. Adopted proposals land in <code>myorch-knowledge</code> as one commit whose message lists every proposal, so it can be reverted. Change <a class="code" href="https://github.com/leweii/myorch/tree/main/flows"><code>flows/</code></a> only for problems in flow structure.</li>
 <li><strong>Keep experiments apart from real work.</strong> To try something new, first onboard an unimportant repository as a trial project; do not experiment on blog or cookbook. The trial project java-lab was deleted on 2026-11-09; there is no trial project now.</li>
