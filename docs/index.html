@@ -5304,6 +5304,16 @@ steps: [...]                      # steps and loops
 <td>MCP knowledge sources are only given to agent steps</td>
 </tr>
 <tr>
+<td><code>tools</code></td>
+<td>all</td>
+<td>Agent steps only: the built-in tools the agent may use (Claude Code <code>--tools</code>), e.g. <code>[Read, Grep, Glob, Write, Edit]</code>. Without Bash the agent cannot run commands, so a format check it should pass goes into <code>check</code></td>
+</tr>
+<tr>
+<td><code>check</code></td>
+<td>—</td>
+<td>Agent steps only: <code>{run, repair}</code>. <code>run</code> is a command run in the step's sandbox after the agent's turn. When it exits non-zero, one more turn runs in the same session with <code>repair</code> as the prompt (<code>{problems}</code> is replaced by the command's output; default: a short English request to fix only those problems), then <code>run</code> runs again; still failing fails the turn (and <code>limits.retries</code> applies). Templates are rendered as in the prompt. For checks the agent cannot run itself, as qa-platform's one format repair</td>
+</tr>
+<tr>
 <td><code>limits.timeout</code></td>
 <td><code>30m</code></td>
 <td>Time limit for one turn. Durations are written as <code>30s</code>, <code>45m</code>, <code>2h</code>, <code>7d</code></td>

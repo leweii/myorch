@@ -357,3 +357,58 @@ def test_runs_from_before_number_attempts_from_one_again():
     s.instances["risk"].attempts = 2
     s.request_changes("human", "ann", "change this", "t")
     assert s.instances["risk"].attempts == 0 and key_attempt(s.instances["risk"], 1) == 1
+
+
+def _fake_claude(tmp_path, check_passes_after):
+    """A `claude` on PATH that records each call; a check that fails until it has seen N calls."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    calls = tmp_path / "calls"
+    (bin_ / "claude").write_text(f'#!/bin/bash\nprintf "%s\\n---\\n" "$*" >> {calls}\n')
+    (bin_ / "claude").chmod(0o755)
+    check = f'n=$(grep -c -- "^---$" {calls}); [ "$n" -ge {check_passes_after} ] || {{ echo "- table header missing & more"; exit 1; }}'
+    return bin_, calls, check
+
+
+def _run(argv, bin_):
+    import os
+    import subprocess
+
+    return subprocess.run(argv, capture_output=True, text=True, env={**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}"})
+
+
+def test_claude_code_limits_the_tools_and_repairs_once_in_the_same_session_when_the_check_fails(tmp_path):
+    a = ClaudeCodeAdapter()
+    base = dict(prompt="do it", instruction="i", turn=1, session_id="s1", session_dir=str(tmp_path / "d"),
+                tools=["Read", "Grep", "Write"])
+    plain = a.build_command(HarnessTask(**base))
+    assert plain[plain.index("--tools") + 1] == "Read,Grep,Write"
+    bin_, calls, check = _fake_claude(tmp_path, 2)
+    r = _run(a.build_command(HarnessTask(**base, check=check, repair="Fix:\n{problems}\nonly that.")), bin_)
+    assert r.returncode == 0, r.stdout + r.stderr
+    first, again = calls.read_text().split("\n---\n")[:2]
+    assert first.startswith("-p do it --session-id s1") and "--tools Read,Grep,Write" in first
+    assert again.startswith("--resume s1") and "--tools Read,Grep,Write" in again
+    assert again.rstrip().endswith("-p Fix:\n- table header missing & more\nonly that. --output-format text")
+    assert "one repair turn" in r.stdout
+
+
+def test_a_check_that_still_fails_after_the_repair_fails_the_turn_and_a_passing_one_adds_no_turn(tmp_path):
+    a = ClaudeCodeAdapter()
+    base = dict(prompt="p", instruction="i", turn=1, session_id="s", session_dir=str(tmp_path / "d"))
+    bin_, calls, check = _fake_claude(tmp_path, 9)
+    r = _run(a.build_command(HarnessTask(**base, check=check)), bin_)
+    assert r.returncode == 1 and "still fails after one repair" in r.stdout and calls.read_text().count("\n---\n") == 2
+    calls.unlink()
+    bin_, calls, check = _fake_claude(tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path, 1)
+    r = _run(a.build_command(HarnessTask(**base, check=check)), bin_)
+    assert r.returncode == 0 and calls.read_text().count("\n---\n") == 1
+
+
+def test_tools_and_check_are_for_agent_steps():
+    from myorch.core.flow import Check
+
+    Step(id="a", harness="claude-code", profile="p", tools=["Read"], check=Check(run="true"))
+    for bad in (dict(harness="script", tools=["Read"]), dict(harness="script", check={"run": "true"}), dict(harness="claude-code", tools=[])):
+        with pytest.raises(ValueError):
+            Step(id="a", profile="p", **bad)

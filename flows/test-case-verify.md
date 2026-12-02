@@ -26,7 +26,7 @@ Console: project, then **Test cases ②**, pick the round-1 run (the ticket is c
 | `judge`, `check-judge` | Decides each D-n (7 verdicts) after checking the cited code itself | `docs/qa/phase2/adjudication/verdicts.md` |
 | `feedback`, `check-feedback` | `qa/prompts/plan-feedback.md`: the round-2 plan with its write-step table (W-n, not run in this phase), bug drafts (`## BUG-n`) and the PM question table (PQ-n). The check is upstream's own parser (`write-steps.mjs`, `feedback-docs.mjs`): what it cannot read completely fails the run | `docs/qa/phase2/feedback/plan.md`, `bugs-draft.md`, `pm-questions.md`; outputs: `bug_drafts`, `pm_questions` |
 
-Every agent step runs the project's check on its own outputs before it ends and fixes the format once if needed; the check step after it runs the same check and fails the run when it still does not pass (upstream gives the session one format repair, commit 7a13b0e).
+After every agent step the platform runs the project's check on its outputs (`check`); when it fails, the same session gets one turn to fix the format, as upstream's format repair (commit 7a13b0e). The check step after it runs the same check again and fails the run when it still does not pass.
 
 ## Where you step in
 
@@ -39,7 +39,7 @@ Every agent step runs the project's check on its own outputs before it ends and 
 
 - Upstream's feedback step continues the round-1 planner's session. Here it starts a new session that first reads the planner's rules, the requirement and the round-1 plan. If evals show this loses findings, a step option to continue another step's session will be added.
 - The requirement is read again at the start of round 2 (as upstream's eval does with its round-2 snapshot); the round-1 snapshot is kept beside it.
-- QA Mongo is not available; agents have Bash.
+- QA Mongo is not available. Agents get upstream's tools (file tools only) and its one format repair (`check`).
 
 ## Evaluation replay
 

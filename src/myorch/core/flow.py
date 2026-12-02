@@ -134,6 +134,23 @@ class Approval(BaseModel):
         return v
 
 
+DEFAULT_REPAIR = (
+    "The files you just wrote did not pass the step's check. What it reported:\n\n{problems}\n\n"
+    "Fix only these problems, directly in the files concerned. Do not change their content otherwise. "
+    "Then say briefly what you changed."
+)
+
+
+class Check(BaseModel):
+    """Agent steps: a command run in the sandbox after the agent's turn. When it exits non-zero, one more turn
+    runs in the same session with `repair` ({problems} = the command's output), then the command runs again;
+    still failing fails the turn. For format checks the agent cannot run itself (e.g. with `tools` limited to
+    file tools), as qa-platform's runner does after an agent step."""
+
+    run: str
+    repair: str = DEFAULT_REPAIR
+
+
 class Step(BaseModel):
     id: str
     # None (and no action) makes a pure gate: nothing runs, the step only collects approvals.
@@ -175,6 +192,11 @@ class Step(BaseModel):
     limits: Limits = Field(default_factory=Limits)
     # Script steps only: a failed attempt runs again later instead of failing (see Poll).
     poll: Poll | None = None
+    # Agent steps only: the built-in tools the agent may use (Claude Code --tools), e.g. [Read, Grep, Glob,
+    # Write, Edit]. None: all of them.
+    tools: list[str] | None = None
+    # Agent steps only: checked after the agent's turn, with one repair turn (see Check).
+    check: Check | None = None
 
     @field_validator("id")
     @classmethod
@@ -214,6 +236,11 @@ class Step(BaseModel):
             raise ValueError(f"step {self.id!r}: profile is required when harness is set")
         if self.poll is not None and self.harness not in ("script", "shell"):
             raise ValueError(f"step {self.id!r}: poll is for script steps")
+        agent = self.harness is not None and self.harness not in ("script", "shell")
+        if (self.tools is not None or self.check is not None) and not agent:
+            raise ValueError(f"step {self.id!r}: tools and check are for agent steps")
+        if self.tools is not None and not self.tools:
+            raise ValueError(f"step {self.id!r}: tools is empty (leave it out for all tools)")
         return self
 
 

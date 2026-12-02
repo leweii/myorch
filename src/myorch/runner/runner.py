@@ -428,6 +428,9 @@ class StepRunner:
             model=model,
             mcp_config=f"{WORKSPACE}/{MCP_CONFIG}" if mcp else None,
             raw_log=f"{LOGS_DIR}/{turn_log(key.attempt, key.turn, 'jsonl')}",
+            tools=step.tools,
+            check=render_template(step.check.run, req.context) if step.check else None,
+            repair=render_template(step.check.repair, req.context) if step.check else None,
         )
         argv = [
             "env", *harness_env(req, repo_writable),

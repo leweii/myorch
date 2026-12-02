@@ -16,6 +16,9 @@ class HarnessTask(BaseModel):
     model: str | None = None  # None: the harness's own default
     mcp_config: str | None = None  # path (in the sandbox) of the run's MCP spec: knowledge sources only (tools/myorch-mcp)
     raw_log: str | None = None  # where a harness with structured output keeps it unchanged (turn-<attempt>-<turn>.jsonl)
+    tools: list[str] | None = None  # the built-in tools the agent may use; None: all (Step.tools)
+    check: str | None = None  # command run after the turn, templates rendered (Step.check)
+    repair: str | None = None  # the repair turn's prompt when the check fails, {problems} = its output
 
 
 class HarnessAdapter(Protocol):
