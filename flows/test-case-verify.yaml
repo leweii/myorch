@@ -28,6 +28,11 @@ inputs:
     hint: e.g. 18862 or MD-18862
     prefix: "{{project.jira.key}}-"
     required: true
+  # Evaluation replay (set by the eval runner, not on the form): the ticket is a qa-platform snapshot staged in the
+  # project's shared dir qa-eval (project/qa/eval/stage.mjs). Its inputs and commits replace Jira and the branches.
+  replay:
+    type: hidden
+    default: ""
 image: "{{project.image}}"
 model: claude-opus-5-5
 
@@ -36,6 +41,7 @@ steps:
   # again every 2 hours (poll: a timer, no sandbox while waiting) and the run shows one question meanwhile: check now,
   # go on without waiting (a person decides development is done), or stop. After 14 days it asks what to do.
   - id: wait-dev-complete
+    when: "inputs.replay == ''"
     harness: script
     profile: ticket-read
     poll: { every: 2h, until: 14d }
@@ -78,11 +84,13 @@ steps:
       cp -r "$src/phase1" "$T/phase1"
       cp -r "$src/input/requirement" "$T/input/requirement-r1"
       cp "$src/context.json" "$T/context.json"
+      [ ! -d "$src/replay" ] || cp -r "$src/replay" "$T/replay"
       printf '{"status":"ok","summary":"round 1 of %s from {{inputs.plan_run}}","files":[]}' "$ticket" > /sandbox/out/manifest.json
 
   # The requirement as it is now (round 2 sees the description and PM comments at the time development finished).
   - id: requirement
     needs: [round1]
+    when: "inputs.replay == ''"
     harness: script
     profile: ticket-read
     limits: { timeout: 5m, retries: 1 }
@@ -98,10 +106,29 @@ steps:
                 open("/sandbox/out/manifest.json", "w"), ensure_ascii=False)
       PY
 
+  # Replay instead: round 2 of the staged snapshot (requirement and PM comments at In QA, the S2 diff and commits;
+  # base and S2 for the code step), as upstream's eval-advance. Only this script step mounts qa-eval.
+  - id: replay
+    needs: [round1]
+    when: "inputs.replay != ''"
+    harness: script
+    profile: dev-read
+    shared: [qa-eval]
+    limits: { timeout: 5m }
+    prompt: |
+      set -euo pipefail
+      key="{{project.jira.key}}-$MYORCH_INPUT_TICKET"; case "$MYORCH_INPUT_TICKET" in *-*) key="$MYORCH_INPUT_TICKET";; esac
+      src="$MYORCH_WORKSPACE/shared/qa-eval/$key/r2"; T="$MYORCH_WORKSPACE/docs/qa"
+      [ -f "$src/replay.json" ] || { echo "no staged snapshot of $key in the shared dir qa-eval (project/qa/eval/stage.mjs)" >&2; exit 1; }
+      [ -f "$T/replay/r1.json" ] || { echo "{{inputs.plan_run}} is not a replay run: round 2 of a replay continues a replay of round 1" >&2; exit 1; }
+      rm -rf "$T/input/requirement" "$T/input/implementation"; mkdir -p "$T/replay"
+      cp -r "$src/input/." "$T/input/"; cp "$src/replay.json" "$T/replay/r2.json"
+      printf '{"status":"ok","summary":"replay: round 2 of the snapshot %s","files":[]}' "$key" > /sandbox/out/manifest.json
+
   # The ticket's diff and commits, code/final (what QA runs with the ticket) and code/pre again.
   - use: lib/qa-code.yaml
     id: prepare
-    needs: [requirement]
+    needs: [requirement, replay]
     with: {command: prepare}
 
   - id: briefs

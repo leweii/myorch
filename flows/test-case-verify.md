@@ -17,6 +17,7 @@ Console: project, then **Test cases ②**, pick the round-1 run (the ticket is c
 | `wait-dev-complete` | Reads the ticket's Jira status. It passes when the status is one of `qa/config.json` `devCompleteStatuses` (Code Review, In QA, READY FOR UAT, In UAT, Done); otherwise it checks again every 2 hours for up to 14 days (`poll`), then asks you | outputs: `status` |
 | `round1` | Copies the round-1 run's plan, requirement snapshot and context (mounted read-only with `observe_runs`) and checks it is the same ticket | `docs/qa/phase1/`, `docs/qa/input/requirement-r1/`, `docs/qa/context.json` |
 | `requirement` | The requirement as it is now, with the same rules as round 1 | `docs/qa/input/requirement/requirement.md` |
+| `replay` | Only in an evaluation replay: instead of `wait-dev-complete` and `requirement`, copies round 2 of the staged snapshot (requirement and PM comments at In QA, the S2 diff and commits) | `docs/qa/input/`, `docs/qa/replay/r2.json` |
 | `prepare` | [`lib/qa-code.yaml`](lib/qa-code.yaml): the ticket's diff (PR head against where the branch was cut, as GitHub shows it) and commits; the code QA runs with the ticket (the develop merge that brought the PR in) and the round-1 code again, as plain folders; whether QA edited the round-1 plan | `docs/qa/input/implementation/`, `code/final/`, `code/pre/` |
 | `briefs` | Renders the briefs of the five agent steps | outputs |
 | `crosscheck`, `check-crosscheck` | `qa/prompts/implementation-crosscheck.md` | `docs/qa/phase2/crosscheck/` |
@@ -39,3 +40,11 @@ Every agent step runs the project's check on its own outputs before it ends and 
 - Upstream's feedback step continues the round-1 planner's session. Here it starts a new session that first reads the planner's rules, the requirement and the round-1 plan. If evals show this loses findings, a step option to continue another step's session will be added.
 - The requirement is read again at the start of round 2 (as upstream's eval does with its round-2 snapshot); the round-1 snapshot is kept beside it.
 - QA Mongo is not available; agents have Bash.
+
+## Evaluation replay
+
+On a [test-case-plan](test-case-plan.md#evaluation-replay) replay run, with `replay` set here too, round 2 also comes from the snapshot, as upstream's `eval-advance`. `wait-dev-complete` and `requirement` are skipped. `replay` places the snapshot's round-2 requirement, the PM's comments, the implementation diff and the commits. `prepare` exports the S1 base and the S2 commit as `code/final`; where upstream built S2 as a local merge, the pack's `qa/eval/s2.mjs` rebuilds it and checks it against the snapshot's diff. There are no QA edits. The round-1 plan is the plan run's, read-only, so it cannot change once round 2 starts.
+
+```sh
+uv run myorch run flows/test-case-verify.yaml --project cookbook -i ticket=MD-18862 -i plan_run=<test-case-plan run> -i replay=1
+```
