@@ -72,6 +72,21 @@ def _hash(raw: str) -> str:
 
 
 @dataclass(frozen=True)
+class GitHubUser:
+    """What a sign-in learns about the GitHub account; the avatar is fetched once and kept (the page's
+    CSP loads images only from the console itself)."""
+    login: str
+    id: int
+    name: str = ""
+    avatar: bytes | None = None
+
+
+AVATAR_HOST = "https://avatars.githubusercontent.com/"
+AVATAR_MAX = 300_000
+AVATAR_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+
+
+@dataclass(frozen=True)
 class AuthSettings:
     client_id: str = ""
     client_secret: str = ""
@@ -143,6 +158,10 @@ class AuthStore:
                 CREATE TABLE IF NOT EXISTS profiles (person TEXT PRIMARY KEY, data TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS github (person TEXT PRIMARY KEY, login TEXT NOT NULL, id INTEGER NOT NULL);
             """)
+            have = {r[1] for r in self._db.execute("PRAGMA table_info(github)")}
+            for col, kind in (("name", "TEXT NOT NULL DEFAULT ''"), ("avatar", "BLOB")):
+                if col not in have:  # added after the table first shipped
+                    self._db.execute(f"ALTER TABLE github ADD COLUMN {col} {kind}")
 
     def _q(self, sql: str, args: tuple = ()) -> list[tuple]:
         with self._lock:
@@ -166,6 +185,10 @@ class AuthStore:
         if now - seen > 3600:
             self._q("UPDATE sessions SET seen = ? WHERE hash = ?", (now, _hash(raw)))
         return person
+
+    def session_info(self, raw: str) -> dict[str, float] | None:
+        rows = self._q("SELECT created, seen, expires FROM sessions WHERE hash = ?", (_hash(raw),)) if raw else []
+        return {"since": rows[0][0], "seen": rows[0][1], "expires": rows[0][2]} if rows else None
 
     def end_session(self, raw: str) -> None:
         if raw:
@@ -215,9 +238,21 @@ class AuthStore:
         rows = self._q("SELECT login, id FROM github WHERE person = ?", (person,))
         if rows and rows[0][0].lower() == login.lower() and rows[0][1] != uid:
             return False
-        self._q("INSERT INTO github VALUES (?, ?, ?) ON CONFLICT(person) DO UPDATE SET login = excluded.login, id = excluded.id",
-                (person, login, uid))
+        self._q("INSERT INTO github (person, login, id) VALUES (?, ?, ?) "
+                "ON CONFLICT(person) DO UPDATE SET login = excluded.login, id = excluded.id", (person, login, uid))
         return True
+
+    def save_github(self, person: str, user: GitHubUser) -> None:
+        """The account's display name and avatar, as of this sign-in (after pin_github accepted it)."""
+        self._q("UPDATE github SET name = ?, avatar = COALESCE(?, avatar) WHERE person = ?", (user.name, user.avatar, person))
+
+    def github(self, person: str) -> dict[str, Any] | None:
+        rows = self._q("SELECT login, id, name, avatar IS NOT NULL FROM github WHERE person = ?", (person,))
+        return {"login": rows[0][0], "id": rows[0][1], "name": rows[0][2], "avatar": bool(rows[0][3])} if rows else None
+
+    def avatar(self, person: str) -> bytes | None:
+        rows = self._q("SELECT avatar FROM github WHERE person = ?", (person,))
+        return rows[0][0] if rows and rows[0][0] else None
 
     # profiles
     def profile(self, person: str) -> dict[str, Any]:
@@ -244,8 +279,9 @@ class GitHub:
         return GITHUB_AUTHORIZE + "?" + urlencode({"client_id": self.s.client_id, "redirect_uri": self.s.callback,
                                                    "state": state, "allow_signup": "false"})
 
-    async def login_of(self, code: str) -> tuple[str, int]:
-        """Exchange the code, read the login and numeric id, revoke the token. ValueError on any failure."""
+    async def login_of(self, code: str) -> GitHubUser:
+        """Exchange the code, read the account, revoke the token, fetch the avatar (best effort).
+        ValueError when the account cannot be read."""
         import aiohttp
 
         timeout = aiohttp.ClientTimeout(total=20)
@@ -260,7 +296,7 @@ class GitHub:
                 async with http.get(GITHUB_API + "/user", headers={"Authorization": f"Bearer {tok}",
                                                                   "Accept": "application/vnd.github+json"}) as r:
                     user = (await r.json(content_type=None) or {}) if r.status == 200 else {}
-                    login, uid = user.get("login"), user.get("id")
+                    login, uid, name, avatar_url = user.get("login"), user.get("id"), user.get("name"), user.get("avatar_url")
             finally:
                 try:  # we only needed the login: the token is not kept
                     async with http.delete(f"{GITHUB_API}/applications/{self.s.client_id}/token",
@@ -269,9 +305,26 @@ class GitHub:
                         pass
                 except aiohttp.ClientError:
                     log.warning("could not revoke the GitHub token after sign-in")
+            avatar = await self._avatar(http, str(avatar_url or "")) if login and uid else None
         if not login or not uid:
             raise ValueError("could not read the GitHub account")
-        return str(login), int(uid)
+        return GitHubUser(str(login), int(uid), str(name or "")[:200], avatar)
+
+    @staticmethod
+    async def _avatar(http, url: str) -> bytes | None:
+        """The avatar picture, only from GitHub's avatar host, bounded, and only a known image type."""
+        import aiohttp
+
+        if not url.startswith(AVATAR_HOST):
+            return None
+        try:
+            async with http.get(url + ("&" if "?" in url else "?") + "s=128") as r:
+                data = await r.content.read(AVATAR_MAX + 1) if r.status == 200 else b""
+        except (aiohttp.ClientError, TimeoutError):
+            return None
+        from myorch.attachments import sniff_image
+
+        return data if data and len(data) <= AVATAR_MAX and sniff_image(data) in AVATAR_TYPES else None
 
 
 def _cookies(scope) -> dict[str, str]:
@@ -399,7 +452,8 @@ class AuthGate:
             return await self._respond(send, *_page("Sign-in failed", "<h1>Sign-in failed</h1><p>The sign-in link "
                                                       "expired or did not come from this page.</p>" + again, 400, [clear_state]))
         try:
-            login, uid = await self.github.login_of(code)
+            gh = await self.github.login_of(code)
+            login, uid = gh.login, gh.id
         except Exception as e:  # network, GitHub refusal
             log.warning("GitHub sign-in failed: %s", e)
             return await self._respond(send, *_page("Sign-in failed", f"<h1>Sign-in failed</h1><p>{escape(str(e))}</p>"
@@ -417,6 +471,7 @@ class AuthGate:
             return await self._respond(send, *_page("Not this account", f"<h1>Not this account</h1><p><code>{escape(login)}</code> "
                                                       "is not the GitHub account this person first signed in with (the name may have "
                                                       "changed hands). Ask the administrator.</p>", 403, [clear_state]))
+        self.store.save_github(person, gh)
         raw = self.store.new_session(person)
         log.info("%s signed in (GitHub %s)", person, login)
         cookie = _cookie(SESSION_COOKIE, raw, max_age=SESSION_DAYS * 86400, path="/", secure=self.s.secure)
@@ -426,9 +481,23 @@ class AuthGate:
         """GET /auth/me; POST /auth/me/profile {..}; POST /auth/me/tokens {name}; POST /auth/me/tokens/<id>/revoke.
         A token can only read: profile and tokens change from a signed-in browser (or without sign-in)."""
         if method == "GET" and path == "/auth/me":
+            gh = self.store.github(person)
+            session = self.store.session_info(_cookies(scope).get(SESSION_COOKIE, "")) if kind == "session" else None
             return await self._json(send, 200, {
                 "user": person, "auth": self.s.enabled, "kind": kind, "profile": self.store.profile(person),
-                "accounts": self.cfg.identities.get(person, {}), "tokens": self.store.tokens(person)})
+                "accounts": self.cfg.identities.get(person, {}), "tokens": self.store.tokens(person),
+                "github": {**gh, "avatar": "/auth/me/avatar" if gh["avatar"] else None} if gh else None,
+                "session": session})
+        if method == "GET" and path == "/auth/me/avatar":
+            from myorch.attachments import sniff_image
+
+            data = self.store.avatar(person)
+            if not data:
+                return await self._json(send, 404, {"error": "no avatar"})
+            # An image only: no script even when opened on its own; private to the signed-in browser.
+            return await self._respond(send, 200, data, [(b"content-type", AVATAR_TYPES[sniff_image(data) or "png"].encode()),
+                                                         (b"content-security-policy", b"sandbox"),
+                                                         (b"x-content-type-options", b"nosniff")])
         if method != "POST":
             return await self._json(send, 405, {"error": "method not allowed"})
         if kind == "token":  # a program holding a token (maybe an agent) changes neither tokens nor notifications

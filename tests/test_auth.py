@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from myorch.channels import relay as relay_mod
-from myorch.channels.auth import (SESSION_COOKIE, STATE_COOKIE, AuthGate, AuthSettings, AuthStore, acting_kind,
-                                  acting_user, clean_profile, person_for_github)
+from myorch.channels.auth import (SESSION_COOKIE, STATE_COOKIE, AuthGate, AuthSettings, AuthStore, GitHub, GitHubUser,
+                                  acting_kind, acting_user, clean_profile, person_for_github)
 from myorch.channels.http import create_channel_app
 from myorch.channels.model import ChannelsConfig
 from myorch.channels.relay import NotAllowed, Relay
@@ -60,8 +60,8 @@ async def echo(scope, receive, send):
 
 
 class FakeGitHub:
-    def __init__(self, login="alice-gh", fail=False, uid=101):
-        self.login, self.fail, self.codes, self.uid = login, fail, [], uid
+    def __init__(self, login="alice-gh", fail=False, uid=101, name="Alice A.", avatar=b"\x89PNG\r\n\x1a\nfake"):
+        self.login, self.fail, self.codes, self.uid, self.name, self.avatar = login, fail, [], uid, name, avatar
 
     def authorize_url(self, state):
         return f"https://github.example/authorize?state={state}"
@@ -70,7 +70,7 @@ class FakeGitHub:
         self.codes.append(code)
         if self.fail:
             raise ValueError("GitHub did not accept the sign-in")
-        return self.login, self.uid
+        return GitHubUser(self.login, self.uid, self.name, self.avatar)
 
 
 def gate(tmp_path: Path, settings=ON, github=None, cfg=CFG):
@@ -383,3 +383,74 @@ def test_channels_yaml_refuses_accounts_that_name_someone_else():
     with pytest.raises(ValueError, match="belongs to both"):
         ChannelsConfig(identities={"alice": {"github": "x"}, "bob": {"github": "X"}})
     ChannelsConfig(identities={"jakobhe": {"github": "leweii", "slack": "U1"}, "alice": {"github": "alice"}})  # own name is fine
+
+
+async def test_sign_in_keeps_the_github_name_and_avatar_for_the_profile(tmp_path):
+    g, store = gate(tmp_path, github=FakeGitHub("Alice-GH", uid=101))
+    ok = await sign_in(g)
+    raw, _ = cookie_of(ok, SESSION_COOKIE)
+    me = (await call(g, "GET", "/auth/me", cookies={SESSION_COOKIE: raw}))["json"]
+    assert me["github"] == {"login": "Alice-GH", "id": 101, "name": "Alice A.", "avatar": "/auth/me/avatar"}
+    assert me["session"]["since"] <= me["session"]["seen"] < me["session"]["expires"]
+    pic = await call(g, "GET", "/auth/me/avatar", cookies={SESSION_COOKIE: raw})
+    assert pic["status"] == 200 and pic["body"].startswith(b"\x89PNG") and pic["headers"]["content-type"] == ["image/png"]
+    assert pic["headers"]["content-security-policy"] == ["sandbox"]
+    assert (await call(g, "GET", "/auth/me/avatar"))["status"] == 401  # signed out: nothing
+    # A later sign-in without a picture keeps the one there is; the name follows GitHub.
+    g.github = FakeGitHub("Alice-GH", uid=101, name="Alice B.", avatar=None)
+    await sign_in(g)
+    assert store.github("alice") == {"login": "Alice-GH", "id": 101, "name": "Alice B.", "avatar": True}
+    tok = store.new_token("alice", "cli")["token"]
+    me = (await call(g, "GET", "/auth/me", headers={"Authorization": f"Bearer {tok}"}))["json"]
+    assert me["kind"] == "token" and me["session"] is None
+
+
+async def test_without_sign_in_the_profile_has_no_github(tmp_path):
+    g, _ = gate(tmp_path, settings=AuthSettings())
+    me = (await call(g, "GET", "/auth/me"))["json"]
+    assert me["github"] is None and me["session"] is None and me["user"] == "host-user"
+    assert (await call(g, "GET", "/auth/me/avatar"))["status"] == 404
+
+
+async def test_avatars_come_only_from_githubs_avatar_host():
+    class Resp:
+        def __init__(self, data):
+            self.status, self.content = 200, self
+
+        async def read(self, n):
+            return self.data[:n]
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    class Http:
+        def __init__(self, data):
+            self.data, self.urls = data, []
+
+        def get(self, url):
+            self.urls.append(url)
+            r = Resp(self.data)
+            r.data = self.data
+            return r
+
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 10
+    http = Http(png)
+    assert await GitHub._avatar(http, "https://avatars.githubusercontent.com/u/1?v=4") == png
+    assert http.urls == ["https://avatars.githubusercontent.com/u/1?v=4&s=128"]
+    assert await GitHub._avatar(http, "https://evil.example/u/1") is None and len(http.urls) == 1  # never fetched
+    assert await GitHub._avatar(Http(b"<svg onload=alert(1)>"), "https://avatars.githubusercontent.com/u/1") is None
+    assert await GitHub._avatar(Http(b"\x89PNG\r\n\x1a\n" + b"x" * 400_000), "https://avatars.githubusercontent.com/u/1") is None
+
+
+def test_an_auth_db_from_before_profiles_gains_the_new_columns(tmp_path):
+    import sqlite3
+
+    db = sqlite3.connect(tmp_path / "auth.db")
+    db.execute("CREATE TABLE github (person TEXT PRIMARY KEY, login TEXT NOT NULL, id INTEGER NOT NULL)")
+    db.execute("INSERT INTO github VALUES ('alice', 'alice-gh', 101)")
+    db.commit(); db.close()
+    st = AuthStore(tmp_path / "auth.db")
+    assert st.github("alice") == {"login": "alice-gh", "id": 101, "name": "", "avatar": False}

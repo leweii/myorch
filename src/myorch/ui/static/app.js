@@ -368,6 +368,7 @@ function tabInfo(t) {
     case "docs": return { icon: icon("▤"), title: "Docs", sub: rl, tip: `${t.run} · docs/` };
     case "file": return { icon: icon("▢"), title: t.log ? `${t.step} · log` : t.path.split("/").pop(), sub: rl, tip: `${t.run} · ${t.log ? `${t.step} log of the last turn` : t.path}` };
     case "new": return { icon: icon("+"), title: "New run", tip: "New run" };
+    case "profile": return { icon: icon("☺"), title: "Profile", tip: "Your profile" };
     case "flow": return { icon: icon("⑂"), title: t.ref.id, sub: { frag: "fragment", ev: "eval" }[t.ref.t] || "", tip: t.ref.id || "" };
     case "res": return { icon: icon(t.ref.t === "project" ? "◈" : "▤"), tip: t.ref.id || "",
       title: t.ref.t === "kbform" ? "Register resource" : t.ref.id.split("/").pop(), sub: { project: "project", kb: "resource" }[t.ref.t] || "" };
@@ -470,6 +471,7 @@ $("#tabbar").addEventListener("contextmenu", (e) => { if (e.target === $("#tabba
 function hashOf(t) {
   if (!t) return "";
   if (t.kind === "new") return "#new";
+  if (t.kind === "profile") return "#profile";
   if (t.kind === "flow") return t.ref.t === "flow" ? `#flow=${enc(t.ref.id)}` : "";
   if (t.kind === "res") return "";
   const base = `#run=${enc(t.run)}`;
@@ -485,6 +487,7 @@ function setHash(t) {
 function applyHash() {
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.has("new")) return openNewRun(), true;
+  if (h.has("profile")) return openTab({ kind: "profile" }), true;  // me.js
   if (h.get("flow")) return openFlows(h.get("flow")), true;  // flows.js
   const run = h.get("run");
   if (!run) return false;
@@ -498,7 +501,7 @@ function applyHash() {
 
 // ---- panes: one element per kind of tab, drawn for the active tab ---------------------------------
 
-const PANES = ["empty", "run", "step", "changes", "docs", "file", "flow", "res", "new"];
+const PANES = ["empty", "run", "step", "changes", "docs", "file", "flow", "res", "new", "profile"];
 function showPane(t) {
   const kind = t?.kind || "empty";
   for (const p of PANES) $(`#pane-${p}`).hidden = p !== kind;
@@ -511,6 +514,7 @@ function showPane(t) {
   else if (kind === "new") renderNewPane();  // newrun.js
   else if (kind === "flow") flShowTab(t.ref);  // flows.js
   else if (kind === "res") resShowTab(t.ref);  // resources.js
+  else if (kind === "profile") renderProfile();  // me.js
 }
 
 function leavePane(t) {

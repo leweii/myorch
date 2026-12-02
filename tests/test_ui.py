@@ -257,3 +257,21 @@ def test_when_a_schedule_fires_survives_pausing():
     assert when_of("cron 0 9 * * 1 (Asia/Shanghai)", ScheduleSpec()) == "cron 0 9 * * 1 (Asia/Shanghai)"
     assert when_of("Paused via Python SDK", ScheduleSpec(intervals=[ScheduleIntervalSpec(every=timedelta(hours=6))])) == "every 6:00:00"
     assert when_of("Unpaused via Python SDK", ScheduleSpec(calendars=[ScheduleCalendarSpec()])).startswith("cron (")
+
+
+def test_the_page_scripts_share_no_top_level_names():
+    """index.html loads every script into one global scope: a name declared twice with const, let,
+    function or class stops the later script (SyntaxError) and everything in it silently."""
+    import collections
+    import re
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "src/myorch/ui/static"
+    loaded = re.findall(r'<script src="/static/([\w-]+\.js)"', (static / "index.html").read_text())
+    seen = collections.defaultdict(list)
+    for name in loaded:
+        for line in (static / name).read_text().splitlines():
+            m = re.match(r"(?:async\s+)?(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*)", line)
+            if m:
+                seen[m.group(1)].append(name)
+    assert "me.js" in loaded and {n: f for n, f in seen.items() if len(f) > 1} == {}

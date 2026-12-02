@@ -1,23 +1,44 @@
-// Your profile and notifications (channels/auth.py: GET/POST /auth/me...). Click your name at the bottom left.
+// Who is signed in, and their profile page (channels/auth.py: GET/POST /auth/me...). The avatar at the
+// bottom of the activity bar and the name in the status bar open it (a tab, #profile).
 //
 // Browser notifications: while the console is open in a tab you are not looking at, something new that
 // waits on you (a question, an approval) or the end of a run you started shows as a system notification.
-// Which kinds is your choice in the profile. Browsers allow notifications only on https or localhost;
+// Which kinds is your choice on the profile page. Browsers allow notifications only on https or localhost;
 // with the console tab closed nothing is shown (Slack still is, if you have it on).
 
-const ME = { user: "", auth: false, kind: "local", profile: null, accounts: {}, tokens: [], seen: null };
+const ME = { user: "", auth: false, kind: "local", profile: null, accounts: {}, tokens: [], github: null, session: null, seen: null, loaded: false };
 const NOTIFY = [["question", "A step asks you a question"], ["approval", "A change waits for your approval"],
   ["finished", "A run you started succeeded"], ["failed", "A run you started failed, was rejected or cancelled"]];
 
-async function loadMe() {
-  try { Object.assign(ME, await api("/auth/me")); } catch { return; }
-  const meta = $("#meta");
-  meta.textContent = ME.profile?.display_name || ME.user;
-  meta.classList.add("me-link");
-  meta.title = `Signed in as ${ME.user}${ME.auth ? "" : " (this machine's user)"}. Click for your profile and notifications.`;
+const meName = () => ME.profile?.display_name || ME.github?.name || ME.user;
+const initials = (s) => (s || "?").split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+function avatar(size) {
+  const box = el("span", { class: "avatar", style: `--s:${size}px`, title: meName() });
+  if (ME.github?.avatar) box.append(el("img", { src: ME.github.avatar, alt: "" }));
+  else box.textContent = initials(meName());
+  return box;
+}
+function signedInText() {
+  if (!ME.auth) return "No sign-in on this machine: the console acts as its user.";
+  if (ME.kind === "token") return "Signed in with a personal token.";
+  return ME.session ? `Signed in with GitHub since ${fmtTime(new Date(ME.session.since * 1000).toISOString())}.` : "Signed in with GitHub.";
 }
 
-$("#meta").addEventListener("click", () => openProfile());
+async function loadMe() {
+  try { Object.assign(ME, await api("/auth/me"), { loaded: true }); } catch { return; }
+  const who = `${meName()}${ME.github ? ` (@${ME.github.login})` : ""}`;
+  const meta = $("#meta");
+  meta.textContent = meName();
+  meta.classList.add("me-link");
+  meta.title = `${who}. ${signedInText()} Click for your profile.`;
+  $("#meAvatar").replaceWith(Object.assign(avatar(26), { id: "meAvatar" }));
+  $("#meBtn").title = `${who}: your profile`;
+  if (activeTab()?.kind === "profile") renderProfile();
+}
+
+function openProfile() { openTab({ kind: "profile" }); }
+$("#meBtn").addEventListener("click", openProfile);
+$("#meta").addEventListener("click", openProfile);
 $("#meta").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openProfile(); } });
 
 function notifyState() {
@@ -28,65 +49,95 @@ function notifyState() {
   return ["ask", "Not allowed in this browser yet."];
 }
 
-function openProfile() {
-  let dlg = $("#meDlg");
-  if (!dlg) { dlg = el("dialog", { id: "meDlg", class: "pdlg medlg", "aria-label": "Your profile" }); document.body.append(dlg); }
-  const p = ME.profile || { notify: {} };
+// ---- the profile page -----------------------------------------------------------------------------------
+
+async function renderProfile() {
+  const pane = $("#pane-profile");
+  if (!ME.loaded) { pane.replaceChildren(el("p", { class: "muted pad", text: "Loading…" })); await loadMe(); if (!ME.loaded) return; }
+  const [runs, projects] = await Promise.all([api("/api/runs?limit=200").catch(() => ({ runs: [], inbox: [] })), api("/api/projects").catch(() => [])]);
+  if (activeTab()?.kind !== "profile") return;  // another tab was opened meanwhile
+  const p = ME.profile || { notify: {} }, gh = ME.github, acc = ME.accounts || {};
+  const mine = (runs.runs || []).filter((r) => r.initiator === ME.user);
+  const approves = (projects || []).filter((x) => (x.approvers || []).includes(ME.user)).map((x) => x.name);
+  const error = el("span", { class: "warn small" }), saved = el("span", { class: "muted small" });
+
+  const head = el("div", { class: "prof-head" }, avatar(64), el("div", {},
+    el("h2", { text: meName() }),
+    el("div", { class: "muted small", text: [gh ? `@${gh.login}` : "", `person ${ME.user}`].filter(Boolean).join(" · ") }),
+    el("div", { class: "small", text: signedInText() })),
+    el("span", { class: "spacer" }),
+    ME.auth && ME.kind === "session" ? el("button", { type: "button", class: "ghost small", text: "Sign out", onclick: async () => {
+      try { const r = await api("/auth/logout", { method: "POST" }); location.href = r.login || "/auth/login"; } catch (e) { error.textContent = e.message; }
+    } }) : null);
+
+  const ghLink = gh ? el("a", { href: `https://github.com/${encodeURIComponent(gh.login)}`, target: "_blank", rel: "noopener", text: `${gh.login}${gh.name ? ` (${gh.name})` : ""}` }) : acc.github || "";
+  const info = kv([
+    ["Name", meName()],
+    ["Person", `${ME.user} (channels.yaml)`],
+    ["GitHub", ghLink || "not registered"],
+    ["Slack", acc.slack ? `member ${acc.slack}` : "not registered (ask the administrator to add your member id)"],
+    ["Email", p.email || "not set"],
+    ["Approves", approves.length ? approves.join(", ") : "no project lists you as an approver"],
+    ["Session", ME.session ? `since ${fmtTime(new Date(ME.session.since * 1000).toISOString())}, until ${fmtTime(new Date(ME.session.expires * 1000).toISOString())}` : null],
+  ]);
+
+  const waiting = (runs.inbox || []).length;
+  const runList = mine.length ? el("div", { class: "prof-runs" }, ...mine.slice(0, 12).map((r) => el("div", { class: "prof-run", title: r.run_id,
+    onclick: () => openTab({ kind: "run", run: r.run_id }) }, st(r.status), el("span", { class: "nm", text: r.labels?.[0] || r.run_id }),
+    el("span", { class: "muted small", text: r.flow || "" }), el("span", { class: "spacer" }), el("span", { class: "muted small", text: fmtTime(r.requested_at) }))))
+    : el("p", { class: "muted small", text: "You have not started a run yet." });
+
   const field = (id, label, value, ph) => [el("label", { for: id, text: label }), el("input", { id, value: value || "", placeholder: ph || "" })];
   const check = (id, label, on) => el("label", { class: "pj-check" }, el("input", { type: "checkbox", id, checked: on ? "checked" : null }), ` ${label}`);
   const [state, why] = notifyState();
   const allow = state === "ask" ? el("button", { type: "button", class: "ghost small", text: "Allow in this browser", onclick: async () => {
-    await Notification.requestPermission(); openProfile();
+    await Notification.requestPermission(); renderProfile();
   } }) : null;
-  const accounts = Object.entries(ME.accounts || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
-  const error = el("span", { class: "warn small" });
-
-  const tokenBox = el("div", { class: "me-tokens" });
-  const drawTokens = (fresh) => {
-    tokenBox.replaceChildren(
-      el("p", { class: "muted small", text: "For the host CLI (myorch logs, ...), the Claude Code channel and deploy/update.sh: set MYORCH_TOKEN. A token acts as you but can never approve, reject or request changes." }),
-      fresh ? el("div", { class: "me-fresh" }, el("div", { class: "small", text: `New token "${fresh.name}". Copy it now; it is not shown again:` }),
-        el("code", { text: fresh.token })) : null,
-      ...ME.tokens.map((t) => el("div", { class: "me-token" }, el("span", { text: t.name }),
-        el("span", { class: "muted small", text: `created ${fmtTime(new Date(t.created * 1000).toISOString())}${t.used ? ` · used ${fmtTime(new Date(t.used * 1000).toISOString())}` : " · never used"}` }),
-        el("button", { type: "button", class: "ghost small", text: "Revoke", onclick: async () => {
-          try { await api(`/auth/me/tokens/${encodeURIComponent(t.id)}/revoke`, { method: "POST" }); ME.tokens = ME.tokens.filter((x) => x.id !== t.id); drawTokens(); }
-          catch (e) { error.textContent = e.message; }
-        } }))),
-      el("div", { class: "row" }, el("input", { id: "meTokenName", placeholder: "What it is for, e.g. laptop CLI" }),
-        el("button", { type: "button", class: "ghost small", text: "Create token", onclick: async () => {
-          try {
-            const t = await api("/auth/me/tokens", { method: "POST", body: { name: $("#meTokenName").value } });
-            ME.tokens.push({ id: t.id, name: t.name, created: Date.now() / 1000, used: null }); drawTokens(t);
-          } catch (e) { error.textContent = e.message; }
-        } })));
-  };
-  if (ME.auth && ME.kind === "session") drawTokens();
-
-  dlg.replaceChildren(el("form", { autocomplete: "off", onsubmit: async (ev) => {
-    ev.preventDefault();
+  const form = el("form", { class: "prof-form", autocomplete: "off", onsubmit: async (ev) => {
+    ev.preventDefault(); error.textContent = ""; saved.textContent = "";
     const body = { display_name: $("#meName").value, email: $("#meEmail").value, browser: $("#meBrowser").checked,
       slack: $("#meSlack").checked, notify: Object.fromEntries(NOTIFY.map(([k]) => [k, $(`#meN-${k}`).checked])) };
-    try { ME.profile = (await api("/auth/me/profile", { method: "POST", body })).profile; await loadMe(); dlg.close(); }
+    try { ME.profile = (await api("/auth/me/profile", { method: "POST", body })).profile; await loadMe(); saved.textContent = "Saved."; }
     catch (e) { error.textContent = e.message; }
   } },
-    el("div", { class: "np-title", text: `Profile · ${ME.user}` }),
-    accounts ? el("p", { class: "muted small", text: `Accounts (channels.yaml, set by the administrator): ${accounts}` }) : null,
-    el("div", { class: "pj-grid" }, ...field("meName", "Display name", p.display_name, ME.user), ...field("meEmail", "Email", p.email)),
+    el("div", { class: "pj-grid" }, ...field("meName", "Display name", p.display_name, gh?.name || ME.user), ...field("meEmail", "Email", p.email)),
     el("h4", { text: "Notifications" }),
     el("div", { class: "me-notify" },
       check("meBrowser", "Browser notifications while the console is open", p.browser),
       el("div", { class: `muted small me-state ${state}` }, why, allow ? " " : "", allow),
       ...NOTIFY.map(([k, label]) => check(`meN-${k}`, label, p.notify?.[k] !== false)),
-      check("meSlack", ME.accounts?.slack ? "Slack direct messages for runs you start" : "Slack direct messages (no Slack account registered for you)", p.slack)),
-    ME.auth && ME.kind === "session" ? [el("h4", { text: "Personal tokens" }), tokenBox] : null,
-    el("div", { class: "np-foot" }, error, el("span", { class: "spacer" }),
-      ME.auth ? el("button", { type: "button", class: "ghost", text: "Sign out", onclick: async () => {
-        try { const r = await api("/auth/logout", { method: "POST" }); location.href = r.login || "/auth/login"; } catch (e) { error.textContent = e.message; }
-      } }) : null,
-      el("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }),
-      el("button", { type: "submit", text: "Save" }))));
-  if (!dlg.open) dlg.showModal();
+      check("meSlack", acc.slack ? "Slack direct messages for runs you start" : "Slack direct messages (no Slack account registered for you)", p.slack)),
+    el("div", { class: "row prof-save" }, el("button", { type: "submit", text: "Save" }), saved, error));
+  if (ME.kind === "token") for (const x of form.querySelectorAll("input, button")) x.disabled = true;  // a token can only read
+
+  pane.replaceChildren(el("div", { class: "page prof" }, head,
+    el("h4", { text: "Basic information" }), info,
+    el("h4", { text: `Your runs (${mine.length} recent${waiting ? `, ${waiting} waiting on you` : ""})` }), runList,
+    el("h4", { text: "Edit your profile" }), form,
+    ME.auth && ME.kind === "session" ? [el("h4", { text: "Personal tokens" }), tokenBox(error)] : null));
+}
+
+function tokenBox(error) {
+  const box = el("div", { class: "me-tokens" });
+  const draw = (fresh) => box.replaceChildren(
+    el("p", { class: "muted small", text: "For the host CLI (myorch logs, ...), the Claude Code channel and deploy/update.sh: set MYORCH_TOKEN. A token acts as you but can never approve, reject or request changes." }),
+    fresh ? el("div", { class: "me-fresh" }, el("div", { class: "small", text: `New token "${fresh.name}". Copy it now; it is not shown again:` }),
+      el("code", { text: fresh.token })) : null,
+    ...ME.tokens.map((t) => el("div", { class: "me-token" }, el("span", { text: t.name }),
+      el("span", { class: "muted small", text: `created ${fmtTime(new Date(t.created * 1000).toISOString())}${t.used ? ` · used ${fmtTime(new Date(t.used * 1000).toISOString())}` : " · never used"}` }),
+      el("button", { type: "button", class: "ghost small", text: "Revoke", onclick: async () => {
+        try { await api(`/auth/me/tokens/${encodeURIComponent(t.id)}/revoke`, { method: "POST" }); ME.tokens = ME.tokens.filter((x) => x.id !== t.id); draw(); }
+        catch (e) { error.textContent = e.message; }
+      } }))),
+    el("div", { class: "row" }, el("input", { id: "meTokenName", placeholder: "What it is for, e.g. laptop CLI" }),
+      el("button", { type: "button", class: "ghost small", text: "Create token", onclick: async () => {
+        try {
+          const t = await api("/auth/me/tokens", { method: "POST", body: { name: $("#meTokenName").value } });
+          ME.tokens.push({ id: t.id, name: t.name, created: Date.now() / 1000, used: null }); draw(t);
+        } catch (e) { error.textContent = e.message; }
+      } })));
+  draw();
+  return box;
 }
 
 // ---- notifications ---------------------------------------------------------------------------------
@@ -100,7 +151,7 @@ function notify(kind, title, body, run) {
   n.onclick = () => { window.focus(); location.hash = `run=${encodeURIComponent(run)}`; n.close(); };
 }
 
-const INBOX_KIND = { question: "question", loop: "question", approval: "approval" };
+const NOTIFY_KIND_OF = { question: "question", loop: "question", approval: "approval" };
 
 // The inbox after each refresh: only what the server says waits on you. The first one is the baseline.
 window.onInbox = (items) => {
@@ -108,7 +159,7 @@ window.onInbox = (items) => {
   document.title = items.length ? `(${items.length}) myorch console` : "myorch console";
   if (ME.seen === null) { ME.seen = keys; return; }
   for (const w of items) {
-    const key = `${w.run_id}|${w.step}|${w.kind}`, kind = INBOX_KIND[w.kind];
+    const key = `${w.run_id}|${w.step}|${w.kind}`, kind = NOTIFY_KIND_OF[w.kind];
     if (ME.seen.has(key) || !kind) continue;
     notify(kind, kind === "approval" ? `Approval needed: ${w.step}` : `Question from ${w.step}`, `${w.run_id}\n${w.text || ""}`, w.run_id);
   }

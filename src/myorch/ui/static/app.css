@@ -802,16 +802,34 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; font: 500 11.5px
   background: var(--well); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 5px; }
 @media (max-width: 640px) { .keysdlg .kd-groups { grid-template-columns: 1fr; } }
 
-/* your profile and notifications (me.js) */
+/* who is signed in, and the profile page (me.js) */
 #meta.me-link { cursor: pointer; border-radius: var(--r-md); padding: 1px 6px; margin-left: -6px; }
 #meta.me-link:hover, #meta.me-link:focus-visible { background: var(--well); color: var(--text-strong); }
-.medlg { width: min(620px, 94vw); }
-.medlg form { max-height: 86vh; overflow: auto; }
-.medlg h4 { margin: 18px 0 6px; font-size: 12.5px; font-weight: 600; color: var(--text-faint); }
+.avatar { --s: 26px; width: var(--s); height: var(--s); flex: none; display: inline-grid; place-items: center; overflow: hidden; border-radius: 50%;
+  background: var(--accent-soft, var(--well)); color: var(--accent-text, var(--text-strong)); font: 600 calc(var(--s) * .4)/1 var(--sans, inherit);
+  box-shadow: 0 0 0 1px var(--line-strong); user-select: none; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.activity button.me-btn { height: 46px; }
+.activity button.me-btn:hover .avatar { box-shadow: 0 0 0 2px var(--accent); }
+.prof .prof-head { display: flex; align-items: center; gap: 16px; padding: 4px 0 16px; border-bottom: 1px solid var(--line); }
+.prof .prof-head h2 { margin: 0 0 2px; font-size: 19px; font-weight: 650; color: var(--text-strong); }
+.prof .prof-head .spacer { flex: 1; }
+.prof .kv div { grid-template-columns: 110px 1fr; }
+.prof .kv a { color: var(--accent-text, var(--accent)); }
+.prof-runs { display: grid; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+.prof-run { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; border-bottom: 1px solid var(--line); }
+.prof-run:last-child { border-bottom: 0; }
+.prof-run:hover { background: var(--well); }
+.prof-run .nm { font-family: var(--mono); color: var(--text-strong); }
+.prof-run .spacer { flex: 1; }
+.prof-form { max-width: 640px; }
+.prof-form .pj-grid input { max-width: 360px; }
+.prof-save { margin-top: 14px; gap: 10px; }
+.prof h4 { margin: 22px 0 8px; }
 .me-notify { display: grid; gap: 6px; }
 .me-state { margin: -2px 0 4px 22px; }
 .me-state.off { color: var(--warn-text, var(--text-faint)); }
-.me-tokens { display: grid; gap: 6px; }
+.me-tokens { display: grid; gap: 6px; max-width: 760px; }
 .me-tokens .row { display: flex; gap: 8px; align-items: center; }
 .me-tokens .row input { flex: 1; }
 .me-token { display: flex; gap: 10px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
@@ -819,4 +837,3 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; font: 500 11.5px
 .me-token .muted { flex: 1; }
 .me-fresh { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--well); }
 .me-fresh code { display: block; margin-top: 4px; word-break: break-all; user-select: all; font-family: var(--mono); }
-
