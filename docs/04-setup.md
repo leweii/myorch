@@ -1,5 +1,7 @@
 # 4. Setup
 
+This chapter sets up myorch for one person on a Mac. For a Linux server several people use (GitHub sign-in, HTTPS, per-person approvals), follow [13. Setting up a shared server](13-server.md). How to use the console once it runs: [12. Using the console](12-console.md).
+
 Since 2026-11-05 the everyday environment is docker compose: Temporal, the OpenShell gateway, the worker and the console all run in containers. Run every command from the `myorch/` directory. For how the services relate, see [2. Services and dependencies](02-services.md). For the detailed compose steps, credentials files, Slack, the Claude Code channel, ports and known limits, see [deploy/README.md](../deploy/README.md).
 
 ## 4.1 Required software

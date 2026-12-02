@@ -275,3 +275,22 @@ def test_the_page_scripts_share_no_top_level_names():
             if m:
                 seen[m.group(1)].append(name)
     assert "me.js" in loaded and {n: f for n, f in seen.items() if len(f) > 1} == {}
+
+
+def test_the_console_docs_view_has_its_indexes_and_the_right_site():
+    """docs.js searches the indexes the docs builders write, and builds links on the published site."""
+    import json
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    static = root / "src/myorch/ui/static"
+    site = re.search(r'^SITE = "([^"]+)"', (root / "docs/build-html.py").read_text(), re.M).group(1)
+    assert f'const DOCS_SITE = "{site}";' in (static / "docs.js").read_text()
+    manual = json.loads((static / "docs-manual.json").read_text())
+    flows = json.loads((static / "docs-flows.json").read_text())
+    urls = {e["u"] for e in manual}
+    for chapter in ("12-console", "13-server", "04-setup", "11-troubleshooting"):  # the docs view's "Start here"
+        assert f"{site}#ch-{chapter}" in urls
+    assert all(e["u"].startswith(site + "workflows/") for e in flows)
+    assert any(e["u"] == f"{site}workflows/#ch-warm" for e in flows)

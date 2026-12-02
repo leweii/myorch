@@ -45,6 +45,7 @@ const SHORTCUTS = [
     ["Alt+Shift+2", "Waiting on you", () => showView("inbox")],
     ["Alt+Shift+3", "Flow definitions", () => showView("flows")],
     ["Alt+Shift+4", "Resources", () => showView("resources")],
+    ["Alt+Shift+5", "Docs", () => showView("docs")],
   ]],
   ["Tabs", [
     ["Alt+]", "Next tab", () => tabStep(1)],

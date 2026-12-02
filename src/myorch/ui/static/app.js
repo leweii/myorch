@@ -53,7 +53,7 @@ document.addEventListener("click", (e) => {
 
 // ---- side bar: four views; clicking the shown view's icon folds the side bar ---------------------
 
-const VIEWS = { runs: "Runs", inbox: "Waiting on you", flows: "Flow definitions", resources: "Resources" };
+const VIEWS = { runs: "Runs", inbox: "Waiting on you", flows: "Flow definitions", resources: "Resources", docs: "Docs" };
 function showView(name, fold = false) {
   const off = document.body.classList.contains("side-off");
   if (fold && S.view === name && !off) { document.body.classList.add("side-off"); store.set("myorch.side", "off"); return; }
@@ -66,6 +66,7 @@ function showView(name, fold = false) {
   store.set("myorch.view", name);
   if (name === "flows" && typeof flOpenView === "function") flOpenView();  // flows.js
   if (name === "resources" && typeof resOpenView === "function") resOpenView();  // resources.js
+  if (name === "docs" && typeof docsOpenView === "function") { docsOpenView(); $("#docSearch").focus(); }  // docs.js
 }
 
 // ---- runs: the list, the inbox, the tree ------------------------------------------------------------
@@ -616,7 +617,8 @@ function renderRunHead(d) {
       el("span", { class: "spacer" }),
       btn("Changes", "Diff against base, review verdict, risk verdict", () => openTab({ kind: "changes", run: d.run_id })),
       btn("Docs", "The workspace's docs/", () => openTab({ kind: "docs", run: d.run_id })),
-      btn("Flow definition", `Definition of ${d.flow}`, () => openFlows(d.flow))),
+      btn("Flow definition", `Definition of ${d.flow}`, () => openFlows(d.flow)),
+      typeof flowManualLink === "function" ? flowManualLink(d.role) : null),  // docs.js
     el("div", { class: "rh2" }, el("span", { class: "mono", text: d.run_id }),
       m.initiator ? el("span", { text: `initiator ${m.initiator}` }) : null, m.requested_at ? el("span", { text: fmtTime(m.requested_at) }) : null,
       el("span", { text: `${done}/${all.length} steps done` }),

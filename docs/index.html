@@ -254,6 +254,8 @@
 <li class="ch"><a class="ch-link" href="#ch-06-flows">Flows</a><ul class="sub"><li><a href="#06-flows--the-flows">The flows</a></li></ul></li>
 <li class="ch"><a class="ch-link" href="#ch-07-projects">Project packs</a><ul class="sub"><li><a href="#07-projects--current-projects">Current projects</a></li><li><a href="#07-projects--directory-layout">Directory layout</a></li><li><a href="#07-projects--creating-a-new-project">Creating a new project</a></li><li><a href="#07-projects--projectyaml-fields">project.yaml fields</a></li><li><a href="#07-projects--project-settings-for-the-shared-flows-flows">Project settings for the shared flows (flows:)</a></li><li><a href="#07-projects--prompt-slots-prompts">Prompt slots (prompts/)</a></li><li><a href="#07-projects--template-inheritance-rules">Template inheritance rules</a></li><li><a href="#07-projects--checkssh-convention">checks.sh convention</a></li><li><a href="#07-projects--e2e-convention-optional">e2e/ convention (optional)</a></li><li><a href="#07-projects--risk-rulesyaml">risk-rules.yaml</a></li><li><a href="#07-projects--knowledge-sources">Knowledge sources</a></li><li><a href="#07-projects--onboarding-a-new-project">Onboarding a new project</a></li><li><a href="#07-projects--changing-a-project-pack">Changing a project pack</a></li></ul></li>
 <li class="ch"><a class="ch-link" href="#ch-08-flow-syntax">Writing flows: YAML syntax</a><ul class="sub"><li><a href="#08-flow-syntax--how-a-flow-file-becomes-a-run">How a flow file becomes a run</a></li><li><a href="#08-flow-syntax--top-level-structure">Top-level structure</a></li><li><a href="#08-flow-syntax--inputs">Inputs</a></li><li><a href="#08-flow-syntax--steps">Steps</a></li><li><a href="#08-flow-syntax--approvals">Approvals</a></li><li><a href="#08-flow-syntax--host-actions">Host actions</a></li><li><a href="#08-flow-syntax--loops">Loops</a></li><li><a href="#08-flow-syntax--fragments-use">Fragments (use:)</a></li><li><a href="#08-flow-syntax--per-project-trimming-if">Per-project trimming: if:</a></li><li><a href="#08-flow-syntax--rules-in-prompts-rule">Rules in prompts ([[rule:]])</a></li><li><a href="#08-flow-syntax--presets">presets</a></li><li><a href="#08-flow-syntax--expressions">Expressions</a></li><li><a href="#08-flow-syntax--template-variables">Template variables</a></li><li><a href="#08-flow-syntax--how-the-prompt-is-assembled">How the prompt is assembled</a></li><li><a href="#08-flow-syntax--environment-and-mounts-in-the-sandbox">Environment and mounts in the sandbox</a></li><li><a href="#08-flow-syntax--profile">Profile</a></li><li><a href="#08-flow-syntax--manifest">Manifest</a></li><li><a href="#08-flow-syntax--agent-questions">Agent questions</a></li></ul></li>
+<li class="ch"><a class="ch-link" href="#ch-12-console">Using the console</a><ul class="sub"><li><a href="#12-console--121-before-you-start">12.1 Before you start</a></li><li><a href="#12-console--122-the-screen">12.2 The screen</a></li><li><a href="#12-console--123-finding-documentation">12.3 Finding documentation</a></li><li><a href="#12-console--124-starting-a-run">12.4 Starting a run</a></li><li><a href="#12-console--125-following-a-run">12.5 Following a run</a></li><li><a href="#12-console--126-when-a-run-needs-you">12.6 When a run needs you</a></li><li><a href="#12-console--127-when-a-run-fails">12.7 When a run fails</a></li><li><a href="#12-console--128-notifications">12.8 Notifications</a></li><li><a href="#12-console--129-your-profile">12.9 Your profile</a></li><li><a href="#12-console--1210-common-problems">12.10 Common problems</a></li></ul></li>
+<li class="ch"><a class="ch-link" href="#ch-13-server">Setting up a shared server</a><ul class="sub"><li><a href="#13-server--131-what-you-need">13.1 What you need</a></li><li><a href="#13-server--132-code-and-project-packs">13.2 Code and project packs</a></li><li><a href="#13-server--133-credentials">13.3 Credentials</a></li><li><a href="#13-server--134-settings">13.4 Settings</a></li><li><a href="#13-server--135-people">13.5 People</a></li><li><a href="#13-server--136-images">13.6 Images</a></li><li><a href="#13-server--137-start-and-smoke-test">13.7 Start and smoke test</a></li><li><a href="#13-server--138-https-and-sign-in">13.8 HTTPS and sign-in</a></li><li><a href="#13-server--139-firewall-for-the-gateway">13.9 Firewall for the gateway</a></li><li><a href="#13-server--1310-projects">13.10 Projects</a></li><li><a href="#13-server--1311-updates">13.11 Updates</a></li><li><a href="#13-server--1312-check-the-result">13.12 Check the result</a></li><li><a href="#13-server--1313-pitfalls-met-on-the-first-server">13.13 Pitfalls met on the first server</a></li></ul></li>
 <li class="grp-t">Maintain</li>
 <li class="ch"><a class="ch-link" href="#ch-09-principles">Design principles</a><ul class="sub"><li><a href="#09-principles--summary">Summary</a></li><li><a href="#09-principles--1-two-kinds-of-credentials-agents-reach-neither">1. Two kinds of credentials, agents reach neither</a></li><li><a href="#09-principles--2-keep-credentials-and-code-execution-apart">2. Keep credentials and code execution apart</a></li><li><a href="#09-principles--3-one-sandbox-per-step">3. One sandbox per step</a></li><li><a href="#09-principles--4-the-volume-is-the-source-of-truth">4. The volume is the source of truth</a></li><li><a href="#09-principles--5-keep-scheduling-and-the-engine-apart">5. Keep scheduling and the engine apart</a></li><li><a href="#09-principles--6-structure-before-model-judgment">6. Structure before model judgment</a></li><li><a href="#09-principles--7-external-text-is-only-data">7. External text is only data</a></li><li><a href="#09-principles--8-fixed-authorization-approval-bound-to-a-commit">8. Fixed authorization, approval bound to a commit</a></li><li><a href="#09-principles--9-changes-stay-on-this-machine-until-approved">9. Changes stay on this machine until approved</a></li><li><a href="#09-principles--10-people-see-one-and-the-same-run">10. People see one and the same run</a></li><li><a href="#09-principles--11-the-attention-principle">11. The attention principle</a></li><li><a href="#09-principles--12-external-actions-are-idempotent">12. External actions are idempotent</a></li><li><a href="#09-principles--13-on-the-host-only-registered-actions">13. On the host, only registered actions</a></li><li><a href="#09-principles--14-flows-do-not-depend-on-projects">14. Flows do not depend on projects</a></li><li><a href="#09-principles--15-honest-reporting">15. Honest reporting</a></li><li><a href="#09-principles--recording-rejected-designs">Recording rejected designs</a></li></ul></li>
 <li class="ch"><a class="ch-link" href="#ch-10-conventions">Conventions</a><ul class="sub"><li><a href="#10-conventions--101-daily-use">10.1 Daily use</a></li><li><a href="#10-conventions--102-credentials-and-security">10.2 Credentials and security</a></li><li><a href="#10-conventions--103-changing-code-and-flows">10.3 Changing code and flows</a></li><li><a href="#10-conventions--104-maintaining-the-docs">10.4 Maintaining the docs</a></li></ul></li>
@@ -397,7 +399,17 @@
 <tr>
 <td>4</td>
 <td><a href="#ch-04-setup">Setup</a></td>
-<td>Setting up a new machine, and starting services at the start of each day</td>
+<td>Setting up a new machine for one person (a Mac), and starting services at the start of each day</td>
+</tr>
+<tr>
+<td>12</td>
+<td><a href="#ch-12-console">Using the console</a></td>
+<td>The operations guide: signing in, starting runs, answering questions, approving, notifications, your profile and tokens</td>
+</tr>
+<tr>
+<td>13</td>
+<td><a href="#ch-13-server">Setting up a shared server</a></td>
+<td>The setup guide for a Linux server several people use: credentials, HTTPS and GitHub sign-in, firewall, caches, updates</td>
 </tr>
 <tr>
 <td>5</td>
@@ -3115,6 +3127,7 @@ channels.yaml            Identity mapping (who is which account on which platfor
 <p>The everyday setup runs with docker compose (<a class="code" href="https://github.com/leweii/myorch/blob/main/deploy/compose.yaml"><code>deploy/compose.yaml</code></a>). Sandboxes are still containers on the host's Docker, at the same level as the compose services: the gateway and the worker operate the host's Docker through <code>/var/run/docker.sock</code> mounted into their containers. For how the services call each other, see <a href="#02-services--services-in-docker-compose">2. Services and dependencies · Services in docker compose</a>.</p>
 <p>Only a single machine is supported. Team use (server-side event storage, a web UI with login, per-project permissions) and Kubernetes are not done yet.</p><p class="src">Source of this page: <a href="https://github.com/leweii/myorch/blob/main/docs/03-architecture.md"><code>docs/03-architecture.md</code></a></p></section>
 <section class="chapter" id="ch-04-setup" data-kicker="Use · 04"><h1 id="04-setup--4-setup">Setup</h1>
+<p>This chapter sets up myorch for one person on a Mac. For a Linux server several people use (GitHub sign-in, HTTPS, per-person approvals), follow <a href="#ch-13-server">13. Setting up a shared server</a>. How to use the console once it runs: <a href="#ch-12-console">12. Using the console</a>.</p>
 <p>Since 2026-11-05 the everyday environment is docker compose: Temporal, the OpenShell gateway, the worker and the console all run in containers. Run every command from the <code>myorch/</code> directory. For how the services relate, see <a href="#ch-02-services">2. Services and dependencies</a>. For the detailed compose steps, credentials files, Slack, the Claude Code channel, ports and known limits, see <a href="https://github.com/leweii/myorch/blob/main/deploy/README.md">deploy/README.md</a>.</p>
 <h2 id="04-setup--41-required-software">4.1 Required software</h2>
 <p>On the host:</p>
@@ -5916,6 +5929,363 @@ steps:
 <p>and then ends its turn. After you reply, a new sandbox continues the same session with <code>--resume</code>. The wait is <code>limits.input_timeout</code>. On timeout the step fails.</p>
 <p><code>escalate_when</code>: when the agent ends without asking and this expression is true, the platform asks for it. The question is taken from <code>outputs.question</code> or <code>outputs.design_question</code>, or the summary if neither exists. The options are taken from <code>outputs.options</code> or <code>outputs.design_options</code>.</p>
 <p>With <code>interaction: never</code> (default), <code>myorch-ask</code> refuses to run, and the prompt tells the agent to make its own assumptions and write them in notes. If the agent still asks, the step fails without retries.</p><p class="src">Source of this page: <a href="https://github.com/leweii/myorch/blob/main/docs/08-flow-syntax.md"><code>docs/08-flow-syntax.md</code></a></p></section>
+<section class="chapter" id="ch-12-console" data-kicker="Use · 12"><h1 id="12-console--12-using-the-console">Using the console</h1>
+<p>This chapter is the operations guide for people who use myorch: how to sign in, start a run, answer questions, approve changes, and get notified. It does not need any knowledge of how myorch works inside. To install myorch, see <a href="#ch-04-setup">4. Setup</a> (one person, a Mac) or <a href="#ch-13-server">13. Setting up a shared server</a> (several people).</p>
+<h2 id="12-console--121-before-you-start">12.1 Before you start</h2>
+<p>On a shared server you sign in with GitHub. On a single-user machine there is no sign-in, and you can skip to <a href="#12-console--122-the-screen">12.2</a>.</p>
+<ol>
+<li><strong>Trust the server's certificate, once per computer.</strong> The console uses HTTPS with its own certificate. Ask the administrator for <code>myorch-root.crt</code> (see <a href="#13-server--138-https-and-sign-in">13.8</a>). On a Mac:
+   <code>sh
+   sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain myorch-root.crt</code>
+   Then quit the browser fully and open it again. Without this step the browser warns about the certificate, and browser notifications do not work.</li>
+<li><strong>Open the console</strong> at the address the administrator gives you, for example <code>https://192.168.11.15</code>.</li>
+<li><strong>Sign in with GitHub.</strong> The first time, GitHub asks you to authorize the app. If the page says "Not registered", your GitHub login is not in myorch yet: send your GitHub login to the administrator.</li>
+<li><strong>Allow notifications.</strong> Click your name at the bottom left, then <strong>Allow in this browser</strong>, then <strong>Save</strong>. See <a href="#12-console--128-notifications">12.8</a>.</li>
+</ol>
+<p>A session lasts 30 days. Sign out on your profile page.</p>
+<h2 id="12-console--122-the-screen">12.2 The screen</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Where</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Activity bar</td>
+<td>Far left</td>
+<td>The side bar views: <strong>Runs</strong>, <strong>Waiting on you</strong>, <strong>Flow definitions</strong>, <strong>Resources</strong>, <strong>Docs</strong>. At the bottom: your picture (your profile) and the theme</td>
+</tr>
+<tr>
+<td>Side bar</td>
+<td>Left</td>
+<td>The view you picked. <strong>Runs</strong> lists runs by project; click the arrow to see a run's steps</td>
+</tr>
+<tr>
+<td>Tabs</td>
+<td>Top</td>
+<td>Runs, steps, changes, files and your profile open as tabs. A tab opened with a single click is a preview and is replaced by the next one; double-click to keep it</td>
+</tr>
+<tr>
+<td>Live output</td>
+<td>Bottom</td>
+<td>The output of running steps, as it is written. <strong>Alt+J</strong> shows or hides it</td>
+</tr>
+<tr>
+<td>Status bar</td>
+<td>Bottom line</td>
+<td>Who you are, how many runs are running, how many things wait on you</td>
+</tr>
+</tbody>
+</table>
+<p>Every tab has its own address, so you can send a link to a run or a step. Press <strong>?</strong> to see all keyboard shortcuts.</p>
+<h2 id="12-console--123-finding-documentation">12.3 Finding documentation</h2>
+<p>Click <strong>Docs</strong> in the activity bar (<strong>Alt+Shift+5</strong>). Type a few words, for example <code>approve</code>, <code>checks.sh</code> or <code>warm</code>: the list shows the matching chapters and sections of this manual and of the Flow manual. Click one to open it at that section. A run's page also links to the manual of its flow.</p>
+<h2 id="12-console--124-starting-a-run">12.4 Starting a run</h2>
+<ol>
+<li>Click <strong>New run</strong> (<strong>Alt+N</strong>).</li>
+<li>Pick the <strong>Project</strong>, then the <strong>Task</strong>. The task is the flow, for example <strong>Development</strong> or <strong>Warm caches</strong>. The right side shows the steps the run will take.</li>
+<li>Fill in the task's fields. A development run of mdm asks for the Jira ticket number.</li>
+<li>Write the first message in <strong>Details</strong>. It goes to the flow verbatim, so write what you want done, as you would to a colleague. You can paste or drop images into it.</li>
+<li>Click <strong>Start</strong> (<strong>⌘+Enter</strong>).</li>
+</ol>
+<p>The run opens as a tab. You are its initiator: it shows under your name, and its questions and approvals wait on you.</p>
+<h2 id="12-console--125-following-a-run">12.5 Following a run</h2>
+<ul>
+<li>The run's tab is its conversation: your request, what each step reports, questions, approvals and the end.</li>
+<li>Click a step in the side bar to see its page: status, model, attempts, summary, files and logs. <strong>Live output</strong> shows a running step's output.</li>
+<li><strong>Changes</strong> shows the diff of the run's branch and the review verdict. Look at it before you approve.</li>
+<li><strong>Docs</strong> shows the documents the run wrote (requirements, design, review rounds).</li>
+</ul>
+<p>A run can take a long time. You do not need to watch it: when it needs you, it waits and tells you (<a href="#12-console--128-notifications">12.8</a>).</p>
+<h2 id="12-console--126-when-a-run-needs-you">12.6 When a run needs you</h2>
+<p>Everything that waits on you is in <strong>Waiting on you</strong> (<strong>Alt+Shift+2</strong>) and counted in the status bar.</p>
+<p><strong>A question.</strong> A step asks something and offers numbered options. Type the number, or write your own answer, and press Enter. The step continues in the same session. When a step failed, the run asks what to do: <strong>1</strong> start over, <strong>2</strong> skip the step, <strong>3</strong> stop the run.</p>
+<p><strong>An approval.</strong> Before a change leaves the machine, people approve it.</p>
+<ul>
+<li>Click <strong>See changes and review verdict</strong> first.</li>
+<li><strong>Approve</strong> approves this exact commit. If the code changes afterwards, the approval no longer counts.</li>
+<li><strong>Request changes</strong> sends the run back with your notes, when the flow allows it.</li>
+<li><strong>Reject</strong> ends the run.</li>
+<li>Some changes need more than one approver. The gate says how many are still missing.</li>
+</ul>
+<p><strong>Who may act on a run.</strong> Only the run's initiator and the people listed as the project's <code>approvers</code> may answer its questions, approve, reject, request changes, cancel it or re-run it. Everyone else sees the run read-only, with a line saying who can act. Ask the administrator to add you to a project's approvers if you should approve its changes.</p>
+<h2 id="12-console--127-when-a-run-fails">12.7 When a run fails</h2>
+<ul>
+<li><strong>Re-run failed steps</strong> runs the failed steps again, and the steps they blocked. Steps that succeeded keep their results.</li>
+<li><strong>Continue on this branch</strong> starts a new development run that works on the same branch, when the run ended but the work is not done.</li>
+<li><strong>Cancel this run</strong> stops a running run.</li>
+</ul>
+<p>The step's page says why it failed, and its log has the details. If a step keeps timing out while downloading dependencies, the project's caches may be empty: run the <strong>Warm caches</strong> task (<a href="workflows/index.html#ch-warm">warm flow</a>).</p>
+<h2 id="12-console--128-notifications">12.8 Notifications</h2>
+<p>myorch tells you when something needs you. It does not message you when all is well.</p>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What you get</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Browser</td>
+<td>A system notification</td>
+<td>A question or approval that waits on you; a run you started succeeded or failed. Only while the console is open in a tab and you are not looking at it</td>
+</tr>
+<tr>
+<td>Slack</td>
+<td>A direct message thread per run you start, with buttons to answer and approve</td>
+<td>If the administrator registered your Slack account</td>
+</tr>
+</tbody>
+</table>
+<p>Choose which ones you want on your profile page. Browsers allow notifications only over HTTPS (or on <code>localhost</code>), and only after you click <strong>Allow in this browser</strong>. If you blocked them once, allow them again in the browser's site settings.</p>
+<h2 id="12-console--129-your-profile">12.9 Your profile</h2>
+<p>Click your picture at the bottom of the activity bar, or your name in the status bar.</p>
+<ul>
+<li><strong>Basic information</strong>: your name, GitHub and Slack accounts, email, how and since when you are signed in, and the projects you approve. Accounts are set by the administrator in <code>channels.yaml</code>.</li>
+<li><strong>Your runs</strong>: the runs you started, with their status.</li>
+<li><strong>Edit your profile</strong>: display name, email, and which notifications you want.</li>
+<li><strong>Personal tokens</strong>: for programs that call the console for you: the host CLI, the Claude Code channel, <a class="code" href="https://github.com/leweii/myorch/blob/main/deploy/update.sh"><code>deploy/update.sh</code></a>. Create one, copy it (it is shown once), and set <code>MYORCH_TOKEN</code> to it. A token acts as you but can never approve, reject or request changes. Revoke a token you no longer use.</li>
+</ul>
+<h2 id="12-console--1210-common-problems">12.10 Common problems</h2>
+<table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The browser warns that the connection is not private</td>
+<td>Trust the certificate (<a href="#12-console--121-before-you-start">12.1</a>)</td>
+</tr>
+<tr>
+<td>"Not registered" after signing in</td>
+<td>Send your GitHub login to the administrator</td>
+</tr>
+<tr>
+<td>No Approve button, and "waits for …" names other people</td>
+<td>You are not the initiator or an approver of this project</td>
+</tr>
+<tr>
+<td>"This browser blocks notifications here"</td>
+<td>Open the console over HTTPS, or allow notifications in the browser's site settings</td>
+</tr>
+<tr>
+<td>A step "timed out after 15m" while downloading</td>
+<td>Run <strong>Warm caches</strong> for the project, then <strong>Re-run failed steps</strong></td>
+</tr>
+<tr>
+<td>The page asks you to sign in again</td>
+<td>The session ended (30 days, signed out, or removed from <code>channels.yaml</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>More: <a href="#ch-11-troubleshooting">11. Troubleshooting</a>.</p><p class="src">Source of this page: <a href="https://github.com/leweii/myorch/blob/main/docs/12-console.md"><code>docs/12-console.md</code></a></p></section>
+<section class="chapter" id="ch-13-server" data-kicker="Use · 13"><h1 id="13-server--13-setting-up-a-shared-server">Setting up a shared server</h1>
+<p>This chapter is the setup guide for running myorch on a Linux server that several people use over the network: GitHub sign-in, HTTPS, per-person approvals and notifications. Follow the steps in order. For one person on a Mac, see <a href="#ch-04-setup">4. Setup</a> instead. The reference for every setting is <a href="https://github.com/leweii/myorch/blob/main/deploy/README.md">deploy/README.md</a>.</p>
+<p>The steps were first run on 2026-12-01 on Ubuntu 24.04 (amd64, Docker Engine 29), as root (<code>sudo su -</code>), with the mdm project.</p>
+<h2 id="13-server--131-what-you-need">13.1 What you need</h2>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Server</td>
+<td>Linux with Docker Engine and the compose plugin, <code>git</code>, <code>gh</code>. 4 CPUs and 8 GB of memory or more: a Gradle build of a large project on 2 CPUs and 4 GB is slow and can run out of memory. 60 GB of free disk</td>
+</tr>
+<tr>
+<td>Network out</td>
+<td>GitHub, the projects' package registries, and the model API (Vertex AI or api.anthropic.com)</td>
+</tr>
+<tr>
+<td>Network in</td>
+<td>People reach port 443 only. Check from a person's computer that the port gets through: <code>nc -z -G 3 &lt;server&gt; 443</code>. Firewalls between subnets often pass only some ports (on the first server 443, 8888 and 9090 passed; 8800 and 8233 did not)</td>
+</tr>
+<tr>
+<td>Accounts</td>
+<td>A GitHub account that can read the myorch repositories, and the credentials of the projects this server runs</td>
+</tr>
+</tbody>
+</table>
+<h2 id="13-server--132-code-and-project-packs">13.2 Code and project packs</h2>
+<p>Put the three directories next to each other, for example in <code>/opt/mo</code>:</p>
+<pre><code class="language-sh">gh auth login                       # as the user that runs myorch (root); lets git pull and push
+gh auth setup-git
+mkdir -p /opt/mo/myorch-data /opt/mo/kb &amp;&amp; cd /opt/mo
+git clone https://github.com/leweii/myorch.git
+git clone https://github.com/leweii/myorch-knowledge.git
+</code></pre>
+<p>Keep only the projects this server runs, with a sparse checkout. The clone stays clean, so <code>git pull</code> keeps working. Include the template the projects extend:</p>
+<pre><code class="language-sh">cd /opt/mo/myorch-knowledge &amp;&amp; git sparse-checkout set mdm _templates/core-ng
+</code></pre>
+<h2 id="13-server--133-credentials">13.3 Credentials</h2>
+<p>Credentials go in <code>/opt/mo/myorch/deploy/secrets/</code>, readable by root only. Copy them from the machine that has them with <code>scp</code>, never through chat or email.</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>providers.yaml</code></td>
+<td>The work credentials: GitHub tokens, package registries, Jira, the model. Format: <a class="code" href="https://github.com/leweii/myorch/blob/main/deploy/providers.example.yaml"><code>deploy/providers.example.yaml</code></a>. Its <code>github_profiles:</code> may only name projects whose packs are on this server; for others, generate the profile elsewhere (<code>myorch project github-profile &lt;name&gt;</code>) and list the file under <code>profiles:</code></td>
+</tr>
+<tr>
+<td><code>vertex-sa.json</code></td>
+<td>The service account key, when Claude runs on Vertex AI</td>
+</tr>
+<tr>
+<td><code>github-oauth.env</code></td>
+<td>GitHub sign-in, written in <a href="#13-server--138-https-and-sign-in">13.8</a></td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-sh">chmod 700 deploy/secrets &amp;&amp; chmod 600 deploy/secrets/*
+</code></pre>
+<h2 id="13-server--134-settings">13.4 Settings</h2>
+<p>Write <code>/opt/mo/myorch/deploy/.env</code>:</p>
+<pre><code class="language-sh">MYORCH_USER=jakobhe                     # who the CLI acts as inside the containers; a person in channels.yaml
+MYORCH_KB_ROOT=/opt/mo/kb               # folders for knowledge sources of kind dir
+MYORCH_GATEWAY_BIND=172.17.0.1          # Linux: the docker0 address (ip -4 addr show docker0), see below
+MYORCH_VERTEX_PROJECT=&lt;gcp project&gt;     # Claude on Vertex AI; leave out for api.anthropic.com
+MYORCH_VERTEX_REGION=global
+COMPOSE_PROFILES=https                  # the HTTPS proxy (13.8)
+MYORCH_PUBLIC_HOST=192.168.11.15        # the address people open
+MYORCH_PUBLIC_URL=https://192.168.11.15
+MYORCH_HTTPS_BIND=0.0.0.0               # 443 on the network
+MYORCH_UI_ALLOWED_HOSTS=192.168.11.15   # the Host the browser sends through the proxy
+MYORCH_UI_PORT=8888
+MYORCH_UI_BIND=127.0.0.1                # plain http stays on the server
+</code></pre>
+<p>Why the gateway setting: sandboxes call the OpenShell gateway back through <code>host.docker.internal</code>, which on Linux is the docker0 bridge. A port published on <code>127.0.0.1</code> cannot be reached from there, so without this setting every step fails to start.</p>
+<h2 id="13-server--135-people">13.5 People</h2>
+<p><code>/opt/mo/myorch/channels.yaml</code> lists everyone who may sign in, with their GitHub login (and Slack member id, if they use Slack):</p>
+<pre><code class="language-yaml">identities:
+  jakobhe: {github: leweii, slack: U0123ABC}
+  alice: {github: alice-gh}
+</code></pre>
+<p>In each project pack, <code>approvers:</code> in <code>project.yaml</code> names the people (as in <code>channels.yaml</code>) who may approve that project's runs besides the initiator. myorch refuses to start when an account is listed for two people or is another person's name. After editing <code>channels.yaml</code>: <code>docker compose -f deploy/compose.yaml up -d --force-recreate ui worker</code>.</p>
+<h2 id="13-server--136-images">13.6 Images</h2>
+<pre><code class="language-sh">cd /opt/mo/myorch
+docker build -t openshell-claude-code:latest images/claude-code     # the default sandbox image
+docker compose -f deploy/compose.yaml build                          # the myorch image
+sh ../myorch-knowledge/_templates/core-ng/image/build.sh            # project development images:
+sh ../myorch-knowledge/mdm/image/build.sh                           # the template first, then the project
+</code></pre>
+<h2 id="13-server--137-start-and-smoke-test">13.7 Start and smoke test</h2>
+<pre><code class="language-sh">docker compose -f deploy/compose.yaml up -d
+docker compose -f deploy/compose.yaml ps -a      # gateway-init, providers, init exited (0); the rest running
+docker compose -f deploy/compose.yaml exec worker myorch run deploy/smoke.yaml --wait
+</code></pre>
+<p>Both smoke steps must succeed. On a small server the gateway needs about half a minute after start before it takes sandboxes; a run started earlier fails with <code>failed to connect to gateway</code>: run it again. <code>docker compose -f deploy/compose.yaml logs providers</code> shows whether every credential loaded.</p>
+<h2 id="13-server--138-https-and-sign-in">13.8 HTTPS and sign-in</h2>
+<ol>
+<li><strong>GitHub OAuth app.</strong> On GitHub: Settings → Developer settings → OAuth Apps → New OAuth App.
+   - Homepage URL: <code>https://&lt;address&gt;/</code>
+   - Redirect URI: <code>https://&lt;address&gt;/auth/callback</code>, exactly. Wildcard matching off, device flow off. Expiring user tokens can be off: myorch uses the token once to read the login and revokes it.
+   - Generate a client secret.</li>
+<li><strong>The secret file</strong>, with exactly these two names:
+   <code>sh
+   cat &gt; deploy/secrets/github-oauth.env &lt;&lt;'EOF'
+   MYORCH_GITHUB_CLIENT_ID=&lt;client id&gt;
+   MYORCH_GITHUB_CLIENT_SECRET=&lt;client secret&gt;
+   EOF
+   chmod 600 deploy/secrets/github-oauth.env</code>
+   With <code>MYORCH_PUBLIC_URL</code> set and the id or secret missing, the console refuses to start rather than run without sign-in.</li>
+<li><strong>Start</strong>: <code>docker compose -f deploy/compose.yaml up -d</code>. <code>logs ui</code> shows <code>GitHub login on: https://...</code>; <code>https://&lt;address&gt;/</code> redirects to the sign-in page.</li>
+<li><strong>Hand out the certificate.</strong> The proxy has its own certificate authority. Copy its root certificate and give it to everyone (it is public, not a secret); each person trusts it once (<a href="#12-console--121-before-you-start">12.1</a>):
+   <code>sh
+   docker compose -f deploy/compose.yaml exec -T https cat /data/caddy/pki/authorities/local/root.crt &gt; myorch-root.crt</code>
+   The root lives in the volume <code>myorch_caddy-data</code>. Recreating that volume makes a new root, which everyone trusts again.</li>
+</ol>
+<h2 id="13-server--139-firewall-for-the-gateway">13.9 Firewall for the gateway</h2>
+<p>The gateway has no authentication. Its port is published on the docker0 address, and Docker's NAT rule for it also matches traffic from the network, so a machine on the server's subnet could reach it through a route. Drop that traffic, and keep the rule across reboots with a systemd unit (replace <code>ens160</code> with the network interface):</p>
+<pre><code class="language-ini"># /etc/systemd/system/myorch-gateway-firewall.service
+[Unit]
+Description=Drop network traffic to the myorch OpenShell gateway (17671)
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -C DOCKER-USER -i ens160 -p tcp -m conntrack --ctorigdstport 17671 -j DROP 2&gt;/dev/null || iptables -I DOCKER-USER -i ens160 -p tcp -m conntrack --ctorigdstport 17671 -j DROP'
+ExecStop=/bin/sh -c 'iptables -D DOCKER-USER -i ens160 -p tcp -m conntrack --ctorigdstport 17671 -j DROP 2&gt;/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target docker.service
+</code></pre>
+<pre><code class="language-sh">systemctl daemon-reload &amp;&amp; systemctl enable --now myorch-gateway-firewall.service
+</code></pre>
+<h2 id="13-server--1310-projects">13.10 Projects</h2>
+<p>For each project:</p>
+<pre><code class="language-sh">docker compose -f deploy/compose.yaml exec worker myorch project sync mdm
+docker compose -f deploy/compose.yaml exec worker myorch run flows/warm.yaml --project mdm
+docker compose -f deploy/compose.yaml exec worker myorch schedule add weekly-warm-mdm --flow warm --project mdm --cron '0 3 * * 0'
+</code></pre>
+<p>The warm run fills the project's shared caches. A new server's caches are empty, and without them every CI step downloads all dependencies itself: on the first server that took longer than the step's 15-minute limit. The weekly schedule keeps the cache from going stale. See the <a href="workflows/index.html#ch-warm">warm flow</a>. A cache can also be copied from another machine (<code>shared/&lt;project&gt;/gradle</code> on the volume).</p>
+<h2 id="13-server--1311-updates">13.11 Updates</h2>
+<p><a class="code" href="https://github.com/leweii/myorch/blob/main/deploy/update.sh"><code>deploy/update.sh</code></a> releases origin/main: it builds the images from a clean checkout, restarts the worker and the console, runs the smoke test, and rolls back when it fails. It first waits until no step is running; when the workflow code changed, until no run is unfinished.</p>
+<p>It reads the console's state through the API, which needs a personal token on a server with sign-in. Create one on your profile page (<strong>Personal tokens</strong>) and store it:</p>
+<pre><code class="language-sh">printf '%s\n' '&lt;token&gt;' &gt; deploy/secrets/update-token &amp;&amp; chmod 600 deploy/secrets/update-token
+deploy/update.sh --check     # what would be released
+deploy/update.sh
+</code></pre>
+<h2 id="13-server--1312-check-the-result">13.12 Check the result</h2>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Expected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>https://&lt;address&gt;/</code> from a person's computer</td>
+<td>Redirects to the sign-in page; after signing in, the console with your name at the bottom left</td>
+</tr>
+<tr>
+<td><code>http://&lt;address&gt;:8888/</code>, <code>:7233</code>, <code>:17671</code> from the network</td>
+<td>No answer</td>
+</tr>
+<tr>
+<td>Smoke test</td>
+<td>Both steps succeeded</td>
+</tr>
+<tr>
+<td><code>docker compose -f deploy/compose.yaml exec worker openshell provider list</code></td>
+<td>Every provider of the projects</td>
+</tr>
+<tr>
+<td>A development run</td>
+<td>Steps start, CI gets past downloading dependencies within its limit</td>
+</tr>
+<tr>
+<td>A person not in <code>channels.yaml</code> signs in</td>
+<td>"Not registered"</td>
+</tr>
+</tbody>
+</table>
+<h2 id="13-server--1313-pitfalls-met-on-the-first-server">13.13 Pitfalls met on the first server</h2>
+<ul>
+<li><strong>Ports between subnets.</strong> The console answered on the server but not from people's computers: a firewall between the subnets passed only some ports. Test from a person's computer with <code>nc</code> before choosing ports.</li>
+<li><strong>A misspelled key in <code>github-oauth.env</code></strong> (<code>MYORCH_GITHUB_CLIENT_SECRETS</code>) leaves the secret unset; the console then refuses to start. Check the names and <code>chmod 600</code>.</li>
+<li><strong>Building the image without buildx.</strong> Docker Engine's legacy builder does not set <code>TARGETARCH</code>; the Dockerfile falls back to the image's own architecture (since 2026-12-02).</li>
+<li><strong>Empty caches.</strong> CI timed out twice while downloading dependencies until the cache was filled (<a href="#13-server--1310-projects">13.10</a>).</li>
+<li><strong>Restarting the worker interrupts running steps.</strong> They retry, but time is lost. Restart when nothing runs; <code>update.sh</code> waits for that.</li>
+</ul><p class="src">Source of this page: <a href="https://github.com/leweii/myorch/blob/main/docs/13-server.md"><code>docs/13-server.md</code></a></p></section>
 <section class="chapter" id="ch-09-principles" data-kicker="Maintain · 09"><h1 id="09-principles--9-design-principles">Design principles</h1>
 <p>When you make a trade-off, come back here first. The concrete rules for daily use are in <a href="#ch-10-conventions">10. Conventions</a>.</p>
 <h2 id="09-principles--summary">Summary</h2>

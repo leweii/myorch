@@ -34,7 +34,9 @@ myorch is a flow-driven agent platform. Flows are written in YAML, for example "
 | 1 | [Overview: directories and core concepts](01-overview.md) | First time reading, when you want to know what each directory does and how they relate, or when you forget what a term means |
 | 2 | [Services and dependencies](02-services.md) | When you want to know which services to start, what depends on what, and what happens when a service stops |
 | 3 | [Architecture](03-architecture.md) | When you want to understand how the system fits together, or before changing code |
-| 4 | [Setup](04-setup.md) | Setting up a new machine, and starting services at the start of each day |
+| 4 | [Setup](04-setup.md) | Setting up a new machine for one person (a Mac), and starting services at the start of each day |
+| 12 | [Using the console](12-console.md) | The operations guide: signing in, starting runs, answering questions, approving, notifications, your profile and tokens |
+| 13 | [Setting up a shared server](13-server.md) | The setup guide for a Linux server several people use: credentials, HTTPS and GitHub sign-in, firewall, caches, updates |
 | 5 | [CLI reference](05-cli.md) | When you want to know what a `myorch` command does and what arguments it takes |
 | 6 | [Flows](06-flows.md) | When you want to know which flows exist. Each flow's inputs, steps, and when it needs you are in the [Flow manual](workflows/README.md) |
 | 7 | [Project packs](07-projects.md) | Onboarding a new project, or changing a project's checks, risk rules or knowledge |
