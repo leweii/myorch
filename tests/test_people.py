@@ -500,3 +500,12 @@ async def test_a_renamed_person_still_decides_their_older_runs(world, monkeypatc
     with pytest.raises(NotAllowed, match="who started a run decides"):
         relay.cfg = ChannelsConfig(identities={"zed": {"github": "zed"}})
         await relay.decider("old-run", via="web", account="zed")
+
+
+def test_changes_by_another_process_are_seen(tmp_path):
+    """The console caches the people; a rename or invite from the CLI (another connection) shows at once."""
+    console = Directory(AuthStore(tmp_path / "auth.db"), FILE, admins={"boss"})
+    assert not console.exists("kim")
+    cli = Directory(AuthStore(tmp_path / "auth.db"), FILE, admins={"boss"})
+    cli.invite("boss", "kim", "kim-gh", known=KNOWN)
+    assert console.exists("kim")

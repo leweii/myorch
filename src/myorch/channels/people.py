@@ -80,6 +80,9 @@ class Directory:
         """channels.yaml with the admin page's people: what sign-in, Slack and the relay look people up in.
         A page row that clashes with the file (an account added there later) is left out and logged, so
         one bad row does not stop everyone from signing in."""
+        version = self.store._q("PRAGMA data_version")[0][0]  # moves when another process wrote (CLI, a script)
+        if version != getattr(self, "_version", None):
+            self._cfg, self._version = None, version
         if self._cfg is None:
             db = self._db_people()
             try:
