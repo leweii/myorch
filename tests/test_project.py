@@ -138,6 +138,19 @@ def test_github_provider_profile_lets_runs_push_to_the_media_repo(root):
     assert {"method": "POST", "path": "/o/pic.git/git-receive-pack"} not in ro
 
 
+def test_github_provider_profile_allows_merge_only_for_pull_requests_into_master(root):
+    from myorch.project import Development, Flows, github_provider_profile
+
+    def api_rules(base: str, open_pr: bool = True, read_only: bool = False) -> list:
+        project = load_project(root, "mdm").model_copy(update={"base": base, "flows": Flows(development=Development(open_pr=open_pr))})
+        return [r["allow"] for r in yaml.safe_load(github_provider_profile(project, read_only=read_only))["endpoints"][1]["rules"]]
+
+    merge = {"method": "PUT", "path": "/repos/example-org/master-data-management/pulls/*/merge"}
+    assert merge in api_rules("master")
+    assert merge not in api_rules("develop") and merge not in api_rules("main")
+    assert merge not in api_rules("master", open_pr=False) and merge not in api_rules("master", read_only=True)
+
+
 def test_github_provider_profile_read_only(root):
     from myorch.project import github_provider_profile
 
