@@ -62,7 +62,7 @@ async function renderProfile() {
   const names = new Set([ME.user, ...Object.values(ME.accounts || {})]);
   const mine = (runs.runs || []).filter((r) => names.has(r.initiator));
   // Projects and roles from the admin page (channels/people.py); without it, project.yaml's approvers.
-  const roles = Object.entries(ME.projects || {}).map(([p, r]) => `${p} (${r})`);
+  const roles = Object.keys(ME.projects || {});
   const approves = (projects || []).filter((x) => (x.approvers || []).includes(ME.user)).map((x) => x.name);
   const error = el("span", { class: "warn small" }), saved = el("span", { class: "muted small" });
 
@@ -84,7 +84,7 @@ async function renderProfile() {
     ["GitHub", ghLink || "not registered"],
     ["Slack", acc.slack ? `member ${acc.slack}` : "not registered (ask the administrator to add your member id)"],
     ["Email", p.email || "not set"],
-    ["Role", ME.admin ? "Admin: sees every project, manages people and projects" : "Member"],
+    ["Role", ME.admin ? "Admin: sees every project, manages people and projects" : "Member: sees your projects; you approve the runs you start"],
     ["Projects", roles.length ? roles.join(", ") : ME.admin ? "all (admin)" : ME.auth ? "none yet: ask an admin to give you a project" : approves.join(", ") || "all"],
     ["Session", ME.session ? `since ${fmtTime(new Date(ME.session.since * 1000).toISOString())}, until ${fmtTime(new Date(ME.session.expires * 1000).toISOString())}` : null],
   ]);

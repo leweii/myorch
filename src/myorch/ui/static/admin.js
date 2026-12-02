@@ -1,9 +1,8 @@
 // The admin page (#admin; admins only, channels/people.py and /api/admin/people): invite people by their
-// GitHub login, give them projects as member or approver, make them admins, remove them. The server
-// checks every change; this page only draws and sends them.
+// GitHub login, give them projects, make them admins, remove them. Who decides a run is who started it,
+// so there are no approvers to assign. The server checks every change; this page draws and sends them.
 
 const ADM = { data: null, editing: null, sent: null };
-const ADM_ROLES = [["", "none"], ["member", "member"], ["approver", "approver"]];
 
 $("#adminBtn").addEventListener("click", () => openTab({ kind: "admin" }));
 
@@ -19,14 +18,11 @@ function admSend(path, body) {  // a change; the server answers with the new lis
   return api(path, { method: "POST", body: body || {} }).then((d) => { ADM.data = d; return d; });
 }
 
-function roleSelect(id, value) {
-  return el("select", { id, class: "small" }, ...ADM_ROLES.map(([v, label]) => el("option", { value: v, selected: v === (value || "") ? "selected" : null, text: label })));
-}
-function projectRoles(prefix, current) {
+function projectRoles(prefix, current) {  // one checkbox per project: access to it
   return el("div", { class: "adm-roles" }, ...ADM.data.projects.map((p) => el("label", { class: "adm-role" },
-    el("span", { class: "mono", text: p }), roleSelect(`${prefix}-${p}`, current?.[p]))));
+    el("input", { type: "checkbox", id: `${prefix}-${p}`, checked: current?.[p] ? "checked" : null }), el("span", { class: "mono", text: p }))));
 }
-const readRoles = (prefix) => Object.fromEntries(ADM.data.projects.map((p) => [p, $(`#${prefix}-${p}`).value]).filter(([, r]) => r));
+const readRoles = (prefix) => Object.fromEntries(ADM.data.projects.filter((p) => $(`#${prefix}-${p}`).checked).map((p) => [p, "member"]));
 
 function inviteMessage(p) {
   const url = ADM.data.url || location.origin;
@@ -53,7 +49,7 @@ function drawAdmin() {
       el("label", { for: "admName", text: "Name" }), el("input", { id: "admName", placeholder: "optional: their GitHub login, lowercased" }),
       el("label", { for: "admSlack", text: "Slack" }), el("input", { id: "admSlack", placeholder: "optional: member id U…" }),
       el("span"), el("label", { class: "pj-check" }, el("input", { type: "checkbox", id: "admAdmin" }), " Admin: sees every project, manages people")),
-    el("div", { class: "muted small adm-hint", text: "Projects: member sees the project's runs, starts runs and acts on their own; approver also approves others' runs." }),
+    el("div", { class: "muted small adm-hint", text: "Projects: they see these projects' runs and start runs. Who starts a run answers and approves it." }),
     projectRoles("admNew", {}),
     el("div", { class: "row prof-save" }, el("button", { type: "submit", text: "Invite" }), error));
 
@@ -75,7 +71,7 @@ function drawAdmin() {
       p.person === d.you ? badge("you") : null)),
     el("td", { class: "mono small", text: p.github || "—" }),
     el("td", { class: "mono small", text: p.slack || "—" }),
-    el("td", {}, ...(Object.keys(p.projects).length ? Object.entries(p.projects).map(([proj, r]) => badge(`${proj} · ${r}`, r === "approver" ? "adm-appr" : ""))
+    el("td", {}, ...(Object.keys(p.projects).length ? Object.keys(p.projects).map((proj) => badge(proj))
       : [el("span", { class: "muted small", text: p.admin ? "all (admin)" : "none" })])),
     el("td", { class: "muted small", text: p.invited_by ? `${p.invited_by}, ${fmtTime(new Date(p.invited_at * 1000).toISOString())}` : "" }),
     el("td", { class: "muted small", text: p.last_seen ? fmtTime(new Date(p.last_seen * 1000).toISOString()) : "never" }),
@@ -87,9 +83,8 @@ function drawAdmin() {
       } }) : null)));
 
   const byProject = d.projects.map((proj) => {
-    const who = (role) => d.people.filter((p) => p.projects[proj] === role).map((p) => p.person);
-    return el("tr", {}, el("td", { class: "mono", text: proj }), el("td", { text: who("approver").join(", ") || "—" }),
-      el("td", { text: who("member").join(", ") || "—" }));
+    const who = d.people.filter((p) => p.projects[proj]).map((p) => p.person);
+    return el("tr", {}, el("td", { class: "mono", text: proj }), el("td", { text: who.join(", ") || "—" }));
   });
 
   pane.replaceChildren(el("div", { class: "page adm" },
@@ -99,8 +94,8 @@ function drawAdmin() {
     el("h4", { text: `People (${d.people.length})` }),
     el("table", { class: "adm-table" }, el("tr", {}, ...["Person", "GitHub", "Slack", "Projects", "Invited", "Last seen", ""].map((h) => el("th", { text: h }))), ...rows),
     el("h4", { text: "Projects" }),
-    el("table", { class: "adm-table" }, el("tr", {}, ...["Project", "Approvers", "Members"].map((h) => el("th", { text: h }))), ...byProject),
-    el("p", { class: "muted small", text: "Admins see every project. A run's approvers are fixed when it starts: a change here counts for runs started afterwards." })));
+    el("table", { class: "adm-table" }, el("tr", {}, ...["Project", "People"].map((h) => el("th", { text: h }))), ...byProject),
+    el("p", { class: "muted small", text: "Admins see every project. Who starts a run answers its questions and approves it; nobody else can, admins included." })));
 }
 
 function editRow(p) {

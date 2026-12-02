@@ -3,6 +3,7 @@ and the watchdog's settings (myorch/watchdog.py)."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -29,6 +30,14 @@ class ChannelsConfig(BaseModel):
                 if (channel, a) in owner and owner[(channel, a)] != person:
                     raise ValueError(f"channels.yaml: {channel} account {account!r} belongs to both {owner[(channel, a)]} and {person}")
                 owner[(channel, a)] = person
+        # A former name (renamed person) stands for one person on every channel: it may be no one else's account.
+        for (channel, a), person in owner.items():
+            if channel == "former":
+                if not re.match(r"^[a-z0-9][a-z0-9._-]{0,39}$", a):
+                    raise ValueError(f"channels.yaml: {person}'s former name {a!r} is not a valid name")
+                other = next((p for (c, x), p in owner.items() if x == a and p != person), None)
+                if other:
+                    raise ValueError(f"channels.yaml: {person}'s former name {a!r} is an account of {other}")
         return self
 
     def person(self, channel: str, account: str) -> str:

@@ -34,9 +34,9 @@ def test_invite_and_see_only_your_projects(tmp_path):
     assert d.visible("alice", "mdm") and not d.visible("alice", "blog") and not d.visible("alice", None)
     assert d.visible("boss", "blog") and d.visible("boss", None) and d.visible_projects("boss") is None  # admin: all
     assert not d.visible("old", "mdm")  # in channels.yaml, but no projects yet
-    assert d.approvers_of("mdm") == []
-    d.update("boss", "alice", projects={"mdm": "approver", "blog": "member"}, known=KNOWN)
-    assert d.approvers_of("mdm") == ["alice"] and d.memberships("alice") == {"mdm": "approver", "blog": "member"}
+    assert d.approvers_of("mdm") == []  # who starts a run decides it: the page names no approvers
+    d.update("boss", "alice", projects={"mdm": "approver", "blog": "member"}, known=KNOWN)  # an older "approver": a member
+    assert d.approvers_of("mdm") == [] and d.memberships("alice") == {"mdm": "member", "blog": "member"}
 
 
 def test_invites_are_checked(tmp_path):
@@ -97,19 +97,19 @@ def test_without_sign_in_everyone_sees_everything(tmp_path):
 
 def test_project_yaml_approvers_are_taken_over_once(tmp_path):
     d = directory(tmp_path)
-    assert d.seed_approvers({"mdm": ["boss-gh", "nobody"], "blog": []}) == ["boss:mdm"]  # a GitHub login maps to its person
-    assert d.approvers_of("mdm") == ["boss"]
+    assert d.seed_members({"mdm": ["boss-gh", "nobody"], "blog": []}) == ["boss:mdm"]  # a GitHub login maps to its person
+    assert d.memberships("boss") == {"mdm": "member"}
     d.update("boss", "boss", projects={}, admin=True, known=KNOWN)  # the admin takes everyone off mdm
-    assert d.seed_approvers({"mdm": ["boss-gh"]}) == [] and d.approvers_of("mdm") == []  # not overruled at the next start
-    assert d.seed_approvers({"sp": ["boss"]}) == ["boss:sp"]  # a project added later is taken over once too
+    assert d.seed_members({"mdm": ["boss-gh"]}) == [] and d.memberships("boss") == {}  # not overruled at the next start
+    assert d.seed_members({"sp": ["boss"]}) == ["boss:sp"]  # a project added later is taken over once too
 
 
 def test_people_list_for_the_admin_page(tmp_path):
     d = directory(tmp_path)
-    d.invite("boss", "alice", "alice-gh", projects={"mdm": "approver"}, known=KNOWN)
+    d.invite("boss", "alice", "alice-gh", projects={"mdm": "member"}, known=KNOWN)
     rows = {r["person"]: r for r in d.people(KNOWN)}
     assert rows["boss"]["env_admin"] and rows["boss"]["in_file"] and not rows["boss"]["on_page"]
-    assert rows["alice"]["projects"] == {"mdm": "approver"} and rows["alice"]["invited_by"] == "boss"
+    assert rows["alice"]["projects"] == {"mdm": "member"} and rows["alice"]["invited_by"] == "boss"
     assert rows["old"]["projects"] == {}
 
 
@@ -246,9 +246,9 @@ async def test_an_admin_invites_and_changes_people_on_the_page(world, monkeypatc
     ui, boss = {"X-Myorch-UI": "1"}, {SESSION_COOKIE: d.store.new_session("boss")}
     r = await call(app, "POST", "/api/admin/people", body={"person": "erin", "github": "erin-gh", "projects": {"blog": "approver", "mdm": ""}},
                    headers=ui, cookies=boss)
-    assert r["status"] == 200 and d.memberships("erin") == {"blog": "approver"}
+    assert r["status"] == 200 and d.memberships("erin") == {"blog": "member"}
     bad = await call(app, "POST", "/api/admin/people", body={"person": "erin2", "github": "erin-gh"}, headers=ui, cookies=boss)
-    assert bad["status"] == 400 and "belongs to both" in bad["json"]["error"]
+    assert bad["status"] == 400 and "already signs in as erin" in bad["json"]["error"]  # one GitHub account, one person
     r = await call(app, "POST", "/api/admin/people/erin", body={"projects": {"mdm": "member"}}, headers=ui, cookies=boss)
     assert r["status"] == 200 and d.memberships("erin") == {"mdm": "member"}
     r = await call(app, "POST", "/api/admin/people/erin/remove", headers=ui, cookies=boss)
@@ -258,7 +258,7 @@ async def test_an_admin_invites_and_changes_people_on_the_page(world, monkeypatc
     assert d.config().person("github", "fay-gh") == "fay"
 
 
-async def test_a_run_takes_its_approvers_from_the_admin_page(world, monkeypatch):
+async def test_on_a_managed_server_only_the_initiator_decides(world, monkeypatch):
     tmp_path, d, relay = world
     (tmp_path / "flows" / "ask.yaml").write_text(
         "flow: ask\ninputs:\n  task: {type: message, from_message: first_line}\n"
@@ -272,12 +272,8 @@ async def test_a_run_takes_its_approvers_from_the_admin_page(world, monkeypatch)
         return "ask-1"
 
     monkeypatch.setattr(relay_mod.tc, "start_run", start_run)
-    d.update("boss", "alice", projects={"mdm": "approver"}, known=KNOWN)
     await relay.start("ask", "mdm", {}, "Add a button", via="web", account="alice")
-    assert started["initiator"] == "alice" and started["project"]["approvers"] == ["alice"]  # not project.yaml's "old"
-    d.update("boss", "alice", projects={"mdm": "member"}, known=KNOWN)
-    await relay.start("ask", "mdm", {}, "Again", via="web", account="alice")
-    assert started["project"]["approvers"] == []  # the page decides, even when it names nobody
+    assert started["initiator"] == "alice" and started["project"]["approvers"] == []  # not project.yaml's "old": who starts decides
 
 
 
@@ -349,7 +345,7 @@ def test_former_names_resolve_and_rename_moves_everything(tmp_path):
     assert store.session_person(raw) == "leweii" and store.profile("leweii")["display_name"] == "Jakob He"
     assert store.person_of_github_id(7) == "leweii"
     after = Directory(store, cfg, admins={"leweii"})
-    assert after.memberships("leweii") == {"mdm": "approver"} and after.is_admin("leweii")
+    assert after.memberships("leweii") == {"mdm": "member"} and after.is_admin("leweii")
 
 
 async def test_relay_maps_a_former_name_to_its_person(tmp_path):
@@ -426,3 +422,81 @@ def test_a_step_mounts_only_its_projects_observed_runs():
     assert runner._same_project("mdm-run", "mdm") and not runner._same_project("blog-run", "mdm")
     assert not runner._same_project("nope-run", "mdm")  # unknown: not mounted
     assert runner._same_project("blog-run", None)  # a run without a project (admins only) observes any
+
+
+
+# ---- second review (2026-12-02) ------------------------------------------------------------------------
+
+
+def test_reusing_a_name_never_brings_back_the_old_persons_access(tmp_path):
+    store = AuthStore(tmp_path / "auth.db")
+    file_with_bob = ChannelsConfig(identities={**FILE.identities, "bob": {"github": "bob-old"}})
+    d = Directory(store, file_with_bob, admins={"boss"})
+    d.update("boss", "bob", projects={"mdm": "member"}, admin=True, known=KNOWN)
+    store.pin_github("bob", "bob-old", 11)
+    old_token = store.new_token("bob", "cli")["token"]
+    restarted = Directory(store, FILE, admins={"boss"})  # bob taken out of channels.yaml, then a restart
+    assert "bob" in restarted.purge_unknown()
+    assert store.person_of_github_id(11) is None and store.token_person(old_token) is None
+    new_bob = Directory(store, FILE, admins={"boss"})
+    new_bob.invite("boss", "bob", "bob-new", known=KNOWN, github_id=22)
+    assert new_bob.memberships("bob") == {} and not new_bob.is_admin("bob") and store.person_of_github_id(22) == "bob"
+
+
+def test_invites_refuse_admin_names_and_taken_accounts(tmp_path):
+    d = Directory(AuthStore(tmp_path / "auth.db"), FILE, admins={"boss", "ghostadmin"})
+    with pytest.raises(PeopleError, match="MYORCH_ADMINS"):
+        d.invite("boss", "", "GhostAdmin", known=KNOWN)  # would become an admin nobody can remove
+    d.invite("boss", "amy", "amy-gh", known=KNOWN, github_id=5)
+    with pytest.raises(PeopleError, match="already signs in as amy"):
+        d.invite("boss", "amy2", "amy-other", known=KNOWN, github_id=5)
+
+
+def test_rename_refuses_to_merge_two_people(tmp_path):
+    store = AuthStore(tmp_path / "auth.db")
+    d = Directory(store, FILE, admins={"boss"})
+    d.invite("boss", "carol", "carol-gh", known=KNOWN)
+    store.new_session("carol")
+    with pytest.raises(PeopleError, match="both people"):
+        d.rename("carol", "boss")
+    with pytest.raises(PeopleError, match="Nothing is stored"):
+        d.rename("nobody", "fresh")
+    d.invite("boss", "dan", "dan-gh", known=KNOWN)
+    store.new_session("dan")
+    with pytest.raises(PeopleError, match="both people|already a person"):
+        d.rename("carol", "dan")
+
+
+def test_a_github_rename_that_clashes_is_not_recorded(tmp_path):
+    d = directory(tmp_path)
+    d.invite("boss", "alice", "alice-gh", known=KNOWN, github_id=1)
+    d.invite("boss", "carol", "carol-gh", known=KNOWN, github_id=2)
+    d.github_renamed("alice", "carol")  # alice took the login "carol" on GitHub: another person's name
+    assert d.config().identities["alice"]["github"] == "alice-gh" and d.exists("carol")
+
+
+def test_former_names_must_not_be_someone_elses_account():
+    with pytest.raises(ValueError, match="former name"):
+        ChannelsConfig(identities={"a": {"github": "a-gh"}, "b": {"github": "b-gh", "former": "a-gh"}})
+    with pytest.raises(ValueError, match="not a valid name"):
+        ChannelsConfig(identities={"b": {"github": "b-gh", "former": "Not A Name"}})
+
+
+async def test_a_renamed_person_still_decides_their_older_runs(world, monkeypatch):
+    tmp_path, d, relay = world
+    from myorch.core.run import Mandate, RunState
+
+    flow = "flow: f\nsteps:\n  - id: gate\n    approval: {count: 1}\n"
+    state = RunState.create("old-run", flow, {})
+    state.mandate, state.deciders_on = Mandate(initiator="jakobhe", requested_at="t", request={}, flow={"name": "f", "sha256": "x"}), True
+
+    async def get_status(client, run_id):
+        return state
+
+    monkeypatch.setattr(relay_mod.tc, "get_status", get_status)
+    relay.directory = None  # visibility is not the question here
+    relay.cfg = ChannelsConfig(identities={"leweii": {"github": "leweii", "former": "jakobhe"}})
+    assert await relay.decider("old-run", via="web", account="leweii") == "jakobhe"  # acts as the name the run records
+    with pytest.raises(NotAllowed, match="who started a run decides"):
+        relay.cfg = ChannelsConfig(identities={"zed": {"github": "zed"}})
+        await relay.decider("old-run", via="web", account="zed")

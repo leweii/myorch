@@ -19,7 +19,7 @@ A session lasts 30 days. Sign out on your profile page.
 
 ## 12.2 What you see
 
-On a shared server you see the projects an admin gave you, and only their runs: in the run list, in **Waiting on you**, in **Resources**, and when you start a run. For each project you are a **member** (see its runs, start runs, act on your own runs) or an **approver** (also approve others' runs). Your profile lists your projects. Ask an admin for another project or role. Admins see every project and the runs without a project.
+On a shared server you see the projects an admin gave you, and only their runs: in the run list, in **Waiting on you**, in **Resources**, and when you start a run. Your profile lists your projects. Ask an admin for another project. Admins see every project and the runs without a project.
 
 ## 12.3 The screen
 
@@ -70,7 +70,7 @@ Everything that waits on you is in **Waiting on you** (**Alt+Shift+2**) and coun
 - **Reject** ends the run.
 - Some changes need more than one approver. The gate says how many are still missing.
 
-**Who may act on a run.** Only the run's initiator and the project's approvers may answer its questions, approve, reject, request changes, cancel it or re-run it. Everyone else who sees the run sees it read-only, with a line saying who can act. Ask an admin to make you an approver of the project if you should approve its changes. A run's approvers are fixed when it starts.
+**Who may act on a run.** On a shared server, the person who started a run decides it: only they answer its questions, approve, reject, request changes, cancel it or re-run it. Everyone else who sees the run sees it read-only, with a line saying who can act; admins too. A gate that asks for more than one approval needs only the initiator's and says so. (Without sign-in, the project's `approvers:` in `project.yaml` may act as well.)
 
 ## 12.8 When a run fails
 
@@ -104,12 +104,12 @@ Click your picture at the bottom of the activity bar, or your name in the status
 
 Click **Admin** in the activity bar (the shield; admins only).
 
-- **Invite a person**: their GitHub login, optionally a name (by default their GitHub login, lowercased) and their Slack member id, and a role per project. The page checks the account on GitHub and ties the person to it, so only that account signs in as them, even after renaming its login. Click **Invite**, then copy the message the page shows and send it to them. They can sign in at once.
-- **Edit** a person: their accounts, admin, and their role per project (none, member, approver).
+- **Invite a person**: their GitHub login, optionally a name (by default their GitHub login, lowercased) and their Slack member id, and their projects. The page checks the account on GitHub and ties the person to it, so only that account signs in as them, even after renaming its login. Click **Invite**, then copy the message the page shows and send it to them. They can sign in at once.
+- **Edit** a person: their accounts, admin, and their projects.
 - **Remove** a person: they are signed out at once and lose their projects and tokens.
-- **Projects** lists each project's approvers and members.
+- **Projects** lists who has each project.
 
-Admins are set in `deploy/.env` (`MYORCH_ADMINS`) and on this page. An admin cannot remove themselves or take away their own admin rights; admins from `.env` and people from `channels.yaml` are changed in those files. A change of approvers counts for runs started afterwards.
+Admins are set in `deploy/.env` (`MYORCH_ADMINS`) and on this page. An admin cannot remove themselves or take away their own admin rights; admins from `.env` and people from `channels.yaml` are changed in those files.
 
 ## 12.12 Common problems
 
@@ -118,7 +118,7 @@ Admins are set in `deploy/.env` (`MYORCH_ADMINS`) and on this page. An admin can
 | The browser warns that the connection is not private | Trust the certificate ([12.1](#121-before-you-start)) |
 | "Not registered" after signing in | Send your GitHub login to an admin, who invites you |
 | A project or run is missing | It is not one of your projects: ask an admin |
-| No Approve button, and "waits for …" names other people | You are not the initiator or an approver of this project |
+| No Approve button, and "waits for …" names other people | You did not start this run: its initiator decides it |
 | "This browser blocks notifications here" | Open the console over HTTPS, or allow notifications in the browser's site settings |
 | A step "timed out after 15m" while downloading | Run **Warm caches** for the project, then **Re-run failed steps** |
 | The page asks you to sign in again | The session ended (30 days, signed out, or removed from `channels.yaml`) |

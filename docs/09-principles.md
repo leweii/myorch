@@ -95,7 +95,7 @@ Messages and documents are only inputs to a decision; they cannot change the aut
 - The mandate is written to `.myorch/mandate.json`.
 - When the delivery step (`deliver`) finds HEAD differs from the approved commit, it refuses to push (exit code 3) and requires a new run and a new approval.
 - `require_initiator` (default true) requires the initiator to be one of the approvers.
-- Only the run's deciders may approve: its initiator and the project's `approvers`, fixed at start with the project config (`RunState.deciders`). Approvals from anyone else do not count, and their rejections and change requests are ignored. The same people answer questions, cancel and re-run.
+- Only the run's deciders may approve, fixed at start (`RunState.deciders`): on a server with sign-in, its initiator alone (who starts a run decides it); without sign-in, also the project's `approvers` in `project.yaml`. Approvals from anyone else do not count, and their rejections and change requests are ignored. The same people answer questions, cancel and re-run.
 - An agent's approval does not count. Approval comes only from people: the buttons in the console or Slack, or the CLI.
 
 ## 9. Changes stay on this machine until approved
@@ -112,7 +112,7 @@ People interact in the local console: start, reply, approve, review changes. Sin
 
 When interaction is spread over GitHub, terminals and web pages, people have to hunt for "where is something waiting for me". So every entry point is only a view of the same run state and keeps no state of its own. Things that need a person (questions, approvals) send notifications, so people do not have to look for them.
 
-With sign-in on (`channels/auth.py`), every person sees every run, but only a run's initiator and the project's approvers can act on it, and each person gets notifications only for what they can act on and for runs they started.
+With sign-in on (`channels/auth.py`), each person sees the runs of the projects an admin gave them (`channels/people.py`), only a run's initiator acts on it, and each person gets notifications only for what they can act on and for runs they started.
 
 No agent relays between people and the run: what you write goes to the run unchanged, and write operations are buttons. The final decision stays with people, and untrusted content cannot change a button.
 

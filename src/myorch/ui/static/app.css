@@ -868,7 +868,6 @@ a.doc-link:hover { background: var(--well); }
 .adm-table .tag { margin: 1px 4px 1px 0; }
 .adm-person { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tag.adm-admin { background: var(--accent-soft); color: var(--accent-text); }
-.tag.adm-appr { border-color: var(--accent); }
 .adm-acts { white-space: nowrap; text-align: right; }
 button.danger { color: var(--danger-text); }
 .adm-edit td { background: var(--well); padding: 12px 16px; }

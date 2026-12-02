@@ -239,8 +239,10 @@ class Relay:
                     owner = await self.project_of(rid)
                 except ValueError:  # not a run id
                     continue
-                if owner is None:  # not a known run
-                    continue
+                if owner is None:
+                    if await asyncio.to_thread(self.events_log.read, 0, rid, 1):  # a run, project unknown: refused
+                        raise NotAllowed(f"No such run: {rid}")
+                    continue  # not a run
                 if not await self.sees_run(rid, person) or (project and owner != project):
                     raise NotAllowed(f"No such run: {rid}")
 
@@ -284,7 +286,7 @@ class Relay:
         fi.check(declared, inputs, _flow_doc(path).get("require_one_of"))
         pub = _load_project(self.kb_root, project, inputs, path)
         if self.directory is not None and project and pub is not None:  # a project the page has not seen yet
-            self.directory.seed_approvers({project: list(pub.get("approvers") or [])})
+            self.directory.seed_members({project: list(pub.get("approvers") or [])})
         page = self.directory.approvers_of(project) if self.directory is not None and project else None
         if pub and page is not None:  # the admin page decides who approves the project's runs
             pub = {**pub, "approvers": page}
@@ -337,8 +339,11 @@ class Relay:
         except Exception as e:  # no such run in Temporal, or its state cannot be read
             raise ValueError(f"Cannot read run {run_id}: {str(e).splitlines()[0][:200] if str(e) else type(e).__name__}") from e
         if state is not None and not state.may_decide(person):
+            former = (self.cfg.identities.get(person) or {}).get("former", "")
+            if former and state.may_decide(former):  # a renamed person's older run records the old name
+                return former
             who = ", ".join(sorted(state.deciders() or []))
-            raise NotAllowed(f"{person} may not act on this run: only its initiator and the project's approvers ({who}) may.")
+            raise NotAllowed(f"{person} may not act on this run: only {who} may (who started a run decides it).")
         return person
 
     async def approve(self, run_id: str, step: str, *, via: str, account: str) -> None:

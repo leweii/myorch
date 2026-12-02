@@ -1,8 +1,9 @@
 """Who may sign in, who is an admin, and which projects each person sees (and approves).
 
 People are kept in myorch-data/auth.db and managed on the console's admin page: an admin invites a
-person by name and GitHub login and gives them projects, each as member (sees the project's runs,
-starts runs, acts on their own) or approver (also decides others' runs). channels.yaml stays as the
+person by their GitHub login and gives them projects (they see the project's runs and start runs).
+Who decides a run is who started it: only the initiator answers its questions, approves, rejects,
+cancels or re-runs it (the user's rule, 2026-12-02), so the page names no approvers. channels.yaml stays as the
 bootstrap: the people listed there exist too (their Slack ids as well), and the admin page can give
 them projects; only the file removes them. Admins are MYORCH_ADMINS (deploy/.env, so the page cannot
 lock everyone out) plus whoever an admin makes one. Admins see every project and the runs without a
@@ -25,7 +26,7 @@ from myorch.channels.model import ChannelsConfig
 
 log = logging.getLogger(__name__)
 
-ROLES = ("member", "approver")
+ROLES = ("member",)  # a project gives access; deciding a run is its initiator's ("approver": an older record, read as member)
 PERSON = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")  # a GitHub login, lowercased, is a valid name
 GITHUB = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 SLACK = re.compile(r"^[UW][A-Z0-9]{5,20}$")
@@ -41,7 +42,7 @@ class Directory:
     def __init__(self, store, file_cfg: ChannelsConfig, admins: set[str] | None = None, managed: bool = True) -> None:
         self.store, self.file_cfg = store, file_cfg
         self.env_admins = set(admins or ())
-        self.managed = managed  # sign-in on: the admin page decides projects and approvers
+        self.managed = managed  # sign-in on: the admin page decides who sees which project
         self._cfg: ChannelsConfig | None = None
         with store._lock:
             store._db.executescript("""
@@ -131,17 +132,14 @@ class Directory:
         return seen is None or (bool(project) and project in seen)
 
     def approvers_of(self, project: str) -> list[str] | None:
-        """The project's approvers from the admin page; None when the page does not decide (no sign-in):
-        the pack's project.yaml approvers apply then."""
-        if not self.managed:
-            return None
-        return sorted(p for (p,) in self.store._q("SELECT person FROM memberships WHERE project = ? AND role = 'approver'", (project,))
-                      if self.exists(p))
+        """Approvers besides a run's initiator: none on a managed server (who starts a run decides it);
+        None without sign-in, where the pack's project.yaml approvers apply."""
+        return [] if self.managed else None
 
-    def seed_approvers(self, packs: dict[str, list[str]]) -> list[str]:
-        """Once per project: a project the admin page has not seen yet takes its project.yaml approvers
-        (people who exist) as approvers, so turning the page on changes nobody's rights. Remembered, so
-        an admin who later takes everyone off a project is not overruled at the next start."""
+    def seed_members(self, packs: dict[str, list[str]]) -> list[str]:
+        """Once per project: a project the admin page has not seen yet gives its project.yaml approvers
+        (people who exist) access, so turning the page on takes nobody's project away. Remembered, so an
+        admin who later takes everyone off a project is not overruled at the next start."""
         done = []
         for project, approvers in packs.items():
             if self.store._q("SELECT 1 FROM seeded WHERE project = ?", (project,)):
@@ -152,7 +150,7 @@ class Directory:
             for a in approvers:
                 person = a if self.exists(a) else self.config().person("github", a)
                 if self.exists(person):
-                    self.store._q("INSERT OR IGNORE INTO memberships VALUES (?, ?, 'approver')", (person, project))
+                    self.store._q("INSERT OR IGNORE INTO memberships VALUES (?, ?, 'member')", (person, project))
                     done.append(f"{person}:{project}")
         return done
 
@@ -182,7 +180,7 @@ class Directory:
         for project, role in projects.items():
             if project not in known:
                 raise PeopleError(f"No project {project!r}")
-            if role not in ROLES:
+            if role not in (*ROLES, "approver"):
                 raise PeopleError(f"Role must be one of {', '.join(ROLES)}, not {role!r}")
 
     def _write(self, person: str, github: str, slack: str, admin: bool, projects: dict[str, str], by: str, new: bool) -> None:
@@ -208,9 +206,33 @@ class Directory:
                           "ON CONFLICT(person) DO UPDATE SET github = excluded.github, slack = excluded.slack, admin = excluded.admin, "
                           "origin = excluded.origin", (person, github, slack, int(admin), "" if in_file else by, 0 if in_file else time.time(), origin))
         self.store._q("DELETE FROM memberships WHERE person = ?", (person,))
-        for project, role in projects.items():
-            self.store._q("INSERT INTO memberships VALUES (?, ?, ?)", (person, project, role))
+        for project in projects:
+            self.store._q("INSERT INTO memberships VALUES (?, ?, 'member')", (person, project))
         self._cfg = None
+
+    _STATE = ("github", "memberships", "tokens", "sessions", "profiles")  # what auth.db keeps per person
+
+    def _clear(self, person: str) -> None:
+        """Everything auth.db keeps for a name, so a later person of that name starts clean."""
+        for table in self._STATE:
+            self.store._q(f"DELETE FROM {table} WHERE person = ?", (person,))
+        self.store._q("DELETE FROM people WHERE person = ?", (person,))
+
+    def purge_unknown(self) -> list[str]:
+        """At start: names that are no longer people (taken out of channels.yaml, or left over) lose all
+        their state, so reusing a name never brings an old person's access back."""
+        people = set(self.config().identities)
+        names = set()
+        for table in (*self._STATE, "people"):
+            names |= {p for (p,) in self.store._q(f"SELECT DISTINCT person FROM {table}")}
+        gone = sorted(names - people)
+        for p in gone:
+            self._clear(p)
+        stale = sorted(self.env_admins - people)
+        if stale and self.managed:
+            log.warning("MYORCH_ADMINS names %s, not a person in channels.yaml: no one gets admin through it", ", ".join(stale))
+        self._cfg = None
+        return gone
 
     def invite(self, by: str, person: str, github: str, slack: str = "", projects: dict[str, str] | None = None,
                admin: bool = False, known: list[str] = (), github_id: int | None = None) -> str:
@@ -221,13 +243,25 @@ class Directory:
         projects = dict(projects or {})
         if self.exists(person):
             raise PeopleError(f"{person} is already a person here: edit them instead")
+        if person in self.env_admins:  # would be an admin no one can remove on the page
+            raise PeopleError(f"{person} is listed in MYORCH_ADMINS (deploy/.env): pick another name, or add them to channels.yaml")
         if not github:
             raise PeopleError("A GitHub login is needed: it is how they sign in")
         self._check(person, github, slack, projects, list(known))
+        self.check_pin(person, github_id)
+        self._clear(person)  # leftovers of an earlier person of this name
         self._write(person, github, slack, admin, projects, by, new=True)
         if github_id:
             self.store.pin_github(person, github, github_id)
         return person
+
+    def check_pin(self, person: str, github_id: int | None) -> None:
+        """A GitHub account belongs to one person: refuse an id already tied to someone else."""
+        if not github_id:
+            return
+        owner = self.store.person_of_github_id(github_id)
+        if owner and owner != person and self.exists(owner):
+            raise PeopleError(f"That GitHub account already signs in as {owner}")
 
     def update(self, by: str, person: str, github: str | None = None, slack: str | None = None,
                projects: dict[str, str] | None = None, admin: bool | None = None, known: list[str] = ()) -> None:
@@ -259,15 +293,20 @@ class Directory:
             raise PeopleError(f"{person} is listed in channels.yaml: remove them there (you can take their projects away here)")
         if not self.exists(person):
             raise PeopleError(f"No person {person!r}")
-        for table in ("people", "memberships", "github", "profiles"):  # a later invite of the name starts clean
-            self.store._q(f"DELETE FROM {table} WHERE person = ?", (person,))
-        self.store.end_sessions_of(person)
+        self._clear(person)  # signed out, tokens gone; a later invite of the name starts clean
         self._cfg = None
 
     def github_renamed(self, person: str, login: str) -> None:
         """A pinned account signed in under a new login: the page's record follows (channels.yaml people
         get an override until the file is updated)."""
         if (self.config().identities.get(person) or {}).get("github", "").lower() == login.lower():
+            return
+        db = self._db_people()
+        db[person] = {**db.get(person, {"slack": "", "admin": False}), "github": login}
+        try:
+            self._merge(db)  # the new login must not be another person's name or account
+        except ValueError:
+            log.warning("people: %s signed in as GitHub %s, which clashes with another person; not recorded", person, login)
             return
         origin = "file" if person in self.file_cfg.identities else "page"
         self.store._q("INSERT INTO people (person, github, origin) VALUES (?, ?, ?) "
@@ -281,13 +320,24 @@ class Directory:
         old name in their records, and `former: <old>` in channels.yaml makes it resolve to the new one."""
         if not PERSON.match(new):
             raise PeopleError(f"{new!r} is not a valid name")
+        if new == old:
+            raise PeopleError("The new name is the same")
+        # Allowed: the new name is not a person yet, or channels.yaml already lists it in place of the old
+        # one (the file edited first). Refused: two people (both exist), or a person made on the page.
+        if self.exists(old) and self.exists(new):
+            raise PeopleError(f"{old} and {new} are both people: two people cannot be merged")
+        if self.exists(new) and new not in self.file_cfg.identities:
+            raise PeopleError(f"{new} is already a person on the admin page: two people cannot be merged")
+        tables = (*self._STATE, "people")
+        if any(self.store._q(f"SELECT 1 FROM {t} WHERE person = ? LIMIT 1", (new,)) for t in tables):
+            raise PeopleError(f"Something is already stored for {new}: two people cannot be merged")
+        if not any(self.store._q(f"SELECT 1 FROM {t} WHERE person = ? LIMIT 1", (old,)) for t in tables):
+            raise PeopleError(f"Nothing is stored for {old}")
         out = {}
         for table, col in (("sessions", "person"), ("tokens", "person"), ("profiles", "person"), ("github", "person"),
                            ("people", "person"), ("memberships", "person"), ("people", "invited_by")):
             n = self.store._q(f"SELECT COUNT(*) FROM {table} WHERE {col} = ?", (old,))[0][0]
             if n:
-                if col == "person" and self.store._q(f"SELECT 1 FROM {table} WHERE person = ? LIMIT 1", (new,)) and table != "sessions" and table != "tokens":
-                    raise PeopleError(f"{new} already has rows in {table}; nothing renamed")
                 out[f"{table}.{col}"] = n
         for key in out:
             table, col = key.split(".")

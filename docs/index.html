@@ -2987,8 +2987,8 @@ channels.yaml            Identity mapping (who is which account on which platfor
 <li>Approvals are buttons. Who presses them:</li>
 <li>Without sign-in (a single-user machine), every request acts as the local user. In compose, the container gets the host's user name (<code>USER</code>, <code>LOGNAME</code>, from <code>MYORCH_USER</code>), so it is not <code>root</code>.</li>
 <li>With GitHub sign-in configured (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/auth.py"><code>channels/auth.py</code></a>), every request needs a person, including requests to <code>127.0.0.1</code>: a browser session from signing in with GitHub, or a personal token for programs. A GitHub login is a person only when <code>channels.yaml</code> identities lists it. Tokens can never approve, reject or request changes. Setup: <a href="https://github.com/leweii/myorch/blob/main/deploy/README.md#https-and-sign-in">deploy/README.md, HTTPS and sign-in</a>; design: <a href="https://github.com/leweii/myorch/blob/main/docs/notes/2026-12-01-console-login.md">notes/2026-12-01-console-login.md</a>.</li>
-<li>With sign-in, each person sees only the projects an admin gave them (member or approver), checked by the server wherever data leaves it; admins (<code>MYORCH_ADMINS</code> and the admin page, <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/people.py"><code>channels/people.py</code></a>) see every project, invite people and give them projects. Design: <a href="https://github.com/leweii/myorch/blob/main/docs/notes/2026-12-02-admin-and-projects.md">notes/2026-12-02-admin-and-projects.md</a>.</li>
-<li>Either way, only a run's deciders may answer it, approve, reject, request changes, cancel or re-run: its initiator and the project's approvers, from the admin page (else <code>project.yaml</code>), fixed at start (<code>RunState.deciders</code> in <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/core/run.py"><code>core/run.py</code></a>). The relay refuses the others, the engine ignores their approvals, and the console shows the run read-only to them. <strong>Waiting on you</strong> lists only what the signed-in person may act on.</li>
+<li>With sign-in, each person sees only the projects an admin gave them, checked by the server wherever data leaves it; admins (<code>MYORCH_ADMINS</code> and the admin page, <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/people.py"><code>channels/people.py</code></a>) see every project, invite people and give them projects. Design: <a href="https://github.com/leweii/myorch/blob/main/docs/notes/2026-12-02-admin-and-projects.md">notes/2026-12-02-admin-and-projects.md</a>.</li>
+<li>Only a run's deciders may answer it, approve, reject, request changes, cancel or re-run, fixed at start (<code>RunState.deciders</code> in <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/core/run.py"><code>core/run.py</code></a>): with sign-in its initiator alone (who starts a run decides it); without, also the project's <code>approvers:</code> in <code>project.yaml</code>. The relay refuses the others, the engine ignores their approvals, and the console shows the run read-only to them. <strong>Waiting on you</strong> lists only what the signed-in person may act on.</li>
 <li>Who is signed in shows at the bottom of the activity bar (their GitHub picture, or initials) and in the status bar; either opens their profile page (a tab, <code>#profile</code>, <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/ui/static/me.js"><code>ui/static/me.js</code></a>): name, GitHub and Slack accounts, email, how and since when they are signed in, the projects they approve, the runs they started, and their settings: display name, email, notifications and personal tokens. The GitHub name and picture are saved at sign-in (<code>auth.db</code>) and the picture is served by the console (<code>/auth/me/avatar</code>), because the page loads images only from itself. While the console is open in a tab you are not looking at, a new question or approval that waits on you, or the end of a run you started, shows as a browser notification. Browsers allow notifications only on https or localhost.</li>
 <li>What the console shows comes from the run and is not trusted. The console has these protections:</li>
 <li>Host must be <code>127.0.0.1:&lt;port&gt;</code>, <code>localhost:&lt;port&gt;</code> or a value in <code>MYORCH_UI_ALLOWED_HOSTS</code>, against DNS rebinding.</li>
@@ -5950,7 +5950,7 @@ steps:
 </ol>
 <p>A session lasts 30 days. Sign out on your profile page.</p>
 <h2 id="12-console--122-what-you-see">12.2 What you see</h2>
-<p>On a shared server you see the projects an admin gave you, and only their runs: in the run list, in <strong>Waiting on you</strong>, in <strong>Resources</strong>, and when you start a run. For each project you are a <strong>member</strong> (see its runs, start runs, act on your own runs) or an <strong>approver</strong> (also approve others' runs). Your profile lists your projects. Ask an admin for another project or role. Admins see every project and the runs without a project.</p>
+<p>On a shared server you see the projects an admin gave you, and only their runs: in the run list, in <strong>Waiting on you</strong>, in <strong>Resources</strong>, and when you start a run. Your profile lists your projects. Ask an admin for another project. Admins see every project and the runs without a project.</p>
 <h2 id="12-console--123-the-screen">12.3 The screen</h2>
 <table>
 <thead>
@@ -6019,7 +6019,7 @@ steps:
 <li><strong>Reject</strong> ends the run.</li>
 <li>Some changes need more than one approver. The gate says how many are still missing.</li>
 </ul>
-<p><strong>Who may act on a run.</strong> Only the run's initiator and the project's approvers may answer its questions, approve, reject, request changes, cancel it or re-run it. Everyone else who sees the run sees it read-only, with a line saying who can act. Ask an admin to make you an approver of the project if you should approve its changes. A run's approvers are fixed when it starts.</p>
+<p><strong>Who may act on a run.</strong> On a shared server, the person who started a run decides it: only they answer its questions, approve, reject, request changes, cancel it or re-run it. Everyone else who sees the run sees it read-only, with a line saying who can act; admins too. A gate that asks for more than one approval needs only the initiator's and says so. (Without sign-in, the project's <code>approvers:</code> in <code>project.yaml</code> may act as well.)</p>
 <h2 id="12-console--128-when-a-run-fails">12.8 When a run fails</h2>
 <ul>
 <li><strong>Re-run failed steps</strong> runs the failed steps again, and the steps they blocked. Steps that succeeded keep their results.</li>
@@ -6062,12 +6062,12 @@ steps:
 <h2 id="12-console--1211-for-admins-people-and-projects">12.11 For admins: people and projects</h2>
 <p>Click <strong>Admin</strong> in the activity bar (the shield; admins only).</p>
 <ul>
-<li><strong>Invite a person</strong>: their GitHub login, optionally a name (by default their GitHub login, lowercased) and their Slack member id, and a role per project. The page checks the account on GitHub and ties the person to it, so only that account signs in as them, even after renaming its login. Click <strong>Invite</strong>, then copy the message the page shows and send it to them. They can sign in at once.</li>
-<li><strong>Edit</strong> a person: their accounts, admin, and their role per project (none, member, approver).</li>
+<li><strong>Invite a person</strong>: their GitHub login, optionally a name (by default their GitHub login, lowercased) and their Slack member id, and their projects. The page checks the account on GitHub and ties the person to it, so only that account signs in as them, even after renaming its login. Click <strong>Invite</strong>, then copy the message the page shows and send it to them. They can sign in at once.</li>
+<li><strong>Edit</strong> a person: their accounts, admin, and their projects.</li>
 <li><strong>Remove</strong> a person: they are signed out at once and lose their projects and tokens.</li>
-<li><strong>Projects</strong> lists each project's approvers and members.</li>
+<li><strong>Projects</strong> lists who has each project.</li>
 </ul>
-<p>Admins are set in <code>deploy/.env</code> (<code>MYORCH_ADMINS</code>) and on this page. An admin cannot remove themselves or take away their own admin rights; admins from <code>.env</code> and people from <code>channels.yaml</code> are changed in those files. A change of approvers counts for runs started afterwards.</p>
+<p>Admins are set in <code>deploy/.env</code> (<code>MYORCH_ADMINS</code>) and on this page. An admin cannot remove themselves or take away their own admin rights; admins from <code>.env</code> and people from <code>channels.yaml</code> are changed in those files.</p>
 <h2 id="12-console--1212-common-problems">12.12 Common problems</h2>
 <table>
 <thead>
@@ -6091,7 +6091,7 @@ steps:
 </tr>
 <tr>
 <td>No Approve button, and "waits for …" names other people</td>
-<td>You are not the initiator or an approver of this project</td>
+<td>You did not start this run: its initiator decides it</td>
 </tr>
 <tr>
 <td>"This browser blocks notifications here"</td>
@@ -6197,7 +6197,7 @@ MYORCH_UI_BIND=127.0.0.1                # plain http stays on the server
 <pre><code class="language-yaml">identities:
   jakobhe: {github: leweii, slack: U0123ABC}
 </code></pre>
-<p>To rename a person later (for example to their GitHub login), see <a href="#05-cli--person-rename"><code>myorch person rename</code></a>. Everyone else is invited on the console's admin page once it runs (<a href="#12-console--1211-for-admins-people-and-projects">12.11</a>): name, GitHub login, and a role per project, member or approver. A person sees only their projects; admins (<code>MYORCH_ADMINS</code>) see everything. On the first start, each project takes its <code>project.yaml</code> <code>approvers:</code> as approvers on the page, once; after that the page decides, and <code>project.yaml</code> only caps how many approvals a gate asks for. myorch refuses an account that belongs to two people or is another person's name. After editing <code>channels.yaml</code>: <code>docker compose -f deploy/compose.yaml up -d --force-recreate ui worker</code>.</p>
+<p>To rename a person later (for example to their GitHub login), see <a href="#05-cli--person-rename"><code>myorch person rename</code></a>. Everyone else is invited on the console's admin page once it runs (<a href="#12-console--1211-for-admins-people-and-projects">12.11</a>): GitHub login and projects. A person sees only their projects; admins (<code>MYORCH_ADMINS</code>) see everything. Who starts a run decides it (answers, approves); there are no approvers to assign. On the first start, each project is given to the people its <code>project.yaml</code> lists as <code>approvers:</code>, once; after that the page decides. myorch refuses an account that belongs to two people or is another person's name. After editing <code>channels.yaml</code>: <code>docker compose -f deploy/compose.yaml up -d --force-recreate ui worker</code>.</p>
 <h2 id="13-server--136-images">13.6 Images</h2>
 <pre><code class="language-sh">cd /opt/mo/myorch
 docker build -t openshell-claude-code:latest images/claude-code     # the default sandbox image
@@ -6452,7 +6452,7 @@ deploy/update.sh
 <li>The mandate is written to <code>.myorch/mandate.json</code>.</li>
 <li>When the delivery step (<code>deliver</code>) finds HEAD differs from the approved commit, it refuses to push (exit code 3) and requires a new run and a new approval.</li>
 <li><code>require_initiator</code> (default true) requires the initiator to be one of the approvers.</li>
-<li>Only the run's deciders may approve: its initiator and the project's <code>approvers</code>, fixed at start with the project config (<code>RunState.deciders</code>). Approvals from anyone else do not count, and their rejections and change requests are ignored. The same people answer questions, cancel and re-run.</li>
+<li>Only the run's deciders may approve, fixed at start (<code>RunState.deciders</code>): on a server with sign-in, its initiator alone (who starts a run decides it); without sign-in, also the project's <code>approvers</code> in <code>project.yaml</code>. Approvals from anyone else do not count, and their rejections and change requests are ignored. The same people answer questions, cancel and re-run.</li>
 <li>An agent's approval does not count. Approval comes only from people: the buttons in the console or Slack, or the CLI.</li>
 </ul>
 <h2 id="09-principles--9-changes-stay-on-this-machine-until-approved">9. Changes stay on this machine until approved</h2>
@@ -6462,7 +6462,7 @@ deploy/update.sh
 <h2 id="09-principles--10-people-see-one-and-the-same-run">10. People see one and the same run</h2>
 <p>People interact in the local console: start, reply, approve, review changes. Since 2026-11-05 they can also start, reply and approve in Slack direct messages (the user asked for it). Both sides are platform adapters on the channel layer and show the same run. When you answer a question on one side, the question on the other side is marked <strong>Replied</strong>. Approvals work the same way.</p>
 <p>When interaction is spread over GitHub, terminals and web pages, people have to hunt for "where is something waiting for me". So every entry point is only a view of the same run state and keeps no state of its own. Things that need a person (questions, approvals) send notifications, so people do not have to look for them.</p>
-<p>With sign-in on (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/auth.py"><code>channels/auth.py</code></a>), every person sees every run, but only a run's initiator and the project's approvers can act on it, and each person gets notifications only for what they can act on and for runs they started.</p>
+<p>With sign-in on (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/auth.py"><code>channels/auth.py</code></a>), each person sees the runs of the projects an admin gave them (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/people.py"><code>channels/people.py</code></a>), only a run's initiator acts on it, and each person gets notifications only for what they can act on and for runs they started.</p>
 <p>No agent relays between people and the run: what you write goes to the run unchanged, and write operations are buttons. The final decision stays with people, and untrusted content cannot change a button.</p>
 <p>A local Claude Code session can also connect (the Claude Code channel). It is an independent actor, not an intermediary between people and the run: it can read logs, start flows and answer questions, but it cannot approve. Only people approve, in the console or Slack, and the channel interface also rejects approvals sent by an agent.</p>
 <p>The code is in <a class="code" href="https://github.com/leweii/myorch/tree/main/src/myorch/ui"><code>src/myorch/ui/</code></a> and <a class="code" href="https://github.com/leweii/myorch/tree/main/src/myorch/channels"><code>src/myorch/channels/</code></a>. The CLI keeps the same capabilities for scripts and troubleshooting. GitHub only gets the pushed branch; whether to open a PR and whether to merge is up to people.</p>

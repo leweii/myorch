@@ -129,7 +129,10 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
                     if not done:
                         yield ": keepalive\n\n"
                         continue
-                    e = nxt.result()
+                    try:
+                        e = nxt.result()
+                    except StopAsyncIteration:  # the source ended (e.g. access was taken away): close cleanly
+                        return
                     nxt = asyncio.ensure_future(it.__anext__())
                     payload = json.dumps(e.model_dump(), ensure_ascii=False)
                     yield f"id: {e.seq}\nevent: {kind_of(e)}\ndata: {payload}\n\n"

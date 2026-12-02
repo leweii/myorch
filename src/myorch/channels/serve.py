@@ -45,9 +45,12 @@ def create_serve_app(*, client, store, config: Path, kb_root: Path, data_root: P
     if settings.enabled:
         if not admins:
             log.warning("MYORCH_ADMINS is empty: nobody can open the admin page")
-        seeded = directory.seed_approvers(_pack_approvers(kb_root))
+        gone = directory.purge_unknown()  # names no longer people lose their state (no access comes back with a name)
+        if gone:
+            log.info("cleared what was stored for %s: no longer people", ", ".join(gone))
+        seeded = directory.seed_members(_pack_approvers(kb_root))
         if seeded:
-            log.info("approvers taken over from project.yaml: %s", ", ".join(seeded))
+            log.info("projects given to their project.yaml approvers: %s", ", ".join(seeded))
     events = EventLog(data_root / "events.db")
     relay = Relay(client, store, events, config, kb_root, cfg, directory=directory)
     watchdog = Watchdog(relay, store, data_root / "watchdog.json", WatchdogConfig(**cfg.watchdog))
@@ -83,7 +86,7 @@ def create_serve_app(*, client, store, config: Path, kb_root: Path, data_root: P
 
 
 def _pack_approvers(kb_root: Path) -> dict[str, list[str]]:
-    """Each project's approvers as its project.yaml lists them (for Directory.seed_approvers)."""
+    """Each project's approvers as its project.yaml lists them (for Directory.seed_members)."""
     from myorch import project as projects
 
     out = {}

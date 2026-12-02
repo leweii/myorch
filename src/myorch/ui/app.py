@@ -438,6 +438,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                 current = (directory.config().identities.get(person) or {}).get("github", "")
                 if github is not None and github.lower() != current.lower():  # a new account: pin it too
                     github, github_id, note = await lookup_github(github)
+                    directory.check_pin(person, github_id)
                 directory.update(svc.user, person, github, fields["slack"], fields["projects"], fields["admin"], project_names())
                 if github_id:
                     directory.store.pin_github(person, github, github_id)

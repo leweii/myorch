@@ -173,7 +173,7 @@ class Service:
         """relay.runs(): run_started data with the engine's status of each run (briefly cached)."""
         at, cached = self._runs
         if time.monotonic() - at > max_age:
-            cached = await self.relay.runs(200)
+            cached = await self.relay.runs(500 if self.directory is not None else 200)  # members: enough after filtering
             self._runs = (time.monotonic(), cached)
         return cached
 
