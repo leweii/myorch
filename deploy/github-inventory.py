@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Write an inventory of the owner's chosen git repositories (REPOS below) for the blog's weekly
-projects-page run. Sandboxes cannot read ~/GitHub, only the knowledge root (~/orca/kb), so the run reads this
+projects-page run. Sandboxes cannot read ~/orca/projects, only the knowledge root (~/orca/kb), so the run reads this
 inventory as the knowledge source `github-inventory` instead.
 
   python3 deploy/github-inventory.py [--repo PATH ...] [--out ~/orca/kb/github-inventory]
@@ -142,7 +142,7 @@ def describe(repo: Path) -> dict:
 
 # The page is public, so nothing is listed unless it is named here (the owner's choice, 2026-11-17: "just these for now").
 # To add a project, add its folder; a repository that is not listed is never read into the inventory, not even its name.
-REPOS = ["~/GitHub/sound-pin", "~/orca/knowingyou-english-learning", "~/orca/knowingyou-voice-record", "~/orca/myorch"]
+REPOS = ["~/orca/projects/sound-pin", "~/orca/projects/knowingyou-english-learning", "~/orca/projects/knowingyou-voice-record", "~/orca/projects/myorch"]
 
 
 def main() -> None:

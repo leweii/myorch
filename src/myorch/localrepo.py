@@ -2,7 +2,7 @@
 
 Each machine lists its own clones in <data>/local-repos.yaml (default ../myorch-data/local-repos.yaml):
 
-    mdm: ~/Github/master-data-management
+    mdm: ~/orca/projects/master-data-management
 
 Only the clone's refs/remotes/origin/<base> is copied (storage seed_repo): local branches, commits,
 uncommitted changes, config and hooks stay behind. sync-master then fetches origin/<base> from GitHub

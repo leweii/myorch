@@ -23,7 +23,7 @@ New repository ──▶ onboard       onboard the project, improve the project 
 Reviewer change ─▶ eval          replay past changes, score the reviewers
 ```
 
-Source of the borrowed ideas: `~/myknowledge/B1-Resources/AI Deep Research/DeepSeek Super-agent 设计 调研报告.md` (DeepSeek `dsh-superagent-prototype`). Not borrowed: its overall architecture (a resident Router session in place of a flow engine), and its way of executing as the operator's account with `danger-full-access`.
+Source of the borrowed ideas: `~/myknowledge/store/resources/AI Deep Research/DeepSeek Super-agent 设计 调研报告.md` (DeepSeek `dsh-superagent-prototype`). Not borrowed: its overall architecture (a resident Router session in place of a flow engine), and its way of executing as the operator's account with `danger-full-access`.
 
 ---
 
@@ -239,7 +239,7 @@ Source of the borrowed ideas: `~/myknowledge/B1-Resources/AI Deep Research/DeepS
 
 **Goal**: gather everything project-specific (repository, branch, identity, image, check commands, risk rules, knowledge, credentials) into one "project pack". development, review, learn (and later sweep and watchdog) are written once and shared by all projects. Onboarding a new project only needs a new project pack.
 
-**Second project**: `/Users/jakobhe/Github/master-data-management` (`example-org/master-data-management`). It differs from the blog in almost every dimension: a private repository in a company organization with private submodules, base branch `develop`, a Gradle monorepo (33 backend modules) plus a React frontend, a private Azure Artifacts dependency feed, checks only on affected modules, branch names `MD-<number>`, and PRs must include a Jira link. The repository already holds a lot of knowledge for agents (`CLAUDE.md`, `openspec/`, `aidlc/spaces`, `docs/plans`).
+**Second project**: `/Users/jakobhe/orca/projects/master-data-management` (`example-org/master-data-management`). It differs from the blog in almost every dimension: a private repository in a company organization with private submodules, base branch `develop`, a Gradle monorepo (33 backend modules) plus a React frontend, a private Azure Artifacts dependency feed, checks only on affected modules, branch names `MD-<number>`, and PRs must include a Jira link. The repository already holds a lot of knowledge for agents (`CLAUDE.md`, `openspec/`, `aidlc/spaces`, `docs/plans`).
 
 **Progress** (73 tests in total):
 - Engine: `myorch/project.py` replaces `knowledge.py`. Project pack `myorch-knowledge/<project>/`, templates `_templates/<name>/` (`extends`), snapshot `projects/<name>/` mounted read-only at `/sandbox/workspace/project/`. `--project` fills in `{{project.x}}` at submit time. Providers are mapped by role (`artifacts` optional). Project-level shared directories (Gradle cache). `policy: project`. Branch name templates (flows without the needed inputs fall back to `myorch/<run>`). The mandate records the project and the snapshot version. The design is in ARCHITECTURE.md §5 "Project packs".
