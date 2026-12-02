@@ -439,8 +439,6 @@ CSS = """
 def build(fd: FlowDefs, ov: dict[str, Any]) -> None:
     flow_ids = {(FLOWS / f"{f['flow']}.md").resolve(): f["flow"] for f in ov["flows"]}
     sections, nav = [], []
-    site = shell.SITE + "workflows/"
-    index: list[dict[str, str]] = []  # the console's docs view (ui/static/docs.js)
 
     rtitle, rbody = split_title(shell.WORKFLOWS.read_text(encoding="utf-8"))
     body, toc = render_md(rbody, "index", shell.WORKFLOWS.parent, flow_ids)
@@ -448,8 +446,6 @@ def build(fd: FlowDefs, ov: dict[str, Any]) -> None:
     sections.append(f'<section class="chapter" id="ch-index"><h1>{esc(rtitle)}</h1>{body}</section>')
     items = "".join(f'<li><a href="#{t["id"]}">{t["name"]}</a></li>' for t in toc)
     nav.append(f'<li class="ch"><a class="ch-link" href="#ch-index">{W["home"]}</a><ul class="sub">{items}</ul></li>')
-    index.append({"t": W["title"], "u": f"{site}#ch-index", "c": "", "g": W["manual"]})
-    index += shell.index_entries(toc, W["title"], W["manual"], site, shell.section_texts(body))
 
     for proj, flows in flow_order(ov):
         nav.append(f'<li class="grp-t">{esc(proj or W["flows"])}</li>')
@@ -459,14 +455,10 @@ def build(fd: FlowDefs, ov: dict[str, Any]) -> None:
             items = "".join(f'<li><a href="#{s["id"]}">{s["name"]}</a></li>' for s in subs)
             role = f'<span class="role">{esc(label)}</span>' if label else ""
             nav.append(f'<li class="ch"><a class="ch-link" href="#ch-{key}">{esc(name)}{role}</a><ul class="sub">{items}</ul></li>')
-            index.append({"t": f"{name} flow" + (f" ({label})" if label and label != name else ""), "u": f"{site}#ch-{key}", "c": "", "g": W["manual"]})
-            index += shell.index_entries(subs, f"{name} flow", W["manual"], site, shell.section_texts(sec))
 
     key, sec, (name, subs, _) = fragments_chapter(ov)
     sections.append(sec)
     nav.append(f'<li class="grp-t">{W["reference"]}</li><li class="ch"><a class="ch-link" href="#ch-{key}">{name}</a></li>')
-    index.append({"t": f"{name} (fragments)", "u": f"{site}#ch-{key}", "c": "", "g": W["manual"]})
-    (shell.REPO / "src/myorch/ui/static/docs-flows.json").write_text(shell.index_json(index), encoding="utf-8")
 
     xlink = f'<a class="xlink" href="../index.html">{W["user_manual"]} →</a>'
     out = shell.page(W["manual"], W["title"], xlink, CSS, "\n".join(nav), "\n".join(sections), root="../")

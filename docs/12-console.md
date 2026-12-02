@@ -25,7 +25,7 @@ On a shared server you see the projects an admin gave you, and only their runs: 
 
 | Area | Where | What it shows |
 |---|---|---|
-| Activity bar | Far left | The side bar views: **Runs**, **Waiting on you**, **Flow definitions**, **Resources**, **Docs**. At the bottom: **Admin** (admins only), your picture (your profile) and the theme |
+| Activity bar | Far left | The side bar views: **Runs**, **Waiting on you**, **Flow definitions**, **Resources**. At the bottom: **Admin** (admins only), your picture (your profile) and the theme |
 | Side bar | Left | The view you picked. **Runs** lists runs by project; click the arrow to see a run's steps |
 | Tabs | Top | Runs, steps, changes, files and your profile open as tabs. A tab opened with a single click is a preview and is replaced by the next one; double-click to keep it |
 | Live output | Bottom | The output of running steps, as it is written. **Alt+J** shows or hides it |
@@ -35,7 +35,7 @@ Every tab has its own address, so you can send a link to a run or a step. Press 
 
 ## 12.4 Finding documentation
 
-Click **Docs** in the activity bar (**Alt+Shift+5**). Type a few words, for example `approve`, `checks.sh` or `warm`: the list shows the matching chapters and sections of this manual and of the Flow manual. Click one to open it at that section. A run's page also links to the manual of its flow.
+**Docs ↗** at the top right opens this manual. A run's page links to the manual of its flow (**Flow manual ↗**), which says what each of its steps does.
 
 ## 12.5 Starting a run
 
@@ -68,7 +68,7 @@ Everything that waits on you is in **Waiting on you** (**Alt+Shift+2**) and coun
 - **Approve** approves this exact commit. If the code changes afterwards, the approval no longer counts.
 - **Request changes** sends the run back with your notes, when the flow allows it.
 - **Reject** ends the run.
-- Some changes need more than one approver. The gate says how many are still missing.
+- On a shared server your approval as the initiator is enough, even where the flow would ask for more people; the gate says so. Without sign-in, some changes need more than one approver, and the gate says how many are still missing.
 
 **Who may act on a run.** On a shared server, the person who started a run decides it: only they answer its questions, approve, reject, request changes, cancel it or re-run it. Everyone else who sees the run sees it read-only, with a line saying who can act; admins too. A gate that asks for more than one approval needs only the initiator's and says so. (Without sign-in, the project's `approvers:` in `project.yaml` may act as well.)
 
@@ -95,7 +95,7 @@ Choose which ones you want on your profile page. Browsers allow notifications on
 
 Click your picture at the bottom of the activity bar, or your name in the status bar.
 
-- **Basic information**: your name, role, projects (with member or approver), GitHub and Slack accounts, email, and how and since when you are signed in. Accounts and projects are set by an admin.
+- **Basic information**: your name in myorch, role, projects, GitHub account (with its numeric id) and Slack account, email, and how and since when you are signed in. Accounts and projects are set by an admin.
 - **Your runs**: the runs you started, with their status.
 - **Edit your profile**: display name, email, and which notifications you want.
 - **Personal tokens**: for programs that call the console for you: the host CLI, the Claude Code channel, `deploy/update.sh`. Create one, copy it (it is shown once), and set `MYORCH_TOKEN` to it. A token acts as you but can never approve, reject or request changes. Revoke a token you no longer use.

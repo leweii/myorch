@@ -288,10 +288,14 @@ class Relay:
         if self.directory is not None and project and pub is not None:  # a project the page has not seen yet
             self.directory.seed_members({project: list(pub.get("approvers") or [])})
         page = self.directory.approvers_of(project) if self.directory is not None and project else None
-        if pub and page is not None:  # the admin page decides who approves the project's runs
+        if pub and page is not None:  # the admin page decides (on a managed server: nobody but the initiator)
             pub = {**pub, "approvers": page}
         elif pub and pub.get("approvers"):  # people, as in channels.yaml: a pack may name their GitHub accounts
             pub = {**pub, "approvers": sorted({self.person("github", str(a)) for a in pub["approvers"]})}
+        if self.directory is None:  # a relay without the people directory (schedules): the same rule
+            from myorch.project import initiator_decides
+
+            pub = initiator_decides(pub)
         flow_yaml = read_flow_file(path, inputs, pub)
         files = {REQUEST_FILE: request_file(text, person, via)} if text else {}
         if meta["role"] == "learn":

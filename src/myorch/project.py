@@ -205,6 +205,17 @@ class Project(BaseModel):
         return d
 
 
+def initiator_decides(public: dict[str, Any] | None) -> dict[str, Any] | None:
+    """On a server with sign-in (MYORCH_PUBLIC_URL, set in every container) who starts a run decides it:
+    the run's project config carries no approvers besides the initiator (channels/people.py). Every
+    start path applies it: the relay (console, Slack, schedules), the CLI, eval replays."""
+    import os
+
+    if public is not None and os.environ.get("MYORCH_PUBLIC_URL"):
+        return {**public, "approvers": []}
+    return public
+
+
 def with_defaults(public: dict[str, Any] | None) -> dict[str, Any] | None:
     """A Project.public() dict with the settings flows rely on (flows, prompts) filled in where it
     lacks them: one recorded before they existed, or one built by hand."""

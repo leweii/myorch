@@ -842,14 +842,12 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; font: 500 11.5px
 .me-fresh { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--well); }
 .me-fresh code { display: block; margin-top: 4px; word-break: break-all; user-select: all; font-family: var(--mono); }
 
-/* the docs view (docs.js) */
-.doc-list { overflow: auto; padding: 2px 0 12px; }
-.doc-grp { padding: 12px 14px 4px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); }
-.doc-item { display: flex; flex-direction: column; gap: 1px; padding: 6px 14px; color: var(--text); text-decoration: none; border-left: 2px solid transparent; }
-.doc-item:hover, .doc-item:focus-visible { background: var(--well); border-left-color: var(--accent); color: var(--text-strong); outline: none; }
-.doc-item .dt { font-size: 13px; }
-.doc-item .dc { font-size: 11.5px; color: var(--text-faint); }
-.doc-item .dx { font-size: 11.5px; color: var(--text-ghost, var(--text-faint)); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* the manual link (top right) and a run's flow manual link */
+.work { position: relative; }
+.docs-link { position: absolute; top: 0; right: 10px; z-index: 3; height: 35px; display: flex; align-items: center; padding: 0 8px;
+  font-size: 12.5px; color: var(--text-faint); text-decoration: none; }
+.docs-link:hover { color: var(--accent-text, var(--accent)); }
+.tabbar { padding-right: 76px; }
 a.doc-link { font-size: 12.5px; color: var(--accent-text, var(--accent)); text-decoration: none; padding: 3px 6px; border-radius: var(--r-md); }
 a.doc-link:hover { background: var(--well); }
 

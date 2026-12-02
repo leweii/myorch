@@ -231,6 +231,12 @@ class Directory:
         gone = sorted(names - people)
         for p in gone:
             self._clear(p)
+        # A pin made for a login the person is no longer configured with (channels.yaml edited): the old
+        # account must not sign in as them any more.
+        for person, login in self.store._q("SELECT person, login FROM github"):
+            configured = (self.config().identities.get(person) or {}).get("github", "")
+            if configured.lower() != login.lower():
+                self.store.drop_github_pin(person)
         stale = sorted(self.env_admins - people)
         if stale and self.managed:
             log.warning("MYORCH_ADMINS names %s, not a person in channels.yaml: no one gets admin through it", ", ".join(stale))
@@ -285,7 +291,10 @@ class Directory:
         if not github and person not in self.file_cfg.identities:
             raise PeopleError("A GitHub login is needed: it is how they sign in")
         self._check(person, github, slack, projects, list(known))
+        changed = github.lower() != cur.get("github", "").lower()
         self._write(person, github, slack, admin, projects, by, new=False)
+        if changed:  # another account: the old one no longer signs in as them (the caller pins the new one)
+            self.store.drop_github_pin(person)
 
     def remove(self, by: str, person: str) -> None:
         if person in self.env_admins:

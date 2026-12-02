@@ -147,7 +147,8 @@ class Service:
 
     def can_act(self, view: dict[str, Any]) -> bool:
         d = self.deciders(view)
-        return d is None or self.user in d
+        former = (self.relay.cfg.identities.get(self.user) or {}).get("former", "") if hasattr(self.relay, "cfg") else ""
+        return d is None or self.user in d or bool(former and former in d)  # an older run records a former name
 
     # ---- reading through the relay ------------------------------------------------------
 

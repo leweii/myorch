@@ -310,38 +310,8 @@ GROUP_ORDER = ("Understand", "Use", "Maintain", "More")  # the sidebar shows the
 NUMBER = re.compile(r"^\d+\.\s+")   # "7. Project packs": the number moves to the kicker
 
 
-# The console's docs view (ui/static/docs.js) searches these: every chapter and heading, with its link.
-CONSOLE_INDEX = REPO / "src/myorch/ui/static/docs-manual.json"
-
-
-def index_json(entries: list[dict[str, str]]) -> str:
-    return json.dumps(entries, ensure_ascii=False, indent=0, separators=(",", ":")) + "\n"
-
-
-def section_texts(body: str, limit: int = 4000) -> dict[str, str]:
-    """The plain text under each heading of a rendered chapter (up to the next heading), by heading id:
-    the console's docs search finds a section by its words, not only by its title."""
-    parts = re.split(r'<h[1-4][^>]*\bid="([^"]+)"[^>]*>.*?</h[1-4]>', body, flags=re.S)
-    out = {}
-    for hid, chunk in zip(parts[1::2], parts[2::2]):
-        chunk = re.sub(r"<(script|style)\b.*?</\1>", " ", chunk, flags=re.S)
-        out[hid] = re.sub(r"\s+", " ", html.unescape(strip_tags(chunk))).strip()[:limit]
-    return out
-
-
-def index_entries(subs: list, chapter: str, group: str, base: str = SITE, texts: dict[str, str] | None = None) -> list[dict[str, str]]:
-    """A chapter's headings (h2, h3) for the console's docs index; `base` is the page they are on."""
-    out = []
-    for s in subs:
-        out.append({"t": html.unescape(strip_tags(s["name"])), "u": f"{base}#{s['id']}", "c": chapter, "g": group,
-                    "x": (texts or {}).get(s["id"], "")})
-        out += index_entries(s.get("children") or [], chapter, group, base, texts)
-    return out
-
-
 def build(mentions: Mentions) -> dict[Path, str]:
     sections, nav, group = [], [], None
-    index: list[dict[str, str]] = []
     labels = {"index": WORDS["home"]}
     by_group = sorted(chapters(), key=lambda p: GROUP_ORDER.index(GROUPS.get(chapter_key(p).split("-", 1)[0], "More")))
     for path in by_group:
@@ -356,18 +326,12 @@ def build(mentions: Mentions) -> dict[Path, str]:
             nav.append(f'<li class="grp-t">{g}</li>')
             group = g
         label = labels.get(key) or NUMBER.sub("", html.unescape(title))
-        chapter = label if key == "index" else f"{num}. {label}"
-        texts = section_texts(sec)
-        first = re.search(r"<h1[^>]*>.*?</h1>(.*?)(?=<h2|$)", sec, re.S)  # the chapter's lead
-        lead = re.sub(r"\s+", " ", html.unescape(strip_tags(first.group(1)))).strip()[:4000] if first else ""
-        index.append({"t": chapter, "u": f"{SITE}#ch-{key}", "c": "", "g": g, "x": lead})
-        index += index_entries(subs, chapter, g, SITE, texts)
         items = "".join(f'<li><a href="#{s["id"]}">{s["name"]}</a></li>' for s in subs) if key != "index" else ""
         nav.append(f'<li class="ch"><a class="ch-link" href="#ch-{key}">{html.escape(label)}</a>'
                    + (f'<ul class="sub">{items}</ul>' if items else "") + "</li>")
     xlink = f'<a class="xlink" href="workflows/index.html">{WORDS["flow_manual"]} →</a>'
     out = page(WORDS["manual"], WORDS["title"], xlink, "", "\n".join(nav), "\n".join(sections))
-    return {DOCS / "index.html": out, CONSOLE_INDEX: index_json(index)}
+    return {DOCS / "index.html": out}
 
 
 def main() -> None:

@@ -273,8 +273,17 @@ class AuthStore:
 
     def person_of_github_id(self, uid: int) -> str | None:
         """The person pinned to this GitHub account (its numeric id never changes, its login can)."""
-        rows = self._q("SELECT person FROM github WHERE id = ?", (uid,))
-        return rows[0][0] if rows else None
+        pin = self.github_pin(uid)
+        return pin[0] if pin else None
+
+    def github_pin(self, uid: int) -> tuple[str, str] | None:
+        """(person, the login the pin was made for) of this GitHub account."""
+        rows = self._q("SELECT person, login FROM github WHERE id = ?", (uid,))
+        return (rows[0][0], rows[0][1]) if rows else None
+
+    def drop_github_pin(self, person: str) -> None:
+        """The person's GitHub account changed (by an admin): the old account no longer signs in as them."""
+        self._q("DELETE FROM github WHERE person = ?", (person,))
 
     def save_github(self, person: str, user: GitHubUser) -> None:
         """The account's display name and avatar, as of this sign-in (after pin_github accepted it)."""
@@ -353,7 +362,13 @@ class GitHub:
             return None
         try:
             async with http.get(url + ("&" if "?" in url else "?") + "s=128") as r:
-                data = await r.content.read(AVATAR_MAX + 1) if r.status == 200 else b""
+                if r.status != 200:
+                    return None
+                data = b""  # all of it: content.read(n) returns only what has arrived so far (a cut-off picture)
+                async for chunk in r.content.iter_chunked(65536):
+                    data += chunk
+                    if len(data) > AVATAR_MAX:
+                        return None
         except (aiohttp.ClientError, TimeoutError):
             return None
         from myorch.attachments import sniff_image
@@ -501,11 +516,17 @@ class AuthGate:
                                                       + again, 502, [clear_state]))
         # The account's numeric id first: pinned at the first sign-in or when an admin invited it, it stays
         # right when the login is renamed (and a login someone else registers later does not match it).
-        person = self.store.person_of_github_id(uid)
-        if person is not None and person in self.cfg.identities:
-            if self.directory is not None:
-                self.directory.github_renamed(person, login)
-        else:
+        person = None
+        pin = self.store.github_pin(uid)
+        if pin is not None and pin[0] in self.cfg.identities:
+            configured = (self.cfg.identities[pin[0]] or {}).get("github", "")
+            if configured.lower() == pin[1].lower():  # the pin is for the account the person is configured with
+                person = pin[0]
+                if login.lower() != configured.lower() and self.directory is not None:
+                    self.directory.github_renamed(person, login)  # the same account, renamed on GitHub
+            else:  # an admin changed the person's account since: the pinned (old) account no longer counts
+                self.store.drop_github_pin(pin[0])
+        if person is None:
             person = person_for_github(self.cfg, login)
         if person is None:
             log.info("GitHub login %s is not in channels.yaml identities: refused", login)

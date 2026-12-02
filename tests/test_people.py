@@ -509,3 +509,29 @@ def test_changes_by_another_process_are_seen(tmp_path):
     cli = Directory(AuthStore(tmp_path / "auth.db"), FILE, admins={"boss"})
     cli.invite("boss", "kim", "kim-gh", known=KNOWN)
     assert console.exists("kim")
+
+
+
+# ---- final review (2026-12-02) ---------------------------------------------------------------------------
+
+
+def test_changing_someones_github_account_drops_the_old_pin(tmp_path):
+    store = AuthStore(tmp_path / "auth.db")
+    d = Directory(store, FILE, admins={"boss"})
+    d.invite("boss", "bob", "bob-old", known=KNOWN, github_id=77)
+    d.update("boss", "bob", github="bob-new", known=KNOWN)  # an admin swaps bob's account on the page
+    assert store.person_of_github_id(77) is None
+    store.pin_github("old", "old-gh", 88)  # channels.yaml: old's account edited by hand afterwards
+    edited = Directory(store, ChannelsConfig(identities={**FILE.identities, "old": {"github": "old-new"}}), admins={"boss"})
+    edited.purge_unknown()
+    assert store.person_of_github_id(88) is None
+
+
+def test_runs_started_outside_the_relay_also_let_only_the_initiator_decide(monkeypatch):
+    from myorch.project import initiator_decides
+
+    monkeypatch.delenv("MYORCH_PUBLIC_URL", raising=False)
+    assert initiator_decides({"approvers": ["a"]}) == {"approvers": ["a"]}  # no sign-in: project.yaml applies
+    monkeypatch.setenv("MYORCH_PUBLIC_URL", "https://x")
+    assert initiator_decides({"approvers": ["a"], "name": "mdm"}) == {"approvers": [], "name": "mdm"}
+    assert initiator_decides(None) is None

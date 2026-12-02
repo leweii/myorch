@@ -127,7 +127,7 @@ async function renderProfile() {
 
 function tokenBox(error) {
   const box = el("div", { class: "me-tokens" });
-  const draw = (fresh) => box.replaceChildren(
+  const draw = (fresh) => box.replaceChildren(...[  // replaceChildren would print a null as "null"
     el("p", { class: "muted small", text: "For the host CLI (myorch logs, ...), the Claude Code channel and deploy/update.sh: set MYORCH_TOKEN. A token acts as you but can never approve, reject or request changes." }),
     fresh ? el("div", { class: "me-fresh" }, el("div", { class: "small", text: `New token "${fresh.name}". Copy it now; it is not shown again:` }),
       el("code", { text: fresh.token })) : null,
@@ -143,7 +143,7 @@ function tokenBox(error) {
           const t = await api("/auth/me/tokens", { method: "POST", body: { name: $("#meTokenName").value } });
           ME.tokens.push({ id: t.id, name: t.name, created: Date.now() / 1000, used: null }); draw(t);
         } catch (e) { error.textContent = e.message; }
-      } })));
+      } }))].filter(Boolean));
   draw();
   return box;
 }

@@ -621,6 +621,9 @@ async def _main(args: argparse.Namespace) -> int:
                 from myorch.storage.events import open_event_log
 
                 labels += inherited_labels(open_event_log(data_root), inputs, flow_inputs_of(config / "flows", kb_root))
+            from myorch.project import initiator_decides
+
+            project = initiator_decides(project)
             run_id = await tc.start_run(client, read_flow_file(Path(args.flow), inputs, project), inputs, args.as_user,
                                         aliases, project, knowledge=refs, files=files, labels=labels)
             print(run_id)

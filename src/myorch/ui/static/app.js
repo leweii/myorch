@@ -55,7 +55,7 @@ document.addEventListener("click", (e) => {
 
 // ---- side bar: four views; clicking the shown view's icon folds the side bar ---------------------
 
-const VIEWS = { runs: "Runs", inbox: "Waiting on you", flows: "Flow definitions", resources: "Resources", docs: "Docs" };
+const VIEWS = { runs: "Runs", inbox: "Waiting on you", flows: "Flow definitions", resources: "Resources" };
 function showView(name, fold = false) {
   const off = document.body.classList.contains("side-off");
   if (fold && S.view === name && !off) { document.body.classList.add("side-off"); store.set("myorch.side", "off"); return; }
@@ -68,7 +68,6 @@ function showView(name, fold = false) {
   store.set("myorch.view", name);
   if (name === "flows" && typeof flOpenView === "function") flOpenView();  // flows.js
   if (name === "resources" && typeof resOpenView === "function") resOpenView();  // resources.js
-  if (name === "docs" && typeof docsOpenView === "function") { docsOpenView(); $("#docSearch").focus(); }  // docs.js
 }
 
 // ---- runs: the list, the inbox, the tree ------------------------------------------------------------
@@ -616,6 +615,12 @@ function stepMeta(d, step) {
   return d.tree.find((t) => t.kind !== "loop" && t.id === step) || d.tree.filter((t) => t.kind === "loop").flatMap((t) => t.steps).find((s) => s.id === step) || null;
 }
 
+// A run's flow in the Flow manual (the published docs), next to the run's flow definition.
+function flowManualLink(role) {
+  return role ? el("a", { class: "doc-link", href: `https://leweii.github.io/myorch/workflows/#ch-${encodeURIComponent(role)}`, target: "_blank",
+    rel: "noopener", title: `What the ${role} flow does, step by step`, text: "Flow manual ↗" }) : null;
+}
+
 function kv(rows) { return el("div", { class: "kv" }, rows.filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => el("div", {}, el("span", { class: "k", text: k }), v instanceof Node ? el("span", {}, v) : el("span", { text: String(v) })))); }
 
 // ---- run pane: header, conversation, composer -----------------------------------------------------------
@@ -649,7 +654,7 @@ function renderRunHead(d) {
       btn("Changes", "Diff against base, review verdict, risk verdict", () => openTab({ kind: "changes", run: d.run_id })),
       btn("Docs", "The workspace's docs/", () => openTab({ kind: "docs", run: d.run_id })),
       btn("Flow definition", `Definition of ${d.flow}`, () => openFlows(d.flow)),
-      typeof flowManualLink === "function" ? flowManualLink(d.role) : null),  // docs.js
+      flowManualLink(d.role)),
     el("div", { class: "rh2" }, el("span", { class: "mono", text: d.run_id }),
       m.initiator ? el("span", { text: `initiator ${m.initiator}` }) : null, m.requested_at ? el("span", { text: fmtTime(m.requested_at) }) : null,
       el("span", { text: `${done}/${all.length} steps done` }),

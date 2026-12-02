@@ -5964,7 +5964,7 @@ steps:
 <tr>
 <td>Activity bar</td>
 <td>Far left</td>
-<td>The side bar views: <strong>Runs</strong>, <strong>Waiting on you</strong>, <strong>Flow definitions</strong>, <strong>Resources</strong>, <strong>Docs</strong>. At the bottom: <strong>Admin</strong> (admins only), your picture (your profile) and the theme</td>
+<td>The side bar views: <strong>Runs</strong>, <strong>Waiting on you</strong>, <strong>Flow definitions</strong>, <strong>Resources</strong>. At the bottom: <strong>Admin</strong> (admins only), your picture (your profile) and the theme</td>
 </tr>
 <tr>
 <td>Side bar</td>
@@ -5990,7 +5990,7 @@ steps:
 </table>
 <p>Every tab has its own address, so you can send a link to a run or a step. Press <strong>?</strong> to see all keyboard shortcuts.</p>
 <h2 id="12-console--124-finding-documentation">12.4 Finding documentation</h2>
-<p>Click <strong>Docs</strong> in the activity bar (<strong>Alt+Shift+5</strong>). Type a few words, for example <code>approve</code>, <code>checks.sh</code> or <code>warm</code>: the list shows the matching chapters and sections of this manual and of the Flow manual. Click one to open it at that section. A run's page also links to the manual of its flow.</p>
+<p><strong>Docs ↗</strong> at the top right opens this manual. A run's page links to the manual of its flow (<strong>Flow manual ↗</strong>), which says what each of its steps does.</p>
 <h2 id="12-console--125-starting-a-run">12.5 Starting a run</h2>
 <ol>
 <li>Click <strong>New run</strong> (<strong>Alt+N</strong>).</li>
@@ -6017,7 +6017,7 @@ steps:
 <li><strong>Approve</strong> approves this exact commit. If the code changes afterwards, the approval no longer counts.</li>
 <li><strong>Request changes</strong> sends the run back with your notes, when the flow allows it.</li>
 <li><strong>Reject</strong> ends the run.</li>
-<li>Some changes need more than one approver. The gate says how many are still missing.</li>
+<li>On a shared server your approval as the initiator is enough, even where the flow would ask for more people; the gate says so. Without sign-in, some changes need more than one approver, and the gate says how many are still missing.</li>
 </ul>
 <p><strong>Who may act on a run.</strong> On a shared server, the person who started a run decides it: only they answer its questions, approve, reject, request changes, cancel it or re-run it. Everyone else who sees the run sees it read-only, with a line saying who can act; admins too. A gate that asks for more than one approval needs only the initiator's and says so. (Without sign-in, the project's <code>approvers:</code> in <code>project.yaml</code> may act as well.)</p>
 <h2 id="12-console--128-when-a-run-fails">12.8 When a run fails</h2>
@@ -6054,7 +6054,7 @@ steps:
 <h2 id="12-console--1210-your-profile">12.10 Your profile</h2>
 <p>Click your picture at the bottom of the activity bar, or your name in the status bar.</p>
 <ul>
-<li><strong>Basic information</strong>: your name, role, projects (with member or approver), GitHub and Slack accounts, email, and how and since when you are signed in. Accounts and projects are set by an admin.</li>
+<li><strong>Basic information</strong>: your name in myorch, role, projects, GitHub account (with its numeric id) and Slack account, email, and how and since when you are signed in. Accounts and projects are set by an admin.</li>
 <li><strong>Your runs</strong>: the runs you started, with their status.</li>
 <li><strong>Edit your profile</strong>: display name, email, and which notifications you want.</li>
 <li><strong>Personal tokens</strong>: for programs that call the console for you: the host CLI, the Claude Code channel, <a class="code" href="https://github.com/leweii/myorch/blob/main/deploy/update.sh"><code>deploy/update.sh</code></a>. Create one, copy it (it is shown once), and set <code>MYORCH_TOKEN</code> to it. A token acts as you but can never approve, reject or request changes. Revoke a token you no longer use.</li>

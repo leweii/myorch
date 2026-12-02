@@ -417,8 +417,9 @@ async def test_avatars_come_only_from_githubs_avatar_host():
         def __init__(self, data):
             self.status, self.content = 200, self
 
-        async def read(self, n):
-            return self.data[:n]
+        async def iter_chunked(self, n):  # arrives in pieces: all of it must be read
+            for i in range(0, len(self.data), 7):
+                yield self.data[i:i + 7]
 
         async def __aenter__(self):
             return self
