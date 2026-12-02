@@ -31,7 +31,8 @@ from myorch.storage.base import run_dir, step_dir
 from myorch.storage.events import EventLog, LoggedEvent, OutputChunk
 
 class NotAllowed(ValueError):
-    """The person may not act on this run (RunState.deciders: its initiator and the project's approvers)."""
+    """The person may not act on this run: not one of their projects, or (without sign-in) not its
+    initiator or one of the project's approvers (RunState.deciders)."""
 
 
 # Words in an input value that could name a run (every run id has a dash: <flow>-<id>); each one that is
@@ -287,15 +288,17 @@ class Relay:
         pub = _load_project(self.kb_root, project, inputs, path)
         if self.directory is not None and project and pub is not None:  # a project the page has not seen yet
             self.directory.seed_members({project: list(pub.get("approvers") or [])})
-        page = self.directory.approvers_of(project) if self.directory is not None and project else None
-        if pub and page is not None:  # the admin page decides (on a managed server: nobody but the initiator)
-            pub = {**pub, "approvers": page}
-        elif pub and pub.get("approvers"):  # people, as in channels.yaml: a pack may name their GitHub accounts
+        if pub and pub.get("approvers"):  # people, as in channels.yaml: a pack may name their GitHub accounts
             pub = {**pub, "approvers": sorted({self.person("github", str(a)) for a in pub["approvers"]})}
-        if self.directory is None:  # a relay without the people directory (schedules): the same rule
-            from myorch.project import initiator_decides
+        if pub and self.directory is not None and self.directory.managed:
+            # Sign-in on: anyone who sees the project decides the run (decider() checks who sees it).
+            from myorch.project import MEMBERS_DECIDE
 
-            pub = initiator_decides(pub)
+            pub = {**pub, "deciders": MEMBERS_DECIDE}
+        elif self.directory is None:  # a relay without the people directory (schedules): the same rule
+            from myorch.project import members_decide
+
+            pub = members_decide(pub)
         flow_yaml = read_flow_file(path, inputs, pub)
         files = {REQUEST_FILE: request_file(text, person, via)} if text else {}
         if meta["role"] == "learn":
@@ -332,7 +335,9 @@ class Relay:
 
     async def decider(self, run_id: str, *, via: str, account: str) -> str:
         """The person behind the account, if they may act on the run (answer, approve, reject, send back,
-        cancel, re-run); else NotAllowed. The engine checks approvals again (workflow signals)."""
+        cancel, re-run): they see its project, and the run lets them decide (RunState.deciders: with
+        sign-in anyone who sees the project; without, its initiator and the project's approvers); else
+        NotAllowed. The engine checks approvals again (workflow signals)."""
         person = self.person(via, account)
         if not await self.sees_run(check_run_id(run_id), person):
             raise NotAllowed(f"{person} may not act on this run: it is not in one of their projects.")
@@ -347,7 +352,7 @@ class Relay:
             if former and state.may_decide(former):  # a renamed person's older run records the old name
                 return former
             who = ", ".join(sorted(state.deciders() or []))
-            raise NotAllowed(f"{person} may not act on this run: only {who} may (who started a run decides it).")
+            raise NotAllowed(f"{person} may not act on this run: only {who} may (its initiator and the project's approvers).")
         return person
 
     async def approve(self, run_id: str, step: str, *, via: str, account: str) -> None:

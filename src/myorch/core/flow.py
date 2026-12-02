@@ -72,7 +72,8 @@ class Approval(BaseModel):
     subject: what is being approved, rendered when the gate opens (e.g. a commit SHA:
              "{{steps.risk-rules.outputs.head_sha}}"); later steps can check it is unchanged
              via {{approvals.<step>.subject}}
-    require_initiator: the person who started the run must be one of the approvers
+    require_initiator: the person who started the run must be one of the approvers (default: anyone
+                       who may decide the run counts)
     changes: an approver may send change requests instead of approving: the run goes back into
              this loop, and every top-level item after the loop (including this gate) runs again
     remind_after: publish one approval_reminder event when nobody has decided after this long
@@ -82,7 +83,7 @@ class Approval(BaseModel):
     when: str | None = None
     count: int | str = 1
     subject: str | None = None
-    require_initiator: bool = True
+    require_initiator: bool = False
     changes: ApprovalChanges | None = None
     remind_after: str | None = None
     timeout: str | None = None
@@ -240,7 +241,7 @@ def _item_kind(v: Any) -> str:
 Item = Annotated[Annotated[Step, Tag("step")] | Annotated[Loop, Tag("loop")], Discriminator(_item_kind)]
 
 
-ROLES = ("development", "review", "postmortem", "learn", "sweep", "eval", "onboard", "warm")
+ROLES = ("development", "review", "postmortem", "learn", "sweep", "eval", "onboard", "warm", "qa")
 
 
 def role_of(name: str, declared: str | None = None) -> str | None:
@@ -258,7 +259,7 @@ class Flow(BaseModel):
     flow: str
     # What the flow does (code decides by role, never by name: development and the older ck-development
     # are both development) and which projects may run it (empty: any).
-    role: Literal["development", "review", "postmortem", "learn", "sweep", "eval", "onboard"] | None = None
+    role: Literal[ROLES] | None = None
     projects: list[str] = Field(default_factory=list)
     label: str | None = None  # the console's task name; default: the role's (core/inputs.py ROLE_INFO)
     hint: str | None = None   # the console's one-line description; default: the role's

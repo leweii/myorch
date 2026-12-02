@@ -223,7 +223,7 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
                 return JSONResponse({"ok": True, "reset": await relay.resume(rid, steps or None, **who)})
             else:
                 return err(f"unknown command {cmd!r}", 404)
-        except NotAllowed as e:  # not the initiator or one of the project's approvers
+        except NotAllowed as e:  # not one of their projects, or a run that names its deciders
             return err(str(e), 403)
         except (ValueError, RuntimeError) as e:
             return err(str(e))

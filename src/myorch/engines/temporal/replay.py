@@ -22,9 +22,9 @@ async def start_replay(client, config: Path, kb_root: Path, case: dict[str, Any]
 
     path = find_flow(config / "flows", "eval", case["project"])  # the eval flow for the project (eval.yaml)
     inputs = {"case": case["id"], "depth": depth}
-    from myorch.project import initiator_decides
+    from myorch.project import members_decide
 
-    pub = initiator_decides(_load_project(kb_root, case["project"], {}, path))
+    pub = members_decide(_load_project(kb_root, case["project"], {}, path))
     try:
         return await tc.start_run(client, read_flow_file(path, inputs, pub), inputs, by, [], pub, run_id=run_id,
                                   source=source, knowledge=[], labels=[str(case["ticket"])] if case.get("ticket") else [],

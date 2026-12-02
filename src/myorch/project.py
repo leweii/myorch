@@ -206,14 +206,20 @@ class Project(BaseModel):
         return d
 
 
-def initiator_decides(public: dict[str, Any] | None) -> dict[str, Any] | None:
-    """On a server with sign-in (MYORCH_PUBLIC_URL, set in every container) who starts a run decides it:
-    the run's project config carries no approvers besides the initiator (channels/people.py). Every
-    start path applies it: the relay (console, Slack, schedules), the CLI, eval replays."""
+MEMBERS_DECIDE = "members"  # Project.public()["deciders"]: anyone who sees the project decides its runs
+
+
+def members_decide(public: dict[str, Any] | None) -> dict[str, Any] | None:
+    """On a server with sign-in (MYORCH_PUBLIC_URL, set in every container) anyone who sees a run's
+    project answers, approves and rejects it (the user's rule, 2026-12-02: PM and QA answer runs others
+    started): the run's project config says so (deciders: members, read by RunState.decider_people) and
+    the relay checks who sees the project. Without sign-in the initiator and project.yaml's approvers
+    decide, as before. Every start path applies it: the relay (console, Slack, schedules), the CLI,
+    eval replays."""
     import os
 
     if public is not None and os.environ.get("MYORCH_PUBLIC_URL"):
-        return {**public, "approvers": []}
+        return {**public, "deciders": MEMBERS_DECIDE}
     return public
 
 

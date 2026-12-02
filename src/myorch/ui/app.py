@@ -238,7 +238,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                     return err("No such alert, or it was already handled.", 404)
             else:
                 return err("Unknown action.", 404)
-        except NotAllowed as e:  # not the initiator or one of the project's approvers
+        except NotAllowed as e:  # not one of their projects, or a run that names its deciders
             return err(str(e), 403)
         except ValueError as e:  # the step is not waiting for this, bad ids
             return err(str(e), 409)

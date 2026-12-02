@@ -776,8 +776,9 @@ function renderItem(it) {
 function renderComposer(d, target) {
   S.target = target;
   const input = $("#input"), send = $("#sendBtn"), hint = $("#composerHint");
-  // Signed in (channels/auth.py): only the run's initiator and the project's approvers answer, approve,
-  // cancel or re-run it; the server refuses the others too. Without sign-in can_act is always true.
+  // Anyone who sees the run's project answers, approves, cancels or re-runs it (deciders null). A run
+  // that names its deciders (started before 2026-12-02 on a signed-in server, or a project.yaml's
+  // approvers without sign-in) lets only them; the server refuses the others too.
   const may = d.can_act !== false, deciders = (d.deciders || []).join(", ");
   $("#approveBar").hidden = target.mode !== "approve" || !may;
   $("#changesBtn").hidden = !d.can_request_changes;
@@ -812,7 +813,7 @@ function renderComposer(d, target) {
   }
   if (!may && (target.mode === "reply" || target.mode === "approve")) {
     label = `${target.step} waits for ${deciders || "the initiator"}`;
-    placeholder = `Only the initiator and the project's approvers (${deciders}) can answer or approve this run.`;
+    placeholder = `Only ${deciders || "the initiator"} can answer or approve this run (its initiator and the project's approvers).`;
     hint.textContent = "";
     can = false;
   }

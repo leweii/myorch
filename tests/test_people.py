@@ -34,9 +34,8 @@ def test_invite_and_see_only_your_projects(tmp_path):
     assert d.visible("alice", "mdm") and not d.visible("alice", "blog") and not d.visible("alice", None)
     assert d.visible("boss", "blog") and d.visible("boss", None) and d.visible_projects("boss") is None  # admin: all
     assert not d.visible("old", "mdm")  # in channels.yaml, but no projects yet
-    assert d.approvers_of("mdm") == []  # who starts a run decides it: the page names no approvers
     d.update("boss", "alice", projects={"mdm": "approver", "blog": "member"}, known=KNOWN)  # an older "approver": a member
-    assert d.approvers_of("mdm") == [] and d.memberships("alice") == {"mdm": "member", "blog": "member"}
+    assert d.memberships("alice") == {"mdm": "member", "blog": "member"}
 
 
 def test_invites_are_checked(tmp_path):
@@ -92,7 +91,7 @@ def test_removing_someone_signs_them_out(tmp_path):
 def test_without_sign_in_everyone_sees_everything(tmp_path):
     d = directory(tmp_path, managed=False)
     assert d.is_admin("anyone") and d.visible("anyone", "mdm") and d.visible("anyone", None)
-    assert d.approvers_of("mdm") is None  # project.yaml's approvers apply
+    assert not d.managed  # project.yaml's approvers apply (Relay.start)
 
 
 def test_project_yaml_approvers_are_taken_over_once(tmp_path):
@@ -258,7 +257,7 @@ async def test_an_admin_invites_and_changes_people_on_the_page(world, monkeypatc
     assert d.config().person("github", "fay-gh") == "fay"
 
 
-async def test_on_a_managed_server_only_the_initiator_decides(world, monkeypatch):
+async def test_on_a_managed_server_the_projects_members_decide(world, monkeypatch):
     tmp_path, d, relay = world
     (tmp_path / "flows" / "ask.yaml").write_text(
         "flow: ask\ninputs:\n  task: {type: message, from_message: first_line}\n"
@@ -273,7 +272,56 @@ async def test_on_a_managed_server_only_the_initiator_decides(world, monkeypatch
 
     monkeypatch.setattr(relay_mod.tc, "start_run", start_run)
     await relay.start("ask", "mdm", {}, "Add a button", via="web", account="alice")
-    assert started["initiator"] == "alice" and started["project"]["approvers"] == []  # not project.yaml's "old": who starts decides
+    assert started["initiator"] == "alice" and started["project"]["deciders"] == "members"  # anyone who sees mdm decides
+
+
+def _gate_run(project: dict | None, initiator: str = "alice"):
+    from myorch.core.run import Mandate, RunState
+
+    state = RunState.create("mdm-run", "flow: f\nsteps:\n  - id: gate\n    approval: {count: 1}\n", {}, project=project)
+    state.mandate = Mandate(initiator=initiator, requested_at="t", request={}, flow={"name": "f", "sha256": "x"})
+    state.deciders_on = True
+    return state
+
+
+async def test_someone_with_the_project_approves_a_run_they_did_not_start(world, monkeypatch):
+    """The user's rule, 2026-12-02: PM and QA answer and approve runs others started; people without the
+    project are refused, by the relay (who sees the run) and the engine alike."""
+    tmp_path, d, relay = world
+    d.invite("boss", "carol", "carol-gh", projects={"mdm": "member"}, known=KNOWN)  # QA, did not start mdm-run
+    d.invite("boss", "dan", "dan-gh", projects={"blog": "member"}, known=KNOWN)     # not in mdm
+    state = _gate_run({"name": "mdm", "approvers": [], "deciders": "members"})
+    sent = []
+
+    async def get_status(client, run_id):
+        return state
+
+    async def approve(client, run_id, step, who):
+        sent.append(("approve", who))
+
+    async def reply(client, run_id, step, text):
+        sent.append(("reply", text))
+
+    monkeypatch.setattr(relay_mod.tc, "get_status", get_status)
+    monkeypatch.setattr(relay_mod.tc, "approve", approve)
+    monkeypatch.setattr(relay_mod.tc, "reply", reply)
+    await relay.approve("mdm-run", "gate", via="web", account="carol")
+    await relay.reply("mdm-run", "gate", "yes", via="web", account="carol")
+    assert sent == [("approve", "carol"), ("reply", "yes")]
+    assert state.deciders() is None and state.may_decide("carol")  # the engine accepts her approval too
+    assert state.approval_missing("gate", {"carol"}) is None  # and it satisfies the gate without the initiator
+    for coro in (relay.approve("mdm-run", "gate", via="web", account="dan"),
+                 relay.reply("mdm-run", "gate", "no", via="web", account="dan")):
+        with pytest.raises(NotAllowed, match="not in one of their projects"):
+            await coro
+    assert len(sent) == 2
+
+
+def test_older_runs_and_runs_without_sign_in_keep_their_deciders():
+    old = _gate_run({"name": "mdm", "approvers": []})  # started under "who starts a run decides it"
+    assert old.deciders() == {"alice"} and not old.may_decide("carol")
+    local = _gate_run({"name": "mdm", "approvers": ["carol"]})  # no sign-in: project.yaml's approvers
+    assert local.deciders() == {"alice", "carol"} and not local.may_decide("dan")
 
 
 
@@ -497,7 +545,7 @@ async def test_a_renamed_person_still_decides_their_older_runs(world, monkeypatc
     relay.directory = None  # visibility is not the question here
     relay.cfg = ChannelsConfig(identities={"leweii": {"github": "leweii", "former": "jakobhe"}})
     assert await relay.decider("old-run", via="web", account="leweii") == "jakobhe"  # acts as the name the run records
-    with pytest.raises(NotAllowed, match="who started a run decides"):
+    with pytest.raises(NotAllowed, match="its initiator and the project's approvers"):
         relay.cfg = ChannelsConfig(identities={"zed": {"github": "zed"}})
         await relay.decider("old-run", via="web", account="zed")
 
@@ -527,11 +575,11 @@ def test_changing_someones_github_account_drops_the_old_pin(tmp_path):
     assert store.person_of_github_id(88) is None
 
 
-def test_runs_started_outside_the_relay_also_let_only_the_initiator_decide(monkeypatch):
-    from myorch.project import initiator_decides
+def test_runs_started_outside_the_relay_also_let_the_projects_members_decide(monkeypatch):
+    from myorch.project import members_decide
 
     monkeypatch.delenv("MYORCH_PUBLIC_URL", raising=False)
-    assert initiator_decides({"approvers": ["a"]}) == {"approvers": ["a"]}  # no sign-in: project.yaml applies
+    assert members_decide({"approvers": ["a"]}) == {"approvers": ["a"]}  # no sign-in: project.yaml applies
     monkeypatch.setenv("MYORCH_PUBLIC_URL", "https://x")
-    assert initiator_decides({"approvers": ["a"], "name": "mdm"}) == {"approvers": [], "name": "mdm"}
-    assert initiator_decides(None) is None
+    assert members_decide({"approvers": ["a"], "name": "mdm"}) == {"approvers": ["a"], "name": "mdm", "deciders": "members"}
+    assert members_decide(None) is None
