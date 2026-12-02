@@ -7,7 +7,7 @@ One file, sidebar navigation, one chapter at a time, same look as the User manua
   docs/workflows/README.md.
 - One chapter per flow in flows/*.yaml. The step graph, the inputs and the step facts are generated
   from the YAML with the same expansion as `myorch run` and the console (myorch.ui.flowgraph), for one
-  project (the flow's first `projects:` entry, else the first pack of PROJECT_ORDER that exists: mdm,
+  project (the flow's first `projects:` entry, else the first pack of PROJECT_ORDER that exists: cookbook,
   whose development flow has every step) and default inputs. Flows are shared by every project; a
   project pack can leave steps out (flow-level `if:`) and change parameters (flows.development). The
   prose is written by hand in flows/<flow>.md; a line `<!-- flow-graph -->` in it places the graph,
@@ -50,9 +50,9 @@ sys.modules[_spec.name] = shell  # its dataclass looks itself up there
 _spec.loader.exec_module(shell)
 
 # Since 2026-11-10 every flow is shared by every project (no `projects:`), so they all land in one
-# group. PROJECT_ORDER is also the order in which a pack is picked to draw the graphs: mdm first, its
+# group. PROJECT_ORDER is also the order in which a pack is picked to draw the graphs: cookbook first, its
 # development flow has every step (Jira, takeaway).
-PROJECT_ORDER = ["mdm", "blog", "myorch"]
+PROJECT_ORDER = ["cookbook", "blog", "myorch"]
 MODEL = {"claude-opus-5-5": "Opus", "claude-sonnet-5-5": "Sonnet", "claude-haiku-5-5": "Haiku", "claude-fable-5-2": "Fable"}
 
 # The page's own words.

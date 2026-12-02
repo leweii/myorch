@@ -62,7 +62,7 @@ build() {  # build <image> <command...>: only when the image is missing (FORCE=1
 }
 build openshell-claude-code:latest docker build -q -t openshell-claude-code:latest "$MYORCH/images/claude-code"
 build myorch-dev-core-ng:latest sh "$KB/_templates/core-ng/image/build.sh"
-build myorch-dev-mdm:latest sh "$KB/mdm/image/build.sh"
+build myorch-dev-cookbook:latest sh "$KB/cookbook/image/build.sh"
 build myorch-dev-myorch:latest sh "$KB/myorch/image/build.sh" "$MYORCH"
 if [ -z "${FORCE:-}" ] && docker image inspect myorch-dev-blog:latest >/dev/null 2>&1; then
   ok "myorch-dev-blog:latest (present)"

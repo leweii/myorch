@@ -135,7 +135,7 @@ Nothing needs to be done before shutting down. The state of runs waiting on you 
 |---|---|---|
 | `api.anthropic.com` | The claude CLI in the sandbox | OpenShell injects the token of the provider `claude` |
 | `github.com`, `api.github.com` | Steps with the `dev-git` profile (clone, fetch, push); the review flow reads PRs | OpenShell injects the project's GitHub provider. The rules allow only this project's repository; submodules are read-only |
-| Jira (`example.atlassian.net`) | Steps with the `ticket-read` profile (read tickets and attachments) | OpenShell injects the provider `jira-mdm`. The rules allow only reads |
+| Jira (`example.atlassian.net`) | Steps with the `ticket-read` profile (read tickets and attachments) | OpenShell injects the provider `jira-cookbook`. The rules allow only reads |
 | Atlassian MCP (`mcp.atlassian.com`) | Agent steps that mount the Atlassian MCP knowledge source | OpenShell injects the provider `atlassian-mcp`. `myorch-mcp` allows only registered tools |
 | The project's dependency sources (Maven, npm, private sources) | Steps with `dev-write` or `dev-git` | Allowed by the project pack's `policy.yaml`. Private sources use the `artifacts` provider |
 | Docker image registries | Docker: helper images `alpine/git`, `nvcr.io/nvidia/base/ubuntu:24.04`. compose's `temporalio/temporal`, `ghcr.io/nvidia/openshell/*`, `alpine`. For building the myorch image: `python:3.12-slim`, `docker:cli`, `ghcr.io/astral-sh/uv` | The local network |

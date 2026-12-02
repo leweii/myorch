@@ -222,7 +222,7 @@ A local Claude Code session can receive myorch's results (succeeded, failed, que
 2. When `Channels (experimental) messages from server:myorch ...` appears below the startup banner, the channel is active. `/mcp` shows `myorch` and its tools.
 3. When a run finishes, asks a question or needs an approval, the session receives a `<channel source="myorch" ...>` message.
 
-- Set the subscription scope with `MYORCH_SCOPE` in `.mcp.json`: `mine` (default), `session`, `all`. `MYORCH_PROJECTS=blog,mdm` limits it to some projects.
+- Set the subscription scope with `MYORCH_SCOPE` in `.mcp.json`: `mine` (default), `session`, `all`. `MYORCH_PROJECTS=blog,cookbook` limits it to some projects.
 - To use it from other directories too, add it to the user-level configuration: `claude mcp add --scope user myorch -- uv run --quiet --project <absolute path of myorch> python -m myorch.channels.claude_code`. The start command stays the same.
 - Agents cannot approve. Approve in the console or in Slack.
 - **Channels only work with Anthropic authentication** (a claude.ai account or a Console API key), not with Vertex AI, Bedrock or Foundry: with those providers the client silently drops the notifications. Use polling instead: read `GET http://127.0.0.1:8800/channel/events.json?after=<seq>` on a timer and keep the cursor yourself. Do not use the channel and polling at the same time, or each event is handled twice.

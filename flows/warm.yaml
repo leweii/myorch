@@ -2,8 +2,8 @@
 # later runs (CI, checks in develop and fix) do not download every dependency again. How to warm is
 # the project pack's warm.sh (core-ng: the Gradle dependency cache, build cache and wrapper).
 #
-#   uv run myorch run flows/warm.yaml --project mdm
-#   myorch schedule add weekly-warm-mdm --flow warm --project mdm --cron '0 3 * * 0'
+#   uv run myorch run flows/warm.yaml --project cookbook
+#   myorch schedule add weekly-warm-cookbook --flow warm --project cookbook --cron '0 3 * * 0'
 #
 # Run it once on a new machine (its shared caches start empty), and on a schedule: a cache goes
 # stale as the project's dependencies move on (correct, but more is downloaded each run), and each

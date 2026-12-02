@@ -153,7 +153,7 @@ Starts a flow. The run_id is printed to standard output. The mounted knowledge s
 | Argument | Purpose |
 |---|---|
 | `<flow file>` | For example `flows/development.yaml`. Flows are shared by all projects and shaped by `--project` |
-| `--project` | Project pack name. Required when the flow uses `{{project.x}}` or `if:` (all current software development flows do). If the flow file has `projects:`, it must be one of them. The inputs the project requires are checked (for example mdm requires `ticket`) |
+| `--project` | Project pack name. Required when the flow uses `{{project.x}}` or `if:` (all current software development flows do). If the flow file has `projects:`, it must be one of them. The inputs the project requires are checked (for example cookbook requires `ticket`) |
 | `-i KEY=VALUE` (`--input`) | A flow input; can be given several times. Inputs not given take the flow's `defaults` |
 | `--label` | Adds one more tag to the run, for example `--label MD-18700`; can be given several times. Ticket inputs and ticket numbers in inputs do not need it; they are tagged automatically, see [Tags](#tags-finding-runs-by-ticket) |
 | `--kb` | Adds to or removes from the project's default knowledge sources: `a,b` adds, `-a` removes. The argument is called `--kb` because `--knowledge` is the global argument for the project pack directory |
@@ -172,7 +172,7 @@ Before submitting, the client does the following in order. If any step fails, th
 7. Reads the flow file → picks parameters with presets → shapes it for the project (`if:`, project values filled into `with:`) → expands `use:` fragments → fills in project values (including the clauses from `prompts/`) → checks.
 
 ```sh
-uv run myorch run flows/development.yaml --project mdm -i ticket=18700
+uv run myorch run flows/development.yaml --project cookbook -i ticket=18700
 uv run myorch run flows/development.yaml --project blog -i task="Add a word count to the article page"
 uv run myorch run flows/development.yaml --project myorch -i task="..." -i incident=development-1a2b3c4d
 uv run myorch run flows/review.yaml --project blog -i pr=13 -i depth=quick
@@ -181,7 +181,7 @@ uv run myorch run flows/review.yaml --project blog -i pr=13 -i depth=quick
 **Continuing from a run.** development-type flows have a `from_run` input (`type: run`):
 
 ```sh
-uv run myorch run flows/development.yaml --project mdm -i from_run=development-1f29e33a -i task="Found in self-testing: ..."
+uv run myorch run flows/development.yaml --project cookbook -i from_run=development-1f29e33a -i task="Found in self-testing: ..."
 ```
 
 - That run must have finished, belong to the same project, and have the development role. Otherwise the command reports an error.
@@ -203,7 +203,7 @@ For each flow's inputs and what each step does, see the [Flow manual](workflows/
 uv run myorch expand <flow file> [--project <name>] [-i KEY=VALUE ...] [--set flows.KEY=VALUE ...]
 ```
 
-Prints the full expanded flow (fragments, presets, project values and `prompts/` clauses substituted, shaped by the project's `if:`) without starting anything. After changing a flow or a fragment, check with it first, ideally once for each project (`--project mdm`, `--project blog`, `--project myorch`). Inputs such as `-i depth=deep` select presets. Required inputs are not checked. `--set` is the same as in `run`; use it to preview the prompt with a rule removed. It does not have to be a replay.
+Prints the full expanded flow (fragments, presets, project values and `prompts/` clauses substituted, shaped by the project's `if:`) without starting anything. After changing a flow or a fragment, check with it first, ideally once for each project (`--project cookbook`, `--project blog`, `--project myorch`). Inputs such as `-i depth=deep` select presets. Required inputs are not checked. `--set` is the same as in `run`; use it to preview the prompt with a rule removed. It does not have to be a replay.
 
 ### `schedule`: scheduled runs
 
@@ -241,9 +241,9 @@ uv run myorch list [--limit 20] [--project <name>] [--flow <flow>] [--label <tag
 Recent runs, one per line: time, project, flow, state, run_id, tags, last column. `myorch runs` is the same command.
 
 ```
-11-10 11:19  mdm       development COMPLETED  development-b3538c83               MD-18633
-11-10 10:30  mdm       eval-validate-checks FAILED     eval-validate-checks-dbd70585      MD-18633
-11-10 09:02  mdm       development RUNNING    development-1f29e33a               MD-18700     waiting on you: human-review
+11-10 11:19  cookbook       development COMPLETED  development-b3538c83               MD-18633
+11-10 10:30  cookbook       eval-validate-checks FAILED     eval-validate-checks-dbd70585      MD-18633
+11-10 09:02  cookbook       development RUNNING    development-1f29e33a               MD-18700     waiting on you: human-review
 ```
 
 - The state is Temporal's state: `RUNNING`, `COMPLETED`, `FAILED`, `CANCELED` and so on. Temporal keeps runs for only 24 hours after they finish; older ones show `UNKNOWN`. The console's list fills in their state from the event log.
@@ -256,7 +256,7 @@ Recent runs, one per line: time, project, flow, state, run_id, tags, last column
 Every run carries tags (`labels`), mainly the Jira tickets it belongs to. They are for finding runs. Tags come from:
 
 1. Given explicitly at start: CLI `--label`, `labels` of HTTP `POST /channel/runs`, `labels` of the Claude Code channel's `start` tool; eval replays (`myorch eval run`) carry the case's ticket (if the case has one).
-2. Flow inputs: an input with `type: ticket` plus its `prefix` (in mdm's development, `ticket=18700` is `MD-18700`; the prefix is resolved from the run's project, and old `ck-development` runs are resolved by `development.yaml`); ticket numbers written in plain string inputs (`tickets: "MD-1,MD-2"`, `MD-18700` in a branch name). Only uppercase `ABC-123` counts; things like `UTF-8` and `SHA-256` do not. Free text such as `task` is not scanned.
+2. Flow inputs: an input with `type: ticket` plus its `prefix` (in cookbook's development, `ticket=18700` is `MD-18700`; the prefix is resolved from the run's project, and old `ck-development` runs are resolved by `development.yaml`); ticket numbers written in plain string inputs (`tickets: "MD-1,MD-2"`, `MD-18700` in a branch name). Only uppercase `ABC-123` counts; things like `UTF-8` and `SHA-256` do not. Free text such as `task` is not scanned.
 3. The tags of another run referenced in an input, one level only: `from_run`, or an input whose value is exactly a run id (for example `-i run=development-1f29e33a`). A comma-separated batch of runs (learn's `runs`) does not count.
 
 At start, 1, 2 and whatever of 3 can be read are recorded in the mandate (`labels` in `.myorch/mandate.json`) and in the `run_started` event. When listing runs, rules 2 and 3 are applied again, so old runs from before tags existed can also be found. The rules are in `core/inputs.py` (tags) and `runs.py` (derivation when listing).
@@ -273,7 +273,7 @@ The full state of one run: the mandate (initiator, time, flow and project pack v
 
 ```
 run development-1f29e33a  flow=development  status=running
-  mandate: initiator jakobhe · 2026-11-10T01:02:11+00:00 · flow 2367c7f4 · project mdm@c4f0a3d1
+  mandate: initiator jakobhe · 2026-11-10T01:02:11+00:00 · flow 2367c7f4 · project cookbook@c4f0a3d1
   ...
   ⏸ human-review         waiting_approval
       1 more approval(s) needed → myorch approve development-1f29e33a human-review
@@ -487,7 +487,7 @@ uv run myorch knowledge check <name> [--project <name>] [--image <image>] [--cal
 The exit code is 0 when everything is fine. The token does not leave the gateway. It needs a sandbox, so run it in the container:
 
 ```sh
-dc exec worker myorch knowledge check atlassian --project mdm --call getJiraIssue --args '{"issueIdOrKey": "MD-18785"}'
+dc exec worker myorch knowledge check atlassian --project cookbook --call getJiraIssue --args '{"issueIdOrKey": "MD-18785"}'
 ```
 
 For how to register one, see [7. Project packs · Knowledge sources](07-projects.md#knowledge-sources).

@@ -1,12 +1,12 @@
 # Sweep: look for bugs that are already in the code, a chunk of files per run. Meant to run on a
-# schedule (myorch schedule add nightly-sweep --flow sweep --project mdm --cron '0 2 * * *').
+# schedule (myorch schedule add nightly-sweep --flow sweep --project cookbook --cron '0 2 * * *').
 # Observe mode: it only writes a report (docs/sweep/report.md); it never changes code or starts a
 # development run. What to sweep comes from the project pack (project.yaml `sweep:`: paths,
 # include, exclude, chunk). State that outlives a run is in the project's shared dir sweep/:
 # cursor.json (where the next chunk starts) and known.json (issues already reported).
 #
-#   uv run myorch run flows/sweep.yaml --project mdm
-#   uv run myorch run flows/sweep.yaml --project mdm -i depth=deep
+#   uv run myorch run flows/sweep.yaml --project cookbook
+#   uv run myorch run flows/sweep.yaml --project cookbook -i depth=deep
 #
 # Docs: https://leweii.github.io/myorch/workflows/#ch-sweep
 flow: sweep

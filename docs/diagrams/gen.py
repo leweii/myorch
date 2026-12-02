@@ -354,7 +354,7 @@ FLOWS["credential-flow.html"] = df(
     + down("on every docker compose up")
     + stage("OpenShell gateway", "control plane", "Stores the real tokens.", "has real tokens", "k", "green")
     + down("when a sandbox is created")
-    + stage("myorch worker", "also the console and CLI", "Passes only provider names, e.g. claude, github-mdm.", "names only", "n")
+    + stage("myorch worker", "also the console and CLI", "Passes only provider names, e.g. claude, github-cookbook.", "names only", "n")
     + down()
     + stage("workload container", "agent process", "Env vars hold only placeholders. The container has no network. seccomp intercepts requests and hands them to the supervisor over a Unix socket.", "placeholders only", "x", "red")
     + down("Unix socket", "g")

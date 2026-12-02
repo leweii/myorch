@@ -24,7 +24,7 @@ What is submitted to Temporal is the expanded YAML. Other `{{...}}` (`inputs`, `
 ```yaml
 flow: development                 # flow name, also the prefix of run_id
 role: development                 # development / review / postmortem / learn / sweep / eval / onboard
-projects: [mdm]                   # optional: the projects that can use it. Leave out for all projects (none of the current flows set it). With the wrong project the run does not start
+projects: [cookbook]                   # optional: the projects that can use it. Leave out for all projects (none of the current flows set it). With the wrong project the run does not start
 label: Development                # optional: the name on the console's task button. Defaults to the role's name
 hint: From requirement to PR...   # optional: one line of description under the task in the console. Defaults to the role's description
 inputs: {task: string, ticket: string}   # short form: name → string. The full form is also allowed, see "Inputs"

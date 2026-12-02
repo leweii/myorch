@@ -9,7 +9,7 @@ Flows are shared by all projects, one per role. See [6. Flows](06-flows.md). The
 | Project | Repository | base | Extends | Identity | Flow settings (`flows.development`) and `prompts/` | Status |
 |---|---|---|---|---|---|---|
 | `blog` | `leweii/leweii.github.io` | master | — | the owner, `leweii` (before 2026-11-05 the bot `leweiibot`) | `reviewers: 1`, `max_rounds: 1`, `security: false`, `on_exhausted: accept`. `default: 1` in `risk-rules.yaml`. prompts: develop, review | In use. Has e2e (Playwright). onboard has been run |
-| `mdm` | `example-org/master-data-management` | master | core-ng | the owner, `leweii` | Defaults, plus `takeaway: true` and `open_pr: true`. Has Jira. prompts come from the template | In use. Provider created, onboard completed once (2026-11-01). Reads Jira tickets |
+| `cookbook` | `example-org/master-data-management` | master | core-ng | the owner, `leweii` | Defaults, plus `takeaway: true` and `open_pr: true`. Has Jira. prompts come from the template | In use. Provider created, onboard completed once (2026-11-01). Reads Jira tickets |
 | `myorch` | `leweii/myorch` | main | — | the owner, `leweii` | Defaults, plus `incident: true`. prompts: develop, risk | The platform itself (created 2026-11-05). Checks run offline, image `myorch-dev-myorch`. The project pack's README says it has not had a real run yet |
 | `knowingyou-english` | `leweii/knowingyou-english-learning` | main | swift-apple | the owner, `leweii` | Template's (`reviewers: 2`, `max_rounds: 2`, `on_exhausted: accept`, `open_pr: true`). `default: 1` in `risk-rules.yaml`. prompts: develop | Mac + iPad SwiftUI app (created 2026-11-13). No real run yet |
 | `knowingyou-voice` | `leweii/knowingyou-voice-record` | main | swift-apple | the owner, `leweii` | Template's. `default: 1` in `risk-rules.yaml`. prompts: develop, review. checks.env runs the repository's `check-no-network.sh` and `check-l10n.sh` | macOS menu-bar recorder (created 2026-11-13). No real run yet |
@@ -102,7 +102,7 @@ The final authority for the fields is the `Project` model in `src/myorch/project
 
 Flows read these values with `{{project.x}}`, e.g. `{{project.base}}`, `{{project.e2e.image}}`. There are also two computed values: `{{project.repo_docs_list}}` (one `- repo/<path>` per line) and `{{project.submodules_list}}` (space-separated). `{{project.prompts.<slot>}}` comes from `prompts/`, not from `project.yaml` (`prompts` written in `project.yaml` is ignored). `myorch project show <name>` shows all the merged values.
 
-Example (mdm, excerpt):
+Example (cookbook, excerpt):
 
 ```yaml
 extends: core-ng
@@ -115,11 +115,11 @@ identity:
   git_email: <email used for commits>
   self_is_operator: true
 providers:
-  github: github-mdm
+  github: github-cookbook
   artifacts: azure-artifacts
-  jira: jira-mdm
+  jira: jira-cookbook
 jira: {url: "https://example.atlassian.net", key: MD, auth: basic, email: <email of the account that owns the token>}
-image: myorch-dev-mdm:latest
+image: myorch-dev-cookbook:latest
 policy: policy.yaml
 branch: "MD-{{inputs.ticket}}-myorch-{{run.id}}"
 required_inputs: [ticket]
@@ -202,7 +202,7 @@ The convention is the same for all projects. The review loop's `ci` step, `/sand
 - Output: `$CHECKS_DIR/report.md` (a report for people and agents) and `$CHECKS_DIR/result.json`: `{"passed": true/false, "failed": [...], "skipped": [...]}`. It can add an `environment` list for failures caused by the test environment (not by the code), e.g. those matched by core-ng's `ENV_FAILURE_PATTERNS`.
 - Once the report is written, `exit 0`. Failed checks go in `result.json`, not in the exit code.
 - **Do not report a pass when nothing was checked**, e.g. when a tool fails to start. That counts as a failure, with the log attached.
-- Project-specific settings go in `checks.env`, which checks.sh reads itself (e.g. mdm's `FRONTEND_SCRIPTS`, `GRADLE_JVMARGS`).
+- Project-specific settings go in `checks.env`, which checks.sh reads itself (e.g. cookbook's `FRONTEND_SCRIPTS`, `GRADLE_JVMARGS`).
 
 `myorch-checks` first runs `setup.sh` (if present), then `checks.sh`. Its exit code is 0 when `passed` is true. The changed files it computes include commits since base, staged changes, unstaged changes and new untracked files. So when the agent runs the checks before committing, new files are checked too.
 
@@ -394,7 +394,7 @@ After editing by hand, commit in myorch-knowledge, then run `uv run myorch proje
 - `{{project.x}}` reads `project.yaml` and `prompts/` in myorch-knowledge directly when a run starts, so changes take effect at once.
 - `project.json` in the snapshot (read by scripts, e.g. development reads `approvers` from it) is updated only after a sync.
 
-The `docs/` and `memory/` that agents write in a run do not go back to the project pack automatically. For projects with `flows.development.takeaway: true` (mdm), development commits each run's task information and takeaway to `myorch/<date>-<run_id>/` in the project repository, which is merged into the base branch with the PR. learn reads them from the base branch and records the ones it has read in `myorch-data/learn/<project>/takeaways.json`, so it skips them next time.
+The `docs/` and `memory/` that agents write in a run do not go back to the project pack automatically. For projects with `flows.development.takeaway: true` (cookbook), development commits each run's task information and takeaway to `myorch/<date>-<run_id>/` in the project repository, which is merged into the base branch with the PR. learn reads them from the base branch and records the ones it has read in `myorch-data/learn/<project>/takeaways.json`, so it skips them next time.
 
 ### Snapshots
 

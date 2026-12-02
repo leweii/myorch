@@ -15,7 +15,7 @@ profiles: []
 
 # Projects whose GitHub profile (type github-<project>, one repository only) is made here with
 # `myorch project github-profile <project>` and imported.
-github_profiles: []                # e.g. [blog, mdm]
+github_profiles: []                # e.g. [blog, cookbook]
 
 providers:
   claude:                          # agent steps (claude-code harness); the name must be `claude`
@@ -40,7 +40,7 @@ providers:
   #   credentials:
   #     GITHUB_TOKEN: "<token>"
 
-  # azure-artifacts:               # mdm private Maven / npm feeds
+  # azure-artifacts:               # cookbook private Maven / npm feeds
   #   type: azure-artifacts-example-org
   #   credentials:
   #     ARTIFACT_ACCESSTOKEN: "<PAT, Packaging (Read)>"

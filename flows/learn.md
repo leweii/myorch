@@ -5,9 +5,9 @@ Turns a project's past runs into knowledge, so that the next run knows it from t
 It only changes the local `myorch-knowledge`: `guide/`, `checks.sh`, `checks.env`. It does not push, does not touch the project repository and does not change flows (proposals about flows are only written to a file). The difference from [postmortem](postmortem.md): postmortem works backwards from one problem that slipped through; learn looks for recurring patterns across a batch of runs.
 
 ```sh
-uv run myorch run flows/learn.yaml --project mdm                                                 # pick runs automatically
-uv run myorch run flows/learn.yaml --project mdm -i runs=development-b947d694,review-5d5a21ec     # pick runs by hand
-uv run myorch schedule add weekly-learn-mdm --flow learn --project mdm --cron '0 9 * * 1'         # every Monday at 9:00
+uv run myorch run flows/learn.yaml --project cookbook                                                 # pick runs automatically
+uv run myorch run flows/learn.yaml --project cookbook -i runs=development-b947d694,review-5d5a21ec     # pick runs by hand
+uv run myorch schedule add weekly-learn-cookbook --flow learn --project cookbook --cron '0 9 * * 1'         # every Monday at 9:00
 ```
 
 Console: choose the project first, then the task **Learn**. **Runs to learn from** can stay empty. The first message is not needed.
@@ -64,7 +64,7 @@ myorch no longer posts comments on PRs, so there is no "someone replied to the c
 
 ### collect: takeaways in the repository
 
-- When the project sets `flows.development.takeaway` (currently only mdm), [development](development.md) commits `task.md` and `takeaway.md` with each change to `myorch/<date>-<run_id>/`. They reach the base branch only after the PR is merged, so only merged ones can be read. Other project repositories have no such directory, and this kind of signal is empty.
+- When the project sets `flows.development.takeaway` (currently only cookbook), [development](development.md) commits `task.md` and `takeaway.md` with each change to `myorch/<date>-<run_id>/`. They reach the base branch only after the PR is merged, so only merged ones can be read. Other project repositories have no such directory, and this kind of signal is empty.
 - When the workspace has no repository, collect makes a shallow clone without checking out files and reads them one by one with `git show`.
 - Learned ones are skipped, and reading starts from the oldest. At most 30 entries and 300 KB per run (the first one is always read); the rest wait for the next run. The digest says how many are left.
 - An entry whose `takeaway.md` cannot be read (network problem, empty file) is not read and not marked learned; the next run tries again. After 3 unreadable entries in a row it stops. Directories whose name is not `<date>-<run_id>` are skipped.
@@ -109,7 +109,7 @@ Each proposal's change is written as an exact replacement (`edits`: `old` copied
 | Files under `guide/`, including new ones | `risk-rules.yaml`, `security.md`, `setup.sh` |
 | `checks.sh`, `checks.env` | `project.yaml`, `image/`, `policy.yaml`, `providers/`, `sources/` and other files |
 
-- It writes only the project's own directory `myorch-knowledge/<project>/`. Templates (for example mdm's `_templates/core-ng/`) stay unchanged. A file the project only inherits from the template is first copied from the template on its first change, then changed.
+- It writes only the project's own directory `myorch-knowledge/<project>/`. Templates (for example cookbook's `_templates/core-ng/`) stay unchanged. A file the project only inherits from the template is first copied from the template on its first change, then changed.
 - All adopted changes are validated in memory first: the path is within the allowed scope, does not escape the project pack, and each `old` occurs exactly once. **If anything fails, nothing is written.** The step fails and lists the reasons.
 - After writing, it commits in `myorch-knowledge`, committing only the files written this time (changes someone else staged are not included). The commit message is `learn(<project>): #1 title; #3 title`, and the body has `myorch-run: <run_id> step: apply` and the adopted numbers.
 - Then it re-syncs the project pack snapshot. Runs that start after that use the new knowledge, and the project pack version recorded in the Mandate changes with it. Runs in progress keep using their own snapshots.

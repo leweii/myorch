@@ -2,7 +2,7 @@
 
 This chapter is the setup guide for running myorch on a Linux server that several people use over the network: GitHub sign-in, HTTPS, per-person approvals and notifications. Follow the steps in order. For one person on a Mac, see [4. Setup](04-setup.md) instead. The reference for every setting is [deploy/README.md](../deploy/README.md).
 
-The steps were first run on 2026-12-01 on Ubuntu 24.04 (amd64, Docker Engine 29), as root (`sudo su -`), with the mdm project.
+The steps were first run on 2026-12-01 on Ubuntu 24.04 (amd64, Docker Engine 29), as root (`sudo su -`), with the cookbook project.
 
 ## 13.1 What you need
 
@@ -28,7 +28,7 @@ git clone https://github.com/leweii/myorch-knowledge.git
 Keep only the projects this server runs, with a sparse checkout. The clone stays clean, so `git pull` keeps working. Include the template the projects extend:
 
 ```sh
-cd /opt/mo/myorch-knowledge && git sparse-checkout set mdm _templates/core-ng
+cd /opt/mo/myorch-knowledge && git sparse-checkout set cookbook _templates/core-ng
 ```
 
 ## 13.3 Credentials
@@ -85,7 +85,7 @@ cd /opt/mo/myorch
 docker build -t openshell-claude-code:latest images/claude-code     # the default sandbox image
 docker compose -f deploy/compose.yaml build                          # the myorch image
 sh ../myorch-knowledge/_templates/core-ng/image/build.sh            # project development images:
-sh ../myorch-knowledge/mdm/image/build.sh                           # the template first, then the project
+sh ../myorch-knowledge/cookbook/image/build.sh                           # the template first, then the project
 ```
 
 ## 13.7 Start and smoke test
@@ -150,9 +150,9 @@ systemctl daemon-reload && systemctl enable --now myorch-gateway-firewall.servic
 For each project:
 
 ```sh
-docker compose -f deploy/compose.yaml exec worker myorch project sync mdm
-docker compose -f deploy/compose.yaml exec worker myorch run flows/warm.yaml --project mdm
-docker compose -f deploy/compose.yaml exec worker myorch schedule add weekly-warm-mdm --flow warm --project mdm --cron '0 3 * * 0'
+docker compose -f deploy/compose.yaml exec worker myorch project sync cookbook
+docker compose -f deploy/compose.yaml exec worker myorch run flows/warm.yaml --project cookbook
+docker compose -f deploy/compose.yaml exec worker myorch schedule add weekly-warm-cookbook --flow warm --project cookbook --cron '0 3 * * 0'
 ```
 
 The warm run fills the project's shared caches. A new server's caches are empty, and without them every CI step downloads all dependencies itself: on the first server that took longer than the step's 15-minute limit. The weekly schedule keeps the cache from going stale. See the [warm flow](../flows/warm.md). A cache can also be copied from another machine (`shared/<project>/gradle` on the volume).

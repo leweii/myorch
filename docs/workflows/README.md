@@ -19,7 +19,7 @@ Each role has one flow (`flows/development.yaml`, `review.yaml` and so on), shar
 
 | Project | `flows.development` | `prompts/` | Jira |
 |---|---|---|---|
-| mdm (Cookbook, master-data-management) | Defaults, plus `takeaway: true` | `develop.md` and `review.md` from the core-ng template (Gradle dependencies, `*-interface` contracts) | Yes (`MD`) |
+| cookbook (the Cookbook team, master-data-management; named mdm until 2026-12-02) | Defaults, takeaway off | `develop.md` and `review.md` from the core-ng template (Gradle dependencies, `*-interface` contracts) | Yes (`MD`) |
 | blog (personal blog) | `reviewers: 1`, `max_rounds: 1`, `security: false`, `on_exhausted: accept` | `develop.md`, `review.md` (Jekyll, writing rules, accidental publishing) | No |
 | myorch (the platform itself) | Defaults, plus `incident: true` | `develop.md` (incident cause analysis, the platform's design checks, what to do after merging), `risk.md` | No |
 
@@ -65,7 +65,7 @@ Each role has one flow (`flows/development.yaml`, `review.yaml` and so on), shar
 | Schedule | `uv run myorch schedule add <name> --flow <flow name, for example sweep> --project <project> --cron '…'`, for example a nightly sweep or a weekly learn |
 
 - The fields are defined by the flow file's `inputs`: label, hint, whether required, type. The types are text, message, dropdown, ticket number (`MD-18700` and `18700` both work) and run (picked from this project's finished runs). Each chapter's Inputs table lists them.
-- What goes in the message box is also defined by the flow and can differ by project. For development on a project with Jira (mdm), the requirement is in the ticket and the message is an optional note. blog and myorch have no tickets, so the message is the requirement and is required.
+- What goes in the message box is also defined by the flow and can differ by project. For development on a project with Jira (cookbook), the requirement is in the ticket and the message is an optional note. blog and myorch have no tickets, so the message is the requirement and is required.
 - A ticket input, and ticket numbers in inputs, become tags on the run automatically. The run list can be searched by tag.
 - Before starting, the client reads the flow, picks parameters by presets, expands fragments, fills in project values, and checks. Mistakes are reported right away and the run does not start. To see the expanded result first: `uv run myorch expand flows/<flow>.yaml --project <project>`.
 
@@ -106,7 +106,7 @@ Use this after a development run has finished: your own testing found a problem,
 - A dashed outer border marks a conditional step or loop. Hover over **conditional** to see the expression.
 - A box is a loop: its title says the maximum number of rounds, when it stops, and what happens when it runs out of rounds. The reflect step at the bottom runs only when the loop is exhausted and it is to ask you; it gives a proposal.
 - "×3 parallel" means three instances of the same step (for example 3 reviewers).
-- The graph is expanded for mdm with default inputs (mdm's development flow has the most steps). For another project, the project pack may drop some steps or change parameters (for example blog's review has only 1 reviewer), and project values in conditions may differ. Use `myorch expand flows/<flow>.yaml --project <project>` or the console **Flows** page to see the expansion for a given project. Open **Executor, condition and outputs of each step** below the graph to see the full expressions.
+- The graph is expanded for cookbook with default inputs (cookbook's development flow has the most steps). For another project, the project pack may drop some steps or change parameters (for example blog's review has only 1 reviewer), and project values in conditions may differ. Use `myorch expand flows/<flow>.yaml --project <project>` or the console **Flows** page to see the expansion for a given project. Open **Executor, condition and outputs of each step** below the graph to see the full expressions.
 
 ## Changing a flow
 

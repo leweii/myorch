@@ -5,9 +5,9 @@ Finds bugs in a project's existing code. All projects share this one flow. Each 
 It is observe-only: it writes only the daily report `docs/sweep/report.md`. It does not change code, does not push, does not start development and does not change the knowledge. To fix a problem it found, a person starts a separate [development](development.md) run. The difference from [review](review.md): review looks at a PR's change; sweep looks at code already on the main branch.
 
 ```sh
-uv run myorch run flows/sweep.yaml --project mdm                     # run once, audit depth defaults to standard
-uv run myorch run flows/sweep.yaml --project mdm -i depth=deep
-uv run myorch schedule add nightly-sweep-mdm --flow sweep --project mdm --cron '0 2 * * *'   # every night at 2:00
+uv run myorch run flows/sweep.yaml --project cookbook                     # run once, audit depth defaults to standard
+uv run myorch run flows/sweep.yaml --project cookbook -i depth=deep
+uv run myorch schedule add nightly-sweep-cookbook --flow sweep --project cookbook --cron '0 2 * * *'   # every night at 2:00
 ```
 
 Console: choose the project first, then the task **Find bugs**, and choose the audit depth. The first message is not needed.
@@ -26,7 +26,7 @@ Decided by `sweep:` in the project pack's `project.yaml` (see [7. Project packs]
 | `chunk` | How many files per run (1 to 200) | 20 |
 
 - The file list comes from `git ls-files`, sorted by path.
-- mdm and blog currently have no `sweep:`, so they look at the whole repository, 20 files per run. myorch looks only at `src/myorch`, `flows`, `tools` and `deploy` (not `src/myorch/ui/static/vendor/**`), 15 files per run.
+- cookbook and blog currently have no `sweep:`, so they look at the whole repository, 20 files per run. myorch looks only at `src/myorch`, `flows`, `tools` and `deploy` (not `src/myorch/ui/static/vendor/**`), 15 files per run.
 - sweep reads the configuration from the project pack snapshot. After changing `project.yaml`, run `uv run myorch project sync <project>`.
 - When the configuration selects no files at all, `pick` fails.
 

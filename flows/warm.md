@@ -13,7 +13,7 @@ Console: choose the project, then the task **Warm caches**. It has no inputs.
 
 ## When to run it
 
-- **On a new machine**, once per project, before the first development run. A new machine's shared caches are empty: every CI step then downloads all dependencies itself, and on a small host that alone can take longer than the step's time limit (2026-12-02, mdm on a 2-CPU server: 2,844 downloads, still resolving after 15 minutes).
+- **On a new machine**, once per project, before the first development run. A new machine's shared caches are empty: every CI step then downloads all dependencies itself, and on a small host that alone can take longer than the step's time limit (2026-12-02, cookbook on a 2-CPU server: 2,844 downloads, still resolving after 15 minutes).
 - **On a schedule**, weekly. A cache goes stale as the project's dependencies move on. A stale cache is never wrong: released versions do not change, and whatever is missing a build downloads into its own sandbox. It only gets slower, run by run. Each warm replaces the cache with one built from the current base branch, which also drops versions nothing uses any more.
 
 ## What each step does
@@ -34,4 +34,4 @@ Console: choose the project, then the task **Warm caches**. It has no inputs.
 - A fresh Gradle user home `shared/gradle/gen-<time>/`, with the sandboxes' Gradle settings but no read-only cache, so nothing stale is carried over: `./gradlew build -x test` resolves and compiles everything (main and test code, plugins, the Checkstyle, PMD and SpotBugs tools) without running tests, and fills the build cache.
 - Lock files are removed (a read-only dependency cache must have none), then `shared/gradle/caches` and `shared/gradle/wrapper` are switched to the new generation in one rename each (symlinks). The previous generation is kept for builds that started before the switch; older ones are deleted. A cache that is a plain directory (copied in by hand, or from before generations) becomes the oldest generation.
 - Build failures on the base branch do not fail the warm: what was downloaded is kept. No downloaded dependencies at all fails it.
-- Space: two generations, each roughly the size of one full build's cache (mdm: about 2 GB).
+- Space: two generations, each roughly the size of one full build's cache (cookbook: about 2 GB).

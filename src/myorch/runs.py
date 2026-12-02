@@ -1,6 +1,6 @@
 """What has run: records read from each run's Mandate, for listing runs and choosing what to learn from.
 
-Users think in projects and time ("everything mdm did since we last learned"), not in run
+Users think in projects and time ("everything cookbook did since we last learned"), not in run
 ids. The Mandate (`.myorch/mandate.json`, written once when a run starts) already records the
 project, flow, initiator and start time, so it is the source; the engine only adds the status.
 """

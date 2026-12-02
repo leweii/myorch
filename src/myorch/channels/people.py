@@ -163,10 +163,15 @@ class Directory:
         """Everyone, for the admin page: accounts, where they come from, admin, projects, last seen."""
         db, cfg = self._db_people(), self.config()
         seen = dict(self.store._q("SELECT person, MAX(seen) FROM sessions GROUP BY person"))
+        pins = {p: (i, n, bool(a)) for p, i, n, a in self.store._q("SELECT person, id, name, avatar IS NOT NULL FROM github")}
+        tokens = dict(self.store._q("SELECT person, COUNT(*) FROM tokens GROUP BY person"))
         out = []
         for person, accounts in sorted(cfg.identities.items()):
             row = db.get(person, {})
+            gid, gname, avatar = pins.get(person, (None, "", False))
             out.append({"person": person, "github": accounts.get("github", ""), "slack": accounts.get("slack", ""),
+                        "former": accounts.get("former", ""), "github_id": gid, "github_name": gname or "", "avatar": avatar,
+                        "display_name": self.store.profile(person).get("display_name", ""), "tokens": tokens.get(person, 0),
                         "admin": self.is_admin(person), "env_admin": person in self.env_admins,
                         "in_file": person in self.file_cfg.identities, "on_page": person in db,
                         "invited_by": row.get("invited_by", ""), "invited_at": row.get("invited_at", 0),

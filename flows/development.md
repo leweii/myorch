@@ -1,6 +1,6 @@
 # development
 
-The development flow: from one requirement to a pushed branch. All projects share this one flow. In one session it writes the requirements, the technical design and the code changes. The change then goes through review, a risk verdict and human approval. Finally the approved commit is pushed to this run's branch. With the project setting `open_pr` (mdm), `deliver` then opens the pull request and the console shows its link; otherwise a person opens it. myorch never merges: a person decides on merging. Before approval the change does not leave the sandbox and nothing is pushed. A project with `auto_publish` (blog) has no approval: the reviewed commit is pushed to the run's branch and to the base branch.
+The development flow: from one requirement to a pushed branch. All projects share this one flow. In one session it writes the requirements, the technical design and the code changes. The change then goes through review, a risk verdict and human approval. Finally the approved commit is pushed to this run's branch. With the project setting `open_pr` (cookbook), `deliver` then opens the pull request and the console shows its link; otherwise a person opens it. myorch never merges: a person decides on merging. Before approval the change does not leave the sandbox and nothing is pushed. A project with `auto_publish` (blog) has no approval: the reviewed commit is pushed to the run's branch and to the base branch.
 
 The differences between projects are all in the project pack; you do not pick them when you start a run (see [Differences by project](#differences-by-project)):
 
@@ -11,17 +11,17 @@ The differences between projects are all in the project pack; you do not pick th
 - The project's own prompt rules (`prompts/develop.md`, `review.md`, `verify.md`, `fix.md`, `risk.md`). At expansion their text is appended verbatim to the prompt of the matching step.
 
 ```sh
-uv run myorch run flows/development.yaml --project mdm -i ticket=18700
-uv run myorch run flows/development.yaml --project mdm -i ticket=18700 -i task="Backend API only; the frontend gets its own ticket"
+uv run myorch run flows/development.yaml --project cookbook -i ticket=18700
+uv run myorch run flows/development.yaml --project cookbook -i ticket=18700 -i task="Backend API only; the frontend gets its own ticket"
 uv run myorch run flows/development.yaml --project blog -i task="Add a word count to article pages"
 uv run myorch run flows/development.yaml --project myorch -i task="..." -i incident=development-1a2b3c4d
-uv run myorch run flows/development.yaml --project mdm -i from_run=<previous run ID> -i task="Found in testing: bulk import does not validate"
-uv run myorch run flows/development.yaml --project mdm -i ticket=18700 -i at=<the PR's merge-base> -i ticket_as_of=2026-10-01T08:00:00Z
+uv run myorch run flows/development.yaml --project cookbook -i from_run=<previous run ID> -i task="Found in testing: bulk import does not validate"
+uv run myorch run flows/development.yaml --project cookbook -i ticket=18700 -i at=<the PR's merge-base> -i ticket_as_of=2026-10-01T08:00:00Z
 ```
 
 Console: pick the project first, then the task **Development**. The form shows only the fields this project uses.
 
-- Projects with Jira (mdm): fill in the ticket number (`MD-18700` or `18700`). The first message is an optional note: write the key points and constraints that are not in the ticket.
+- Projects with Jira (cookbook): fill in the ticket number (`MD-18700` or `18700`). The first message is an optional note: write the key points and constraints that are not in the ticket.
 - Projects without Jira (blog, myorch): the first message is the requirement. It is required and can span several lines.
 - myorch: when the platform had a problem in some run, put that run's ID in **Run with the problem**. When a local Claude Code session finds a platform problem, it also starts the run with the channel tool `start`, and the first message describes what was seen and a first analysis.
 
@@ -29,18 +29,18 @@ The first line of the message becomes `task`. The full text is written to `docs/
 
 <!-- flow-graph -->
 
-The graph above is expanded for mdm, which has the most steps. blog and myorch have no `fetch-ticket` and none of the four takeaway steps. blog's review loop has only 1 reviewer and no `security`.
+The graph above is expanded for cookbook, which has the most steps. blog and myorch have no `fetch-ticket` and none of the four takeaway steps. blog's review loop has only 1 reviewer and no `security`.
 
 ## What each step does
 
 | Step | What it does | Artifacts |
 |---|---|---|
 | `sync-master` | Clones or updates the repository, force-aligns with `origin/<base>`, initializes submodules. The first clone goes through the mirror repository in the project's shared directory; after that only increments are fetched ([`lib/sync-base.yaml`](lib/sync-base.yaml)) | `outputs.base_sha` |
-| `checkout-branch` | Creates this run's branch. The branch name comes from the project pack's `branch` (mdm: `MD-<ticket number>-myorch-<run ID>`; blog and myorch: `myorch/<run ID>`). Runs the project's `setup.sh`. With the project's `media`, clones that repository's `paths` into `/sandbox/workspace/media` (continuing: carries over the previous run's unpushed files there). When continuing, it switches to the previous run's branch; when replaying, to `at`. See the two sections below | `outputs.branch`, `outputs.since` |
+| `checkout-branch` | Creates this run's branch. The branch name comes from the project pack's `branch` (cookbook: `MD-<ticket number>-myorch-<run ID>`; blog and myorch: `myorch/<run ID>`). Runs the project's `setup.sh`. With the project's `media`, clones that repository's `paths` into `/sandbox/workspace/media` (continuing: carries over the previous run's unpushed files there). When continuing, it switches to the previous run's branch; when replaying, to `at`. See the two sections below | `outputs.branch`, `outputs.since` |
 | `fetch-ticket` | Only when the project has Jira. Reads the ticket with the Jira REST API (read-only), writes it as `docs/external/ticket.md`, downloads screenshots. See "Reading the ticket" | `docs/external/ticket.md`, `docs/external/attachments/` |
 | `develop` | Does it all in one session: writes the requirements document, writes the technical design, asks all questions that need a human decision at once, changes the code, runs the checks, writes the implementation record, commits once. See "develop" | `docs/requirements.md`, `docs/design.md`, `docs/implementation.md`, one commit |
 | `review-fix` loop | `ci` (the project's `checks.sh`) → `review` (count per project) and `security` in parallel → `verify` checks the findings and computes `blocking` → `fix` (only when `blocking > 0`) → `pack-choose`, `pack-apply` (only when `fix` proposed project pack changes). The number of rounds and what happens when they run out depend on the project. See "The review loop" | `docs/ci/round-N.md`, `docs/review/round-N/` |
-| `takeaway-trail` | Only with `flows.development.takeaway` (mdm). Host action: writes the run's history so far to `docs/takeaway/trail.json` | `trail.json` |
+| `takeaway-trail` | Only with `flows.development.takeaway` (cookbook). Host action: writes the run's history so far to `docs/takeaway/trail.json` | `trail.json` |
 | `takeaway` | Same condition. Read-only agent: writes the task info `task.md` and the lessons `takeaway.md` | `docs/takeaway/task.md`, `takeaway.md` |
 | `takeaway-redact` | Same condition. Host action: deletes lines that look like secrets from the two files | |
 | `takeaway-commit` | Same condition. Commits the two files to the repository at `myorch/<date>-<run ID>/` | one commit |
@@ -111,12 +111,12 @@ Why one step: when these were separate, every handoff lost information. The step
 
 ## Reading the ticket
 
-- **Condition**: the project sets `jira.url` (mdm: `example.atlassian.net`, prefix `MD`) and a ticket number is given. When only digits are given, the project's prefix (`jira.key`) is added. Projects without Jira have no ticket input and no `fetch-ticket` step.
-- **Read-only**: the credentials are the project's Jira provider (mdm: `jira-mdm`). The egress rules allow only reading tickets, reading attachment content, and `/myself`. The sandbox holds only a placeholder; the gateway swaps in the real token.
+- **Condition**: the project sets `jira.url` (cookbook: `example.atlassian.net`, prefix `MD`) and a ticket number is given. When only digits are given, the project's prefix (`jira.key`) is added. Projects without Jira have no ticket input and no `fetch-ticket` step.
+- **Read-only**: the credentials are the project's Jira provider (cookbook: `jira-cookbook`). The egress rules allow only reading tickets, reading attachment content, and `/myself`. The sandbox holds only a placeholder; the gateway swaps in the real token.
 - **Content**: title, type, status, priority, reporter, assignee, labels, components, parent ticket, linked tickets, description, subtasks, attachment list, comments. The file states at the top that it is external data.
 - **Screenshots**: only image attachments are downloaded, at most 10, each at most 5 MB, saved to `docs/external/attachments/<id>-<file name>`. The "Attachments" section of `ticket.md` lists the paths, and `develop` opens them with Read. `!file name!` in the description refers to these images. Other attachments are listed by name only. A failed download does not affect the run. The console's **Docs** tab also shows these images.
 - **Comments**: `ticket_comments` defaults to `all`. With `none`, comments are left out and only the description is used (for evals: the requirement should be in the ticket, not depend on comments).
-- **MCP fallback**: when `fetch-ticket` did not run (the project has no `jira.url`) and the run has an MCP knowledge source that can read tickets, `develop` first reads the ticket via MCP and writes the same `docs/external/ticket.md`, noting the source at the top. If it cannot read it, it says so in the summary and continues from the original request. mdm does not attach the Atlassian MCP by default at the moment.
+- **MCP fallback**: when `fetch-ticket` did not run (the project has no `jira.url`) and the run has an MCP knowledge source that can read tickets, `develop` first reads the ticket via MCP and writes the same `docs/external/ticket.md`, noting the source at the top. If it cannot read it, it says so in the summary and continues from the original request. cookbook does not attach the Atlassian MCP by default at the moment.
 
 ## The review loop
 
@@ -150,7 +150,7 @@ Only files under `guide/`, `checks.sh`, `checks.env` and `setup.sh` can be chang
 
 ## Task info and takeaway
 
-Only when the project sets `flows.development.takeaway: true` (currently only mdm): putting a `myorch/` directory in the repository needs the project's consent. After the review loop and before the risk verdict, four steps commit this run's task info and lessons to the repository.
+Only when the project sets `flows.development.takeaway: true` (currently only cookbook): putting a `myorch/` directory in the repository needs the project's consent. After the review loop and before the risk verdict, four steps commit this run's task info and lessons to the repository.
 
 - **Committed on the branch**: `takeaway-commit` copies `task.md` and `takeaway.md` to `repo/myorch/<date>-<run ID>/` (the date is the day the run started), commits only this directory, with the fixed commit message `Add myorch task and takeaway for <run ID>`. When the content has not changed, it does not commit again. It is visible at approval, is in the PR after the push, and reaches the base branch after merging; [learn](learn.md) reads it from there.
 - **Not blocking**: all four steps have `on_failed: skip`. A failure records a failure event, counts as skipped, and the flow goes on. Each step runs only when the previous one produced output, so stale or half-written files are never committed (`takeaway-trail` empties both files first).
@@ -180,7 +180,7 @@ min(approvers registered for the project, max(risk-rules count, min(classify-ris
 ```
 
 - All three projects currently register only one approver, so the number is at most 1.
-  - mdm: the core-ng template's default is 1. Database migrations, interface modules, build and dependencies, CI and deployment, environment config, entity field annotations and destructive SQL need 2. mdm's protos submodule needs 2 and spec documents need 1. So every run needs exactly 1.
+  - cookbook: the core-ng template's default is 1. Database migrations, interface modules, build and dependencies, CI and deployment, environment config, entity field annotations and destructive SQL need 2. cookbook's protos submodule needs 2 and spec documents need 1. So every run needs exactly 1.
   - blog: `default: 1`, but with `auto_publish` the gate is skipped: the number is computed and shown, it does not gate.
   - myorch: `default: 0`; the platform's boundaries (code for sandbox, credentials, profiles, deployment, scheduling and approval) need 2. When both judgments give 0 (for example only docs changed), approval passes automatically and `deliver` pushes the branch right away. Only the branch is pushed; merging and deployment are done by a person.
 - The person who started the run must be one of the approvers (`require_initiator`). An agent's approval does not count.
@@ -197,7 +197,7 @@ Defined in [`lib/deliver.yaml`](lib/deliver.yaml).
 - Pushes the branch (normal push, no force push). Does not call the GitHub API and does not open a PR.
 - Writes `docs/delivery.md`: title and ticket, what changed (taken from "Changes" in the implementation record), how it was verified (check results, acceptance criteria table), number of review rounds and unresolved problems, commits that were not reviewed, the risk verdict and the places to check, how to undo.
 - `outputs.delivery` carries the branch, base, commit, title, ticket, the delivery note and the repository's PR template. The `run_finished` event carries it, and the console and Slack use it to tell you which branch was pushed.
-- With `flows.development.open_pr` (mdm): after the push, opens the pull request with `gh api` (title: the delivery title; body: the delivery note, then the repository's PR template, then a hidden `<!-- myorch-pr run=… -->` marker; head: the run's branch; base: the project's base). If the branch already has an open PR (a run continued with `from_run`), that PR is reused and the push updates it. The link is output as `pr_url`: the console shows "PR opened" in the run's conversation, the `pr_opened` and `run_finished` events carry it, and the run list has it. If opening the PR fails, the step fails after the push; "Re-run failed steps" pushes again (nothing changes) and retries the PR. Without `open_pr`, you open the PR.
+- With `flows.development.open_pr` (cookbook): after the push, opens the pull request with `gh api` (title: the delivery title; body: the delivery note, then the repository's PR template, then a hidden `<!-- myorch-pr run=… -->` marker; head: the run's branch; base: the project's base). If the branch already has an open PR (a run continued with `from_run`), that PR is reused and the push updates it. The link is output as `pr_url`: the console shows "PR opened" in the run's conversation, the `pr_opened` and `run_finished` events carry it, and the run list has it. If opening the PR fails, the step fails after the push; "Re-run failed steps" pushes again (nothing changes) and retries the PR. Without `open_pr`, you open the PR.
 
 ## Continue (from_run)
 
@@ -229,7 +229,7 @@ There is only this one flow. Before 2026-11-10 each project had its own copy (`c
 - **`prompts/<slot>.md`**: the slots are `develop`, `review`, `verify`, `fix`, `risk`. The template's comes first, then the project's, appended verbatim to the prompt of the matching step. The mandate's snapshot shows the assembled prompt. A file name that is not one of these slots is an error.
 - **`if:` in the flow**: drops steps and inputs per project. `fetch-ticket`, the ticket input and the replay inputs depend on `project.jira.url`; the four takeaway steps on `flows.development.takeaway`; the `incident` input on `flows.development.incident`. Dropped inputs do not show in the form and keep their defaults.
 
-| | mdm | blog | myorch |
+| | cookbook | blog | myorch |
 |---|---|---|---|
 | Jira | Yes: ticket required, `fetch-ticket`, replay inputs | No: the first message is the requirement | No: the first message is the requirement |
 | review | Default: 3 reviewers, security, 3 rounds, asks you when out of rounds | 1 reviewer, no security, 1 round, accepts when out of rounds | Default |

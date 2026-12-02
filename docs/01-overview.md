@@ -70,7 +70,7 @@ myorch-knowledge/
 ├── README.md
 ├── _templates/core-ng/      Template for similar projects: Core-NG Java projects
 ├── blog/                    Personal blog leweii/leweii.github.io
-├── mdm/                     Company repository example-org/master-data-management, extends core-ng
+├── cookbook/                     Company repository example-org/master-data-management, extends core-ng
 └── myorch/                  myorch itself (leweii/myorch)
 ```
 
@@ -88,8 +88,8 @@ Files in each project directory (template directories are the same):
 | `risk-rules.yaml` | Which changed paths need how many approvers | The `risk-rules` step |
 | `security.md` | What the security review focuses on | The `security` reviewer |
 | `policy.yaml` | OpenShell network policy for steps that need network access | runner |
-| `sources/` | Knowledge sources registered for this project (mdm has them) | Knowledge source mounting. Not in snapshots |
-| `providers/` | This project's provider profiles (mdm's private dependency source) | compose's `providers` service imports them into the gateway. Not in snapshots |
+| `sources/` | Knowledge sources registered for this project (cookbook has them) | Knowledge source mounting. Not in snapshots |
+| `providers/` | This project's provider profiles (cookbook's private dependency source) | compose's `providers` service imports them into the gateway. Not in snapshots |
 | `e2e/` | End-to-end test cases and scripts (blog) | `lib/e2e.yaml` |
 | `image/` | Dockerfile and build script for the development image | You build it by hand. Not in snapshots |
 

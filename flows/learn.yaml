@@ -4,11 +4,11 @@
 # was continued on its branch (what was missed); postmortem conclusions. The user picks which
 # proposals to adopt; they are written back to the project pack (guide/, checks.sh).
 #
-#   uv run myorch run flows/learn.yaml --project mdm
+#   uv run myorch run flows/learn.yaml --project cookbook
 #
 # Without -i runs, the CLI picks the project's finished development and review runs since its last
 # learn run (at most 20) and prints them; -i runs=<id>,<id> chooses by hand (`myorch list
-# --project mdm` shows what there is).
+# --project cookbook` shows what there is).
 #
 # The CLI / console also write docs/learn/trail.json (myorch/trail.py): what the event log knows
 # about those runs (answers, change requests, rejections, failures, resumes), and

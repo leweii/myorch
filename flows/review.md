@@ -5,7 +5,7 @@ PR review: one round of AI review on an existing PR (including PRs written by pe
 The review loop it uses is the same fragment as in [development](development.md), [`lib/review-loop.yaml`](lib/review-loop.yaml), but it runs only 1 round, does not fix, and ends normally even when there are blocking problems. The project's `prompts/review.md` and `verify.md` are spliced in the same way (for example the `*-interface` checks of core-ng projects, and the blog's writing rules and accidental-publication checks).
 
 ```sh
-uv run myorch run flows/review.yaml --project mdm -i pr=13                # default standard
+uv run myorch run flows/review.yaml --project cookbook -i pr=13                # default standard
 uv run myorch run flows/review.yaml --project blog -i pr=13 -i depth=deep
 ```
 
@@ -15,7 +15,7 @@ The review depth (`depth`) decides the number of reviewers, their model, and whe
 
 <!-- flow-graph -->
 
-The graph above is expanded for mdm. mdm and myorch do not set `e2e.image` and have no `e2e` block; blog does.
+The graph above is expanded for cookbook. cookbook and myorch do not set `e2e.image` and have no `e2e` block; blog does.
 
 ## What each step does
 

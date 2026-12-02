@@ -449,6 +449,19 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         return JSONResponse({"people": directory.people(project_names()), "projects": project_names(), "you": svc.user,
                              "note": note, "managed": directory.managed, "url": os.environ.get("MYORCH_PUBLIC_URL", "")})
 
+    async def admin_avatar(req: Request) -> Response:
+        """A person's GitHub picture for the admin page (kept at their sign-in; admins only)."""
+        if (denied := admin_only()) is not None:
+            return denied
+        from myorch.attachments import sniff_image
+        from myorch.channels.auth import AVATAR_TYPES
+
+        data = directory.store.avatar(req.path_params["person"]) if directory is not None else None
+        if not data:
+            return err("No picture.", 404)
+        return Response(data, media_type=AVATAR_TYPES[sniff_image(data) or "png"],
+                        headers={"content-security-policy": "sandbox", "cache-control": "private, max-age=300"})
+
     def admin_fields(b: dict, invite: bool) -> dict:
         """The admin page's fields, typed: strings, a dict of project roles, admin only when exactly true."""
         from myorch.channels.people import PeopleError
@@ -526,6 +539,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         Route("/api/flowdefs/{flow}", flowdefs_graph),
         Route("/api/admin/people", admin_people, methods=["GET", "POST"]),
         Route("/api/admin/people/{person}", admin_person, methods=["POST"]),
+        Route("/api/admin/people/{person}/avatar", admin_avatar),
         Route("/api/admin/people/{person}/{op:str}", admin_person, methods=["POST"]),
         Mount("/static", app=StaticFiles(directory=STATIC)),
     ]

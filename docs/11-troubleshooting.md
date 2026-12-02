@@ -92,7 +92,7 @@
 |---|---|
 | `--input expects KEY=VALUE` | `-i` must be followed by `name=value` |
 | `Flow X is only for projects ...; --project must be one of them` | The flow file's `projects:` limits the projects. Add the right `--project` |
-| `Fill in first: <field name>` | A required input of the flow is missing. For example, mdm's development needs `-i ticket=18700` |
+| `Fill in first: <field name>` | A required input of the flow is missing. For example, cookbook's development needs `-i ticket=18700` |
 | `project X needs inputs: ticket (-i ticket=...)` | The project requires this input. Add it, or fill it in in the console |
 | `project 'X' not found: create ...` | The project pack directory does not exist. Check the name, or the directory `--knowledge` points to |
 | `{{project.x}}` is used without `--project`, or `... which depends on the project: run it with --project <name>` | Add `--project <name>`. Shared flows are trimmed per project (`if:`), so the project must be known |

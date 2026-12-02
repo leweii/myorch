@@ -5,8 +5,8 @@ Analyses a problem that already got into the project's code: finds the commit th
 It only analyses and does not change project code; to fix the bug, use [development](development.md). The only things it changes outside are the local `myorch-knowledge` (the proposals you adopt) and the local eval set (`myorch-data/evals/cases/`). The difference from [learn](learn.md): learn looks for patterns across a batch of runs; postmortem works backwards from one concrete problem. learn later reads postmortem's conclusions too.
 
 ```sh
-uv run myorch run flows/postmortem.yaml --project mdm -i commit=<fix or revert commit>
-uv run myorch run flows/postmortem.yaml --project mdm -i bad=<commit that introduced the problem>
+uv run myorch run flows/postmortem.yaml --project cookbook -i commit=<fix or revert commit>
+uv run myorch run flows/postmortem.yaml --project cookbook -i bad=<commit that introduced the problem>
 ```
 
 Console: choose the project first, then the task **Postmortem**, and fill in one of **Fix or revert commit** or **Commit that introduced the problem**. The first message can describe the problem's symptoms and impact, or stay empty. If you write one, it is stored as `docs/external/request.md`, and analyze reads it.

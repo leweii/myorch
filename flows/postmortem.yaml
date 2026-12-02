@@ -2,8 +2,8 @@
 # have stopped it, propose knowledge changes, and turn the change into an eval case. It changes no
 # project code (fixing is development's job).
 #
-#   uv run myorch run flows/postmortem.yaml --project mdm -i commit=<fix or revert commit>
-#   uv run myorch run flows/postmortem.yaml --project mdm -i bad=<the commit that brought it in>
+#   uv run myorch run flows/postmortem.yaml --project cookbook -i commit=<fix or revert commit>
+#   uv run myorch run flows/postmortem.yaml --project cookbook -i bad=<the commit that brought it in>
 #
 # commit: a revert (the reverted commit is the bad one) or a fix (the lines it changes are blamed);
 # bad: the bad commit itself, when known. One of the two is required. The CLI and the console fill

@@ -87,7 +87,7 @@ Without compose, you can also open three terminals on the host: `temporal server
 Each project names the provider it uses in `providers.github` of `project.yaml`. Write the credentials into `deploy/secrets/providers.yaml`, then run `docker compose -f deploy/compose.yaml run --rm providers`:
 
 ```yaml
-github_profiles: [blog, mdm, myorch]   # generate a GitHub profile for each of these projects that allows only its own repository
+github_profiles: [blog, cookbook, myorch]   # generate a GitHub profile for each of these projects that allows only its own repository
 providers:
   github-blog:                         # the value of providers.github
     type: github-blog                  # github-<project>, i.e. the generated profile
@@ -103,12 +103,12 @@ Current providers:
 |---|---|---|---|
 | `claude` | Your Claude subscription (`claude setup-token`, type `claude-code-oauth`), or a GCP service account (Vertex AI, type `claude-code-vertex`, plus `MYORCH_VERTEX_PROJECT`) | Claude API, or Vertex AI's `aiplatform.googleapis.com` | All agent steps. The name must be `claude` |
 | `github-blog` | You, `leweii` | Only `leweii/leweii.github.io` | blog |
-| `github-mdm` | You, `leweii` | mdm's repository; submodule repositories read-only | mdm |
+| `github-cookbook` | You, `leweii` | cookbook's repository; submodule repositories read-only | cookbook |
 | `github-myorch` | You, `leweii` | Only `leweii/myorch` | myorch |
 | `github-knowingyou-english` | You, `leweii` | Only `leweii/knowingyou-english-learning` | knowingyou-english |
 | `github-knowingyou-voice` | You, `leweii` | Only `leweii/knowingyou-voice-record` | knowingyou-voice |
-| `azure-artifacts` | The company's private Maven / npm feed (PAT, Packaging Read only) | Private dependency feed | mdm (`providers.artifacts`) |
-| `jira-mdm`, `atlassian-mcp` | Your own Atlassian API token | Jira read-only, Atlassian MCP read-only | mdm (reading tickets, knowledge sources) |
+| `azure-artifacts` | The company's private Maven / npm feed (PAT, Packaging Read only) | Private dependency feed | cookbook (`providers.artifacts`) |
+| `jira-cookbook`, `atlassian-mcp` | Your own Atlassian API token | Jira read-only, Atlassian MCP read-only | cookbook (reading tickets, knowledge sources) |
 
 The generated rules allow clone, fetch, push, API reads and PR creation for this repository (myorch does not open PRs now). Submodules are read-only. Posting comments is not allowed. For a read-only project, add `--read-only` to `myorch project github-profile`.
 
@@ -123,7 +123,7 @@ The build scripts are in the project pack's `image/`. Run them from `myorch-know
 
 ```sh
 _templates/core-ng/image/build.sh               # myorch-dev-core-ng:latest (JDK 21, Node 22, yarn, gh)
-mdm/image/build.sh                              # myorch-dev-mdm:latest (adds JDK 25, Node 24, pnpm 9 on top of core-ng)
+cookbook/image/build.sh                              # myorch-dev-cookbook:latest (adds JDK 25, Node 24, pnpm 9 on top of core-ng)
 blog/image/build.sh <path to the blog repository>     # myorch-dev-blog:latest and myorch-e2e-blog:latest
 myorch/image/build.sh <path to the myorch repository> # myorch-dev-myorch:latest (dependencies from uv.lock)
 _templates/swift-apple/image/build.sh [swift version]  # myorch-dev-swift-apple:latest (swift-frontend for a syntax parse; knowingyou-english, knowingyou-voice)

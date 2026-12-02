@@ -728,7 +728,7 @@ Docker volume myorch-artifacts   ④ Runtime files: workspaces, snapshots, cache
 ├── README.md
 ├── _templates/core-ng/      Template for similar projects: Core-NG Java projects
 ├── blog/                    Personal blog leweii/leweii.github.io
-├── mdm/                     Company repository example-org/master-data-management, extends core-ng
+├── cookbook/                     Company repository example-org/master-data-management, extends core-ng
 └── myorch/                  myorch itself (leweii/myorch)
 </code></pre>
 <p>Global knowledge sources are registered in <code>_sources/&lt;name&gt;.yaml</code>. This directory does not exist yet.</p>
@@ -784,12 +784,12 @@ Docker volume myorch-artifacts   ④ Runtime files: workspaces, snapshots, cache
 </tr>
 <tr>
 <td><code>sources/</code></td>
-<td>Knowledge sources registered for this project (mdm has them)</td>
+<td>Knowledge sources registered for this project (cookbook has them)</td>
 <td>Knowledge source mounting. Not in snapshots</td>
 </tr>
 <tr>
 <td><code>providers/</code></td>
-<td>This project's provider profiles (mdm's private dependency source)</td>
+<td>This project's provider profiles (cookbook's private dependency source)</td>
 <td>compose's <code>providers</code> service imports them into the gateway. Not in snapshots</td>
 </tr>
 <tr>
@@ -1861,7 +1861,7 @@ Docker volume myorch-artifacts   ④ Runtime files: workspaces, snapshots, cache
 <tr>
 <td>Jira (<code>example.atlassian.net</code>)</td>
 <td>Steps with the <code>ticket-read</code> profile (read tickets and attachments)</td>
-<td>OpenShell injects the provider <code>jira-mdm</code>. The rules allow only reads</td>
+<td>OpenShell injects the provider <code>jira-cookbook</code>. The rules allow only reads</td>
 </tr>
 <tr>
 <td>Atlassian MCP (<code>mcp.atlassian.com</code>)</td>
@@ -2624,7 +2624,7 @@ channels.yaml            Identity mapping (who is which account on which platfor
 .dg .data b,.df .data b{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:13px;font-weight:500}
 .dg .red,.df .red{background:var(--d-danger-soft);box-shadow:0 0 0 1.5px var(--d-danger)}
 </style>
-<div class="df"><div class="c stage you"><div><b>deploy/secrets/providers.yaml</b><span>file on the host · not in git</span></div><div style="font-size:12.5px;color:var(--d-text)">The compose providers service (deploy/provision.py) reads it and passes each value to the gateway as <code>--credential KEY</code> through the subprocess's environment. No value appears on a command line.</div><span class="badge n">real tokens</span></div><div class="down "><i></i><span>on every docker compose up</span></div><div class="c stage green"><div><b>OpenShell gateway</b><span>control plane</span></div><div style="font-size:12.5px;color:var(--d-text)">Stores the real tokens.</div><span class="badge k">has real tokens</span></div><div class="down "><i></i><span>when a sandbox is created</span></div><div class="c stage "><div><b>myorch worker</b><span>also the console and CLI</span></div><div style="font-size:12.5px;color:var(--d-text)">Passes only provider names, e.g. claude, github-mdm.</div><span class="badge n">names only</span></div><div class="down "><i></i><span></span></div><div class="c stage red"><div><b>workload container</b><span>agent process</span></div><div style="font-size:12.5px;color:var(--d-text)">Env vars hold only placeholders. The container has no network. seccomp intercepts requests and hands them to the supervisor over a Unix socket.</div><span class="badge x">placeholders only</span></div><div class="down g"><i></i><span>Unix socket</span></div><div class="c stage blue"><div><b>supervisor container</b><span>trusted side</span></div><div style="font-size:12.5px;color:var(--d-text)">Checks that policy allows this host and path → replaces placeholders with real tokens → opens the connection and forwards.</div><span class="badge k">has real tokens</span></div><div class="down g"><i></i><span>policy-allowed egress</span></div><div class="c "><b>Request target</b><span>policy-allowed hosts</span></div></div>
+<div class="df"><div class="c stage you"><div><b>deploy/secrets/providers.yaml</b><span>file on the host · not in git</span></div><div style="font-size:12.5px;color:var(--d-text)">The compose providers service (deploy/provision.py) reads it and passes each value to the gateway as <code>--credential KEY</code> through the subprocess's environment. No value appears on a command line.</div><span class="badge n">real tokens</span></div><div class="down "><i></i><span>on every docker compose up</span></div><div class="c stage green"><div><b>OpenShell gateway</b><span>control plane</span></div><div style="font-size:12.5px;color:var(--d-text)">Stores the real tokens.</div><span class="badge k">has real tokens</span></div><div class="down "><i></i><span>when a sandbox is created</span></div><div class="c stage "><div><b>myorch worker</b><span>also the console and CLI</span></div><div style="font-size:12.5px;color:var(--d-text)">Passes only provider names, e.g. claude, github-cookbook.</div><span class="badge n">names only</span></div><div class="down "><i></i><span></span></div><div class="c stage red"><div><b>workload container</b><span>agent process</span></div><div style="font-size:12.5px;color:var(--d-text)">Env vars hold only placeholders. The container has no network. seccomp intercepts requests and hands them to the supervisor over a Unix socket.</div><span class="badge x">placeholders only</span></div><div class="down g"><i></i><span>Unix socket</span></div><div class="c stage blue"><div><b>supervisor container</b><span>trusted side</span></div><div style="font-size:12.5px;color:var(--d-text)">Checks that policy allows this host and path → replaces placeholders with real tokens → opens the connection and forwards.</div><span class="badge k">has real tokens</span></div><div class="down g"><i></i><span>policy-allowed egress</span></div><div class="c "><b>Request target</b><span>policy-allowed hosts</span></div></div>
 </div>
 
 <p>Diagram file: <a href="diagrams/credential-flow.html">diagrams/credential-flow.html</a>.</p>
@@ -2700,7 +2700,7 @@ channels.yaml            Identity mapping (who is which account on which platfor
   tools/                 Helper commands installed by myorch init, mounted at /sandbox/bin
   projects/&lt;project&gt;/&lt;hash&gt;/  Project pack snapshots written by myorch project sync and project-apply (read-only, one directory per version).
                          projects/&lt;project&gt;/.version is the latest version; new runs use it. The latest 3 versions and versions written within 30 days are kept
-  shared/&lt;project&gt;/&lt;n&gt;/  Directories shared across runs (for example the Gradle cache, mdm's bare mirror)
+  shared/&lt;project&gt;/&lt;n&gt;/  Directories shared across runs (for example the Gradle cache, cookbook's bare mirror)
   knowledge/&lt;name&gt;/&lt;hash&gt;/  Knowledge source snapshots (read-only, the latest 5 versions of each knowledge source are kept)
   runs/&lt;run_id&gt;/         Each run's workspace
   jobs/&lt;key&gt;/            Inputs and outputs of one-off sandbox jobs
@@ -3259,7 +3259,7 @@ docker compose -f deploy/compose.yaml logs providers                 # look here
 <h2 id="04-setup--44-optional-configuration">4.4 Optional configuration</h2>
 <h3 id="04-setup--github-credentials-for-a-project">GitHub credentials for a project</h3>
 <p>Each project names the provider it uses in <code>providers.github</code> of <code>project.yaml</code>. Write the credentials into <code>deploy/secrets/providers.yaml</code>, then run <code>docker compose -f deploy/compose.yaml run --rm providers</code>:</p>
-<pre><code class="language-yaml">github_profiles: [blog, mdm, myorch]   # generate a GitHub profile for each of these projects that allows only its own repository
+<pre><code class="language-yaml">github_profiles: [blog, cookbook, myorch]   # generate a GitHub profile for each of these projects that allows only its own repository
 providers:
   github-blog:                         # the value of providers.github
     type: github-blog                  # github-&lt;project&gt;, i.e. the generated profile
@@ -3291,10 +3291,10 @@ providers:
 <td>blog</td>
 </tr>
 <tr>
-<td><code>github-mdm</code></td>
+<td><code>github-cookbook</code></td>
 <td>You, <code>leweii</code></td>
-<td>mdm's repository; submodule repositories read-only</td>
-<td>mdm</td>
+<td>cookbook's repository; submodule repositories read-only</td>
+<td>cookbook</td>
 </tr>
 <tr>
 <td><code>github-myorch</code></td>
@@ -3318,13 +3318,13 @@ providers:
 <td><code>azure-artifacts</code></td>
 <td>The company's private Maven / npm feed (PAT, Packaging Read only)</td>
 <td>Private dependency feed</td>
-<td>mdm (<code>providers.artifacts</code>)</td>
+<td>cookbook (<code>providers.artifacts</code>)</td>
 </tr>
 <tr>
-<td><code>jira-mdm</code>, <code>atlassian-mcp</code></td>
+<td><code>jira-cookbook</code>, <code>atlassian-mcp</code></td>
 <td>Your own Atlassian API token</td>
 <td>Jira read-only, Atlassian MCP read-only</td>
-<td>mdm (reading tickets, knowledge sources)</td>
+<td>cookbook (reading tickets, knowledge sources)</td>
 </tr>
 </tbody>
 </table>
@@ -3337,7 +3337,7 @@ providers:
 <h3 id="04-setup--project-development-images">Project development images</h3>
 <p>The build scripts are in the project pack's <code>image/</code>. Run them from <code>myorch-knowledge/</code>, after building <code>openshell-claude-code:latest</code> first:</p>
 <pre><code class="language-sh">_templates/core-ng/image/build.sh               # myorch-dev-core-ng:latest (JDK 21, Node 22, yarn, gh)
-mdm/image/build.sh                              # myorch-dev-mdm:latest (adds JDK 25, Node 24, pnpm 9 on top of core-ng)
+cookbook/image/build.sh                              # myorch-dev-cookbook:latest (adds JDK 25, Node 24, pnpm 9 on top of core-ng)
 blog/image/build.sh &lt;path to the blog repository&gt;     # myorch-dev-blog:latest and myorch-e2e-blog:latest
 myorch/image/build.sh &lt;path to the myorch repository&gt; # myorch-dev-myorch:latest (dependencies from uv.lock)
 _templates/swift-apple/image/build.sh [swift version]  # myorch-dev-swift-apple:latest (swift-frontend for a syntax parse; knowingyou-english, knowingyou-voice)
@@ -3692,7 +3692,7 @@ uv run lint-imports    # checks the layer dependencies
 </tr>
 <tr>
 <td><code>--project</code></td>
-<td>Project pack name. Required when the flow uses <code>{{project.x}}</code> or <code>if:</code> (all current software development flows do). If the flow file has <code>projects:</code>, it must be one of them. The inputs the project requires are checked (for example mdm requires <code>ticket</code>)</td>
+<td>Project pack name. Required when the flow uses <code>{{project.x}}</code> or <code>if:</code> (all current software development flows do). If the flow file has <code>projects:</code>, it must be one of them. The inputs the project requires are checked (for example cookbook requires <code>ticket</code>)</td>
 </tr>
 <tr>
 <td><code>-i KEY=VALUE</code> (<code>--input</code>)</td>
@@ -3730,13 +3730,13 @@ uv run lint-imports    # checks the layer dependencies
 <li>Syncs and picks the snapshots of the knowledge sources: <code>dir</code> knowledge sources are synced every time (nothing is copied when nothing changed); <code>git</code> knowledge sources are synced again only when the latest snapshot is more than 1 hour old. If a sync fails, the previous snapshot is used.</li>
 <li>Reads the flow file → picks parameters with presets → shapes it for the project (<code>if:</code>, project values filled into <code>with:</code>) → expands <code>use:</code> fragments → fills in project values (including the clauses from <code>prompts/</code>) → checks.</li>
 </ol>
-<pre><code class="language-sh">uv run myorch run flows/development.yaml --project mdm -i ticket=18700
+<pre><code class="language-sh">uv run myorch run flows/development.yaml --project cookbook -i ticket=18700
 uv run myorch run flows/development.yaml --project blog -i task=&quot;Add a word count to the article page&quot;
 uv run myorch run flows/development.yaml --project myorch -i task=&quot;...&quot; -i incident=development-1a2b3c4d
 uv run myorch run flows/review.yaml --project blog -i pr=13 -i depth=quick
 </code></pre>
 <p><strong>Continuing from a run.</strong> development-type flows have a <code>from_run</code> input (<code>type: run</code>):</p>
-<pre><code class="language-sh">uv run myorch run flows/development.yaml --project mdm -i from_run=development-1f29e33a -i task=&quot;Found in self-testing: ...&quot;
+<pre><code class="language-sh">uv run myorch run flows/development.yaml --project cookbook -i from_run=development-1f29e33a -i task=&quot;Found in self-testing: ...&quot;
 </code></pre>
 <ul>
 <li>That run must have finished, belong to the same project, and have the development role. Otherwise the command reports an error.</li>
@@ -3754,7 +3754,7 @@ uv run myorch run flows/review.yaml --project blog -i pr=13 -i depth=quick
 <h3 id="05-cli--expand"><code>expand</code></h3>
 <pre><code class="language-sh">uv run myorch expand &lt;flow file&gt; [--project &lt;name&gt;] [-i KEY=VALUE ...] [--set flows.KEY=VALUE ...]
 </code></pre>
-<p>Prints the full expanded flow (fragments, presets, project values and <code>prompts/</code> clauses substituted, shaped by the project's <code>if:</code>) without starting anything. After changing a flow or a fragment, check with it first, ideally once for each project (<code>--project mdm</code>, <code>--project blog</code>, <code>--project myorch</code>). Inputs such as <code>-i depth=deep</code> select presets. Required inputs are not checked. <code>--set</code> is the same as in <code>run</code>; use it to preview the prompt with a rule removed. It does not have to be a replay.</p>
+<p>Prints the full expanded flow (fragments, presets, project values and <code>prompts/</code> clauses substituted, shaped by the project's <code>if:</code>) without starting anything. After changing a flow or a fragment, check with it first, ideally once for each project (<code>--project cookbook</code>, <code>--project blog</code>, <code>--project myorch</code>). Inputs such as <code>-i depth=deep</code> select presets. Required inputs are not checked. <code>--set</code> is the same as in <code>run</code>; use it to preview the prompt with a rule removed. It does not have to be a replay.</p>
 <h3 id="05-cli--schedule-scheduled-runs"><code>schedule</code>: scheduled runs</h3>
 <pre><code class="language-sh">uv run myorch schedule add &lt;name&gt; --flow &lt;flow&gt; [--project P] (--cron '0 2 * * *' | --every 1h) [-i k=v ...] [--kb a,b] [--paused] [--allow-overlap] [--as &lt;name&gt;]
 uv run myorch schedule list                       # when each fires and when it fires next
@@ -3807,9 +3807,9 @@ uv run myorch schedule pause|unpause|delete|trigger &lt;name&gt;
 <pre><code class="language-sh">uv run myorch list [--limit 20] [--project &lt;name&gt;] [--flow &lt;flow&gt;] [--label &lt;tag&gt; ...]
 </code></pre>
 <p>Recent runs, one per line: time, project, flow, state, run_id, tags, last column. <code>myorch runs</code> is the same command.</p>
-<pre><code>11-10 11:19  mdm       development COMPLETED  development-b3538c83               MD-18633
-11-10 10:30  mdm       eval-validate-checks FAILED     eval-validate-checks-dbd70585      MD-18633
-11-10 09:02  mdm       development RUNNING    development-1f29e33a               MD-18700     waiting on you: human-review
+<pre><code>11-10 11:19  cookbook       development COMPLETED  development-b3538c83               MD-18633
+11-10 10:30  cookbook       eval-validate-checks FAILED     eval-validate-checks-dbd70585      MD-18633
+11-10 09:02  cookbook       development RUNNING    development-1f29e33a               MD-18700     waiting on you: human-review
 </code></pre>
 <ul>
 <li>The state is Temporal's state: <code>RUNNING</code>, <code>COMPLETED</code>, <code>FAILED</code>, <code>CANCELED</code> and so on. Temporal keeps runs for only 24 hours after they finish; older ones show <code>UNKNOWN</code>. The console's list fills in their state from the event log.</li>
@@ -3821,7 +3821,7 @@ uv run myorch schedule pause|unpause|delete|trigger &lt;name&gt;
 <p>Every run carries tags (<code>labels</code>), mainly the Jira tickets it belongs to. They are for finding runs. Tags come from:</p>
 <ol>
 <li>Given explicitly at start: CLI <code>--label</code>, <code>labels</code> of HTTP <code>POST /channel/runs</code>, <code>labels</code> of the Claude Code channel's <code>start</code> tool; eval replays (<code>myorch eval run</code>) carry the case's ticket (if the case has one).</li>
-<li>Flow inputs: an input with <code>type: ticket</code> plus its <code>prefix</code> (in mdm's development, <code>ticket=18700</code> is <code>MD-18700</code>; the prefix is resolved from the run's project, and old <code>ck-development</code> runs are resolved by <code>development.yaml</code>); ticket numbers written in plain string inputs (<code>tickets: "MD-1,MD-2"</code>, <code>MD-18700</code> in a branch name). Only uppercase <code>ABC-123</code> counts; things like <code>UTF-8</code> and <code>SHA-256</code> do not. Free text such as <code>task</code> is not scanned.</li>
+<li>Flow inputs: an input with <code>type: ticket</code> plus its <code>prefix</code> (in cookbook's development, <code>ticket=18700</code> is <code>MD-18700</code>; the prefix is resolved from the run's project, and old <code>ck-development</code> runs are resolved by <code>development.yaml</code>); ticket numbers written in plain string inputs (<code>tickets: "MD-1,MD-2"</code>, <code>MD-18700</code> in a branch name). Only uppercase <code>ABC-123</code> counts; things like <code>UTF-8</code> and <code>SHA-256</code> do not. Free text such as <code>task</code> is not scanned.</li>
 <li>The tags of another run referenced in an input, one level only: <code>from_run</code>, or an input whose value is exactly a run id (for example <code>-i run=development-1f29e33a</code>). A comma-separated batch of runs (learn's <code>runs</code>) does not count.</li>
 </ol>
 <p>At start, 1, 2 and whatever of 3 can be read are recorded in the mandate (<code>labels</code> in <code>.myorch/mandate.json</code>) and in the <code>run_started</code> event. When listing runs, rules 2 and 3 are applied again, so old runs from before tags existed can also be found. The rules are in <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/core/inputs.py"><code>core/inputs.py</code></a> (tags) and <code>runs.py</code> (derivation when listing).</p>
@@ -3831,7 +3831,7 @@ uv run myorch schedule pause|unpause|delete|trigger &lt;name&gt;
 </code></pre>
 <p>The full state of one run: the mandate (initiator, time, flow and project pack versions), the approval records and change requests, the state of each step and loop, digests, outputs, errors, the model used. When the run is waiting on you, <code>status</code> prints the command to run:</p>
 <pre><code>run development-1f29e33a  flow=development  status=running
-  mandate: initiator jakobhe · 2026-11-10T01:02:11+00:00 · flow 2367c7f4 · project mdm@c4f0a3d1
+  mandate: initiator jakobhe · 2026-11-10T01:02:11+00:00 · flow 2367c7f4 · project cookbook@c4f0a3d1
   ...
   ⏸ human-review         waiting_approval
       1 more approval(s) needed → myorch approve development-1f29e33a human-review
@@ -4068,7 +4068,7 @@ uv run myorch knowledge check &lt;name&gt; [--project &lt;name&gt;] [--image &lt
 <li>With <code>--call</code>, also calls this registered tool once, with the JSON from <code>--args</code> as arguments (default <code>{}</code>).</li>
 </ol>
 <p>The exit code is 0 when everything is fine. The token does not leave the gateway. It needs a sandbox, so run it in the container:</p>
-<pre><code class="language-sh">dc exec worker myorch knowledge check atlassian --project mdm --call getJiraIssue --args '{&quot;issueIdOrKey&quot;: &quot;MD-18785&quot;}'
+<pre><code class="language-sh">dc exec worker myorch knowledge check atlassian --project cookbook --call getJiraIssue --args '{&quot;issueIdOrKey&quot;: &quot;MD-18785&quot;}'
 </code></pre>
 <p>For how to register one, see <a href="#07-projects--knowledge-sources">7. Project packs · Knowledge sources</a>.</p>
 <hr />
@@ -4219,7 +4219,7 @@ uv run myorch eval report [--batch &lt;B&gt;]                       # how many e
 </tbody>
 </table>
 <ul>
-<li>One flow per role, shared by all projects (mdm, blog and myorch alike). The fragments are in <a class="code" href="https://github.com/leweii/myorch/tree/main/flows/lib"><code>flows/lib/</code></a>: <code>sync-base</code>, <code>review-loop</code>, <code>e2e</code>, <code>deliver</code>, <code>choose-proposals</code>.</li>
+<li>One flow per role, shared by all projects (cookbook, blog and myorch alike). The fragments are in <a class="code" href="https://github.com/leweii/myorch/tree/main/flows/lib"><code>flows/lib/</code></a>: <code>sync-base</code>, <code>review-loop</code>, <code>e2e</code>, <code>deliver</code>, <code>choose-proposals</code>.</li>
 <li>The differences between projects live in the project pack. You do not choose them when you start a run. <code>flows.development</code> in <code>project.yaml</code> sets the review strength, what happens when the loop runs out of rounds, and whether there is a takeaway and an <code>incident</code> input. <code>prompts/&lt;slot&gt;.md</code> holds project clauses that are inserted into prompts. Whether the project has Jira or an e2e image decides the ticket input, <code>fetch-ticket</code> and the end-to-end tests. The flows use <code>if:</code> to trim themselves per project. See <a href="#07-projects--project-settings-for-the-shared-flows-flows">7. Project packs · Project settings for the shared flows</a>.</li>
 <li>From 2026-11-03 to 2026-11-10 the software development flows were copied per project (<code>ck-</code>, <code>blog-</code>, <code>mo-</code>). After that they were merged back into one set. Old run IDs still carry the old names (e.g. <code>ck-development-1f29e33a</code>). They are still found by role, and you can still continue them.</li>
 <li><code>role:</code> at the top of a flow file sets its role. myorch identifies flows by role. <code>projects:</code> can restrict a flow to certain projects. None of the current flows set it.</li>
@@ -4253,7 +4253,7 @@ uv run myorch eval report [--batch &lt;B&gt;]                       # how many e
 <td>In use. Has e2e (Playwright). onboard has been run</td>
 </tr>
 <tr>
-<td><code>mdm</code></td>
+<td><code>cookbook</code></td>
 <td><code>example-org/master-data-management</code></td>
 <td>master</td>
 <td>core-ng</td>
@@ -4514,7 +4514,7 @@ uv run myorch run flows/onboard.yaml --project &lt;name&gt;  # analyses the repo
 </tbody>
 </table>
 <p>Flows read these values with <code>{{project.x}}</code>, e.g. <code>{{project.base}}</code>, <code>{{project.e2e.image}}</code>. There are also two computed values: <code>{{project.repo_docs_list}}</code> (one <code>- repo/&lt;path&gt;</code> per line) and <code>{{project.submodules_list}}</code> (space-separated). <code>{{project.prompts.&lt;slot&gt;}}</code> comes from <code>prompts/</code>, not from <code>project.yaml</code> (<code>prompts</code> written in <code>project.yaml</code> is ignored). <code>myorch project show &lt;name&gt;</code> shows all the merged values.</p>
-<p>Example (mdm, excerpt):</p>
+<p>Example (cookbook, excerpt):</p>
 <pre><code class="language-yaml">extends: core-ng
 repo: example-org/master-data-management
 base: master
@@ -4525,11 +4525,11 @@ identity:
   git_email: &lt;email used for commits&gt;
   self_is_operator: true
 providers:
-  github: github-mdm
+  github: github-cookbook
   artifacts: azure-artifacts
-  jira: jira-mdm
+  jira: jira-cookbook
 jira: {url: &quot;https://example.atlassian.net&quot;, key: MD, auth: basic, email: &lt;email of the account that owns the token&gt;}
-image: myorch-dev-mdm:latest
+image: myorch-dev-cookbook:latest
 policy: policy.yaml
 branch: &quot;MD-{{inputs.ticket}}-myorch-{{run.id}}&quot;
 required_inputs: [ticket]
@@ -4676,7 +4676,7 @@ jira: {url: &quot;https://&lt;site&gt;&quot;, key: MD, auth: basic, email: &lt;e
 <li>Output: <code>$CHECKS_DIR/report.md</code> (a report for people and agents) and <code>$CHECKS_DIR/result.json</code>: <code>{"passed": true/false, "failed": [...], "skipped": [...]}</code>. It can add an <code>environment</code> list for failures caused by the test environment (not by the code), e.g. those matched by core-ng's <code>ENV_FAILURE_PATTERNS</code>.</li>
 <li>Once the report is written, <code>exit 0</code>. Failed checks go in <code>result.json</code>, not in the exit code.</li>
 <li><strong>Do not report a pass when nothing was checked</strong>, e.g. when a tool fails to start. That counts as a failure, with the log attached.</li>
-<li>Project-specific settings go in <code>checks.env</code>, which checks.sh reads itself (e.g. mdm's <code>FRONTEND_SCRIPTS</code>, <code>GRADLE_JVMARGS</code>).</li>
+<li>Project-specific settings go in <code>checks.env</code>, which checks.sh reads itself (e.g. cookbook's <code>FRONTEND_SCRIPTS</code>, <code>GRADLE_JVMARGS</code>).</li>
 </ul>
 <p><code>myorch-checks</code> first runs <code>setup.sh</code> (if present), then <code>checks.sh</code>. Its exit code is 0 when <code>passed</code> is true. The changed files it computes include commits since base, staged changes, unstaged changes and new untracked files. So when the agent runs the checks before committing, new files are checked too.</p>
 <h2 id="07-projects--e2e-convention-optional">e2e/ convention (optional)</h2>
@@ -4933,7 +4933,7 @@ index: Read tickets with getJiraIssue. Find related tickets with searchJiraIssue
 <p>After editing by hand, commit in myorch-knowledge, then run <code>uv run myorch project sync &lt;name&gt;</code>. Without a sync, new runs still mount the old snapshot. Note that <code>project.yaml</code> is read in two places:
 - <code>{{project.x}}</code> reads <code>project.yaml</code> and <code>prompts/</code> in myorch-knowledge directly when a run starts, so changes take effect at once.
 - <code>project.json</code> in the snapshot (read by scripts, e.g. development reads <code>approvers</code> from it) is updated only after a sync.</p>
-<p>The <a class="code" href="https://github.com/leweii/myorch/tree/main/docs"><code>docs/</code></a> and <code>memory/</code> that agents write in a run do not go back to the project pack automatically. For projects with <code>flows.development.takeaway: true</code> (mdm), development commits each run's task information and takeaway to <code>myorch/&lt;date&gt;-&lt;run_id&gt;/</code> in the project repository, which is merged into the base branch with the PR. learn reads them from the base branch and records the ones it has read in <code>myorch-data/learn/&lt;project&gt;/takeaways.json</code>, so it skips them next time.</p>
+<p>The <a class="code" href="https://github.com/leweii/myorch/tree/main/docs"><code>docs/</code></a> and <code>memory/</code> that agents write in a run do not go back to the project pack automatically. For projects with <code>flows.development.takeaway: true</code> (cookbook), development commits each run's task information and takeaway to <code>myorch/&lt;date&gt;-&lt;run_id&gt;/</code> in the project repository, which is merged into the base branch with the PR. learn reads them from the base branch and records the ones it has read in <code>myorch-data/learn/&lt;project&gt;/takeaways.json</code>, so it skips them next time.</p>
 <h3 id="07-projects--snapshots_1">Snapshots</h3>
 <div class="diagram"><meta charset="utf-8">
 <!-- Generated by docs/diagrams/gen.py. Do not edit by hand. Embedded into docs/index.html by docs/build-html.py. -->
@@ -5143,7 +5143,7 @@ index: Read tickets with getJiraIssue. Find related tickets with searchJiraIssue
 <h2 id="08-flow-syntax--top-level-structure">Top-level structure</h2>
 <pre><code class="language-yaml">flow: development                 # flow name, also the prefix of run_id
 role: development                 # development / review / postmortem / learn / sweep / eval / onboard
-projects: [mdm]                   # optional: the projects that can use it. Leave out for all projects (none of the current flows set it). With the wrong project the run does not start
+projects: [cookbook]                   # optional: the projects that can use it. Leave out for all projects (none of the current flows set it). With the wrong project the run does not start
 label: Development                # optional: the name on the console's task button. Defaults to the role's name
 hint: From requirement to PR...   # optional: one line of description under the task in the console. Defaults to the role's description
 inputs: {task: string, ticket: string}   # short form: name → string. The full form is also allowed, see &quot;Inputs&quot;
@@ -5995,7 +5995,7 @@ steps:
 <ol>
 <li>Click <strong>New run</strong> (<strong>Alt+N</strong>).</li>
 <li>Pick the <strong>Project</strong>, then the <strong>Task</strong>. The task is the flow, for example <strong>Development</strong> or <strong>Warm caches</strong>. The right side shows the steps the run will take.</li>
-<li>Fill in the task's fields. A development run of mdm asks for the Jira ticket number.</li>
+<li>Fill in the task's fields. A development run of cookbook asks for the Jira ticket number.</li>
 <li>Write the first message in <strong>Details</strong>. It goes to the flow verbatim, so write what you want done, as you would to a colleague. You can paste or drop images into it.</li>
 <li>Click <strong>Start</strong> (<strong>⌘+Enter</strong>).</li>
 </ol>
@@ -6110,7 +6110,7 @@ steps:
 <p>More: <a href="#ch-11-troubleshooting">11. Troubleshooting</a>.</p><p class="src">Source of this page: <a href="https://github.com/leweii/myorch/blob/main/docs/12-console.md"><code>docs/12-console.md</code></a></p></section>
 <section class="chapter" id="ch-13-server" data-kicker="Use · 13"><h1 id="13-server--13-setting-up-a-shared-server">Setting up a shared server</h1>
 <p>This chapter is the setup guide for running myorch on a Linux server that several people use over the network: GitHub sign-in, HTTPS, per-person approvals and notifications. Follow the steps in order. For one person on a Mac, see <a href="#ch-04-setup">4. Setup</a> instead. The reference for every setting is <a href="https://github.com/leweii/myorch/blob/main/deploy/README.md">deploy/README.md</a>.</p>
-<p>The steps were first run on 2026-12-01 on Ubuntu 24.04 (amd64, Docker Engine 29), as root (<code>sudo su -</code>), with the mdm project.</p>
+<p>The steps were first run on 2026-12-01 on Ubuntu 24.04 (amd64, Docker Engine 29), as root (<code>sudo su -</code>), with the cookbook project.</p>
 <h2 id="13-server--131-what-you-need">13.1 What you need</h2>
 <table>
 <thead>
@@ -6147,7 +6147,7 @@ git clone https://github.com/leweii/myorch.git
 git clone https://github.com/leweii/myorch-knowledge.git
 </code></pre>
 <p>Keep only the projects this server runs, with a sparse checkout. The clone stays clean, so <code>git pull</code> keeps working. Include the template the projects extend:</p>
-<pre><code class="language-sh">cd /opt/mo/myorch-knowledge &amp;&amp; git sparse-checkout set mdm _templates/core-ng
+<pre><code class="language-sh">cd /opt/mo/myorch-knowledge &amp;&amp; git sparse-checkout set cookbook _templates/core-ng
 </code></pre>
 <h2 id="13-server--133-credentials">13.3 Credentials</h2>
 <p>Credentials go in <code>/opt/mo/myorch/deploy/secrets/</code>, readable by root only. Copy them from the machine that has them with <code>scp</code>, never through chat or email.</p>
@@ -6203,7 +6203,7 @@ MYORCH_UI_BIND=127.0.0.1                # plain http stays on the server
 docker build -t openshell-claude-code:latest images/claude-code     # the default sandbox image
 docker compose -f deploy/compose.yaml build                          # the myorch image
 sh ../myorch-knowledge/_templates/core-ng/image/build.sh            # project development images:
-sh ../myorch-knowledge/mdm/image/build.sh                           # the template first, then the project
+sh ../myorch-knowledge/cookbook/image/build.sh                           # the template first, then the project
 </code></pre>
 <h2 id="13-server--137-start-and-smoke-test">13.7 Start and smoke test</h2>
 <pre><code class="language-sh">docker compose -f deploy/compose.yaml up -d
@@ -6252,9 +6252,9 @@ WantedBy=multi-user.target docker.service
 </code></pre>
 <h2 id="13-server--1310-projects">13.10 Projects</h2>
 <p>For each project:</p>
-<pre><code class="language-sh">docker compose -f deploy/compose.yaml exec worker myorch project sync mdm
-docker compose -f deploy/compose.yaml exec worker myorch run flows/warm.yaml --project mdm
-docker compose -f deploy/compose.yaml exec worker myorch schedule add weekly-warm-mdm --flow warm --project mdm --cron '0 3 * * 0'
+<pre><code class="language-sh">docker compose -f deploy/compose.yaml exec worker myorch project sync cookbook
+docker compose -f deploy/compose.yaml exec worker myorch run flows/warm.yaml --project cookbook
+docker compose -f deploy/compose.yaml exec worker myorch schedule add weekly-warm-cookbook --flow warm --project cookbook --cron '0 3 * * 0'
 </code></pre>
 <p>The warm run fills the project's shared caches. A new server's caches are empty, and without them every CI step downloads all dependencies itself: on the first server that took longer than the step's 15-minute limit. The weekly schedule keeps the cache from going stale. See the <a href="workflows/index.html#ch-warm">warm flow</a>. A cache can also be copied from another machine (<code>shared/&lt;project&gt;/gradle</code> on the volume).</p>
 <h2 id="13-server--1311-updates">13.11 Updates</h2>
@@ -6528,7 +6528,7 @@ deploy/update.sh
 <li><strong>People always open PRs and merge.</strong> myorch only pushes the approved commit to the run's own branch; it never opens a PR and never merges. When the current branch is the base branch, the delivery step refuses to push. For the blog, pushing to master puts it live.</li>
 <li><strong>Cancel when you are not satisfied.</strong> Cancel in the console or with <code>myorch cancel &lt;run&gt;</code>. myorch deletes its sandbox so it does not keep running for nothing.</li>
 <li><strong>To improve an agent's judgment, use learn; do not edit prompts by hand.</strong> learn's proposals come with evidence. Adopted proposals land in <code>myorch-knowledge</code> as one commit whose message lists every proposal, so it can be reverted. Change <a class="code" href="https://github.com/leweii/myorch/tree/main/flows"><code>flows/</code></a> only for problems in flow structure.</li>
-<li><strong>Keep experiments apart from real work.</strong> To try something new, first onboard an unimportant repository as a trial project; do not experiment on blog or mdm. The trial project java-lab was deleted on 2026-11-09; there is no trial project now.</li>
+<li><strong>Keep experiments apart from real work.</strong> To try something new, first onboard an unimportant repository as a trial project; do not experiment on blog or cookbook. The trial project java-lab was deleted on 2026-11-09; there is no trial project now.</li>
 </ol>
 <h2 id="10-conventions--102-credentials-and-security">10.2 Credentials and security</h2>
 <ol>
@@ -6920,7 +6920,7 @@ deploy/update.sh
 </tr>
 <tr>
 <td><code>Fill in first: &lt;field name&gt;</code></td>
-<td>A required input of the flow is missing. For example, mdm's development needs <code>-i ticket=18700</code></td>
+<td>A required input of the flow is missing. For example, cookbook's development needs <code>-i ticket=18700</code></td>
 </tr>
 <tr>
 <td><code>project X needs inputs: ticket (-i ticket=...)</code></td>

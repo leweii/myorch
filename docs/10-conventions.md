@@ -13,7 +13,7 @@ When in doubt, go back to [9. Design principles](09-principles.md).
 7. **People always open PRs and merge.** myorch only pushes the approved commit to the run's own branch; it never opens a PR and never merges. When the current branch is the base branch, the delivery step refuses to push. For the blog, pushing to master puts it live.
 8. **Cancel when you are not satisfied.** Cancel in the console or with `myorch cancel <run>`. myorch deletes its sandbox so it does not keep running for nothing.
 9. **To improve an agent's judgment, use learn; do not edit prompts by hand.** learn's proposals come with evidence. Adopted proposals land in `myorch-knowledge` as one commit whose message lists every proposal, so it can be reverted. Change `flows/` only for problems in flow structure.
-10. **Keep experiments apart from real work.** To try something new, first onboard an unimportant repository as a trial project; do not experiment on blog or mdm. The trial project java-lab was deleted on 2026-11-09; there is no trial project now.
+10. **Keep experiments apart from real work.** To try something new, first onboard an unimportant repository as a trial project; do not experiment on blog or cookbook. The trial project java-lab was deleted on 2026-11-09; there is no trial project now.
 
 ## 10.2 Credentials and security
 

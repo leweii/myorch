@@ -1,8 +1,8 @@
 # Review-only flow: review a pull request. The conclusion is shown in the local console (myorch ui)
 # and in docs/review/round-1/; nothing is posted to GitHub. Never edits code, never approves.
 #
-#   uv run myorch run flows/review.yaml --project mdm -i pr=13
-#   uv run myorch run flows/review.yaml --project mdm -i pr=13 -i depth=deep
+#   uv run myorch run flows/review.yaml --project cookbook -i pr=13
+#   uv run myorch run flows/review.yaml --project cookbook -i pr=13 -i depth=deep
 #
 # GitHub is only read (the PR, its base and its files). People talk to myorch in the console.
 #

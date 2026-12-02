@@ -41,7 +41,7 @@ Every tab has its own address, so you can send a link to a run or a step. Press 
 
 1. Click **New run** (**Alt+N**).
 2. Pick the **Project**, then the **Task**. The task is the flow, for example **Development** or **Warm caches**. The right side shows the steps the run will take.
-3. Fill in the task's fields. A development run of mdm asks for the Jira ticket number.
+3. Fill in the task's fields. A development run of cookbook asks for the Jira ticket number.
 4. Write the first message in **Details**. It goes to the flow verbatim, so write what you want done, as you would to a colleague. You can paste or drop images into it.
 5. Click **Start** (**⌘+Enter**).
 

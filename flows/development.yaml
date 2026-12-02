@@ -8,9 +8,9 @@
 #   - jira: with a Jira, the ticket inputs and fetch-ticket; without, the request is the requirement.
 #
 #   uv run myorch run flows/development.yaml --project blog -i task="..."
-#   uv run myorch run flows/development.yaml --project mdm -i ticket=18700
+#   uv run myorch run flows/development.yaml --project cookbook -i ticket=18700
 #   uv run myorch run flows/development.yaml --project myorch -i task="..." -i incident=development-1a2b3c4d
-#   uv run myorch run flows/development.yaml --project mdm -i task="..." -i from_run=development-1a2b3c4d
+#   uv run myorch run flows/development.yaml --project cookbook -i task="..." -i from_run=development-1a2b3c4d
 #
 # from_run: continue a finished development run on its branch (same branch name, so the same PR):
 # the new run starts from that branch's commits, sees the previous requirement, design and
@@ -26,7 +26,7 @@
 # history removed and no origin remote; `ticket_as_of` = when work started: the ticket as it was then.
 # A replay never asks for approval, never delivers and writes no takeaway.
 #
-#   uv run myorch run flows/development.yaml --project mdm -i ticket=18700 -i at=<sha> -i ticket_as_of=2026-10-01T08:00:00Z
+#   uv run myorch run flows/development.yaml --project cookbook -i ticket=18700 -i at=<sha> -i ticket_as_of=2026-10-01T08:00:00Z
 #
 # Docs: https://leweii.github.io/myorch/workflows/#ch-development
 flow: development

@@ -188,7 +188,7 @@ myorch-artifacts
   tools/                 Helper commands installed by myorch init, mounted at /sandbox/bin
   projects/<project>/<hash>/  Project pack snapshots written by myorch project sync and project-apply (read-only, one directory per version).
                          projects/<project>/.version is the latest version; new runs use it. The latest 3 versions and versions written within 30 days are kept
-  shared/<project>/<n>/  Directories shared across runs (for example the Gradle cache, mdm's bare mirror)
+  shared/<project>/<n>/  Directories shared across runs (for example the Gradle cache, cookbook's bare mirror)
   knowledge/<name>/<hash>/  Knowledge source snapshots (read-only, the latest 5 versions of each knowledge source are kept)
   runs/<run_id>/         Each run's workspace
   jobs/<key>/            Inputs and outputs of one-off sandbox jobs

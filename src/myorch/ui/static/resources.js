@@ -265,7 +265,7 @@ function kbFormView(f) {
   const kindSel = el("select", { name: "kind", disabled: f.edit }, (f.skill ? ["dir", "git"] : ["dir", "git", "mcp"]).map((k) => el("option", { value: k, text: KB_TYPE[k] })));
   kindSel.value = f.kind;
   kindSel.addEventListener("change", () => { RS.form = { ...f, kind: kindSel.value, fields: {} }; RS.check = null; resRender(); });
-  const nameIn = el("input", { name: "name", placeholder: "lowercase letters, digits and -, e.g. mdm-docs", disabled: f.edit });
+  const nameIn = el("input", { name: "name", placeholder: "lowercase letters, digits and -, e.g. cookbook-docs", disabled: f.edit });
   nameIn.value = f.name;
   const projSel = el("select", { name: "project", disabled: f.edit }, el("option", { value: "", text: "Global (every project can use it)" }),
     ...projects.map((p) => el("option", { value: p, text: `Only project ${p}` })));
