@@ -4602,7 +4602,7 @@ jira: {url: &quot;https://&lt;site&gt;&quot;, key: MD, auth: basic, email: &lt;e
 <td><code>open_pr</code></td>
 <td><code>false</code></td>
 <td></td>
-<td>After approval, <code>deliver</code> also opens the pull request with the project's GitHub provider (or reuses the branch's open one) and outputs <code>pr_url</code>. The console shows it in the run's conversation, and Slack and the run list show it too. The provider needs <code>POST /repos/&lt;repo&gt;/pulls</code> (<code>myorch project github-profile</code> allows it). Off: people open the PR themselves</td>
+<td>After approval, <code>deliver</code> also opens the pull request with the project's GitHub provider (or reuses the branch's open one) and outputs <code>pr_url</code>. The console shows it in the run's conversation, and Slack and the run list show it too. The provider needs <code>POST /repos/&lt;repo&gt;/pulls</code> (<code>myorch project github-profile</code> allows it). When the base is <code>master</code>, the PR is then merged after the approval (not with <code>auto_publish</code>), and the provider also needs <code>PUT /repos/&lt;repo&gt;/pulls/*/merge</code> (the generated profile allows it only then). Off: people open the PR themselves</td>
 </tr>
 <tr>
 <td><code>auto_publish</code></td>
@@ -5658,8 +5658,8 @@ item:                             # one step (has id) or one loop (has loop). Th
 </tr>
 <tr>
 <td><code>deliver</code></td>
-<td>A single step (script, dev-git): after approval, pushes the approved commit, writes the delivery note <code>docs/delivery.md</code>, outputs <code>delivery</code>. Refuses to push when the branch changed after approval or the current branch is the base branch. With <code>open_pr</code>, also opens (or reuses) the pull request and outputs <code>pr_url</code>; otherwise calls no platform API. With the project's <code>media</code>, first commits and pushes what the run added in <code>/sandbox/workspace/media</code> (additions inside its <code>paths</code> only)</td>
-<td><code>approved</code> (required: the approved commit), <code>open_pr</code> (default <code>false</code>; development passes the project's <code>flows.development.open_pr</code>), <code>publish</code> and <code>reviewed</code> (default <code>false</code> and empty; with the project's <code>flows.development.auto_publish</code> there is no approval: <code>reviewed</code> is the commit <code>risk-rules</code> fixed, and it is also pushed to the base branch, fast-forward only)</td>
+<td>A single step (script, dev-git): after approval, pushes the approved commit, writes the delivery note <code>docs/delivery.md</code>, outputs <code>delivery</code>. Refuses to push when the branch changed after approval or the current branch is the base branch. With <code>open_pr</code>, also opens (or reuses) the pull request and outputs <code>pr_url</code>; otherwise calls no platform API. With <code>merge</code> and a PR whose base is <code>master</code>, then merges it (pinned to the approved commit) and outputs <code>merged</code>; never with <code>publish</code>. With the project's <code>media</code>, first commits and pushes what the run added in <code>/sandbox/workspace/media</code> (additions inside its <code>paths</code> only)</td>
+<td><code>approved</code> (required: the approved commit), <code>open_pr</code> (default <code>false</code>; development passes the project's <code>flows.development.open_pr</code>), <code>merge</code> (default <code>false</code>; development passes <code>true</code>: only into <code>master</code>), <code>publish</code> and <code>reviewed</code> (default <code>false</code> and empty; with the project's <code>flows.development.auto_publish</code> there is no approval: <code>reviewed</code> is the commit <code>risk-rules</code> fixed, and it is also pushed to the base branch, fast-forward only)</td>
 <td>development</td>
 </tr>
 </tbody>
@@ -5940,11 +5940,12 @@ steps:
 <h2 id="12-console--121-before-you-start">12.1 Before you start</h2>
 <p>On a shared server you sign in with GitHub. On a single-user machine there is no sign-in, and you can skip to <a href="#12-console--122-what-you-see">12.2</a>.</p>
 <ol>
-<li><strong>Trust the server's certificate, once per computer.</strong> The console uses HTTPS with its own certificate. Ask the administrator for <code>myorch-root.crt</code> (see <a href="#13-server--138-https-and-sign-in">13.8</a>). On a Mac:
+<li><strong>Trust the server's certificate, once per computer.</strong> The console uses HTTPS with its own certificate. Download it from the console itself, then add it to the keychain (on a Mac; other systems: their certificate store):
    <code>sh
+   curl -fsSk https://&lt;console address&gt;/myorch-root.crt -o myorch-root.crt
    sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain myorch-root.crt</code>
    Then quit the browser fully and open it again. Without this step the browser warns about the certificate, and browser notifications do not work.</li>
-<li><strong>Open the console</strong> at the address the administrator gives you, for example <code>https://192.168.11.15</code>.</li>
+<li><strong>Open the console</strong> at the address the administrator gives you, for example <code>https://192.168.33.55</code>.</li>
 <li><strong>Sign in with GitHub.</strong> The first time, GitHub asks you to authorize the app. If the page says "Not registered", an admin has not invited you yet: send them your GitHub login.</li>
 <li><strong>Allow notifications.</strong> Click your name at the bottom left, then <strong>Allow in this browser</strong>, then <strong>Save</strong>. See <a href="#12-console--129-notifications">12.9</a>.</li>
 </ol>
@@ -6058,6 +6059,7 @@ steps:
 <li><strong>Your runs</strong>: the runs you started, with their status.</li>
 <li><strong>Edit your profile</strong>: display name, email, and which notifications you want.</li>
 <li><strong>Personal tokens</strong>: for programs that call the console for you: the host CLI, the Claude Code channel, <a class="code" href="https://github.com/leweii/myorch/blob/main/deploy/update.sh"><code>deploy/update.sh</code></a>. Create one, copy it (it is shown once), and set <code>MYORCH_TOKEN</code> to it. A token acts as you but can never approve, reject or request changes. Revoke a token you no longer use.</li>
+<li><strong>Use myorch from Claude Code on your computer</strong>: below the tokens there is a prompt to paste into Claude Code. It clones myorch, downloads the console's certificate and registers the Claude Code channel (<code>claude mcp add --scope user myorch</code> with <code>MYORCH_URL</code>, <code>MYORCH_TOKEN</code> and <code>MYORCH_CA_FILE</code>). Right after you create a token, the prompt has that token in it. Then, in any new Claude Code session, ask for example "list my myorch runs". The tools work with any Claude login; the pushed notifications (a run finished, a question) need Anthropic authentication, see <a href="https://github.com/leweii/myorch/blob/main/deploy/README.md#claude-code">deploy/README.md</a>.</li>
 </ul>
 <h2 id="12-console--1211-for-admins-people-and-projects">12.11 For admins: people and projects</h2>
 <p>Click <strong>Admin</strong> in the activity bar (the shield; admins only).</p>
@@ -6525,7 +6527,7 @@ deploy/update.sh
 <li><strong>One run, one task.</strong> Write development requests concretely with a small scope, and split large requests into several runs. Only with a small scope is the review accurate and the approval meaningful.</li>
 <li><strong>Each time you come back, check the Waiting on you list first</strong>. Look at <strong>Waiting on you</strong> in the console's activity bar on the left (it shows a count), or run <code>uv run myorch list</code>. Waiting too long fails on a timeout; questions default to 24 hours.</li>
 <li><strong>Look at the evidence before approving.</strong> Look at the console's <strong>Changes</strong> page, or <code>myorch review &lt;run&gt;</code>: the diff, the review verdict, the risk verdict, the implementation notes. An approval is bound to a commit. If the code changes after approval, the delivery step (<code>deliver</code>) refuses to push, and the run must be redone.</li>
-<li><strong>People always open PRs and merge.</strong> myorch only pushes the approved commit to the run's own branch; it never opens a PR and never merges. When the current branch is the base branch, the delivery step refuses to push. For the blog, pushing to master puts it live.</li>
+<li><strong>Approving means merging into master.</strong> myorch pushes the approved commit to the run's own branch, never straight to the base branch. With <code>open_pr</code> (cookbook) it opens the PR, and a PR into <code>master</code> is merged right after your approval, so approve only what you would merge. A PR into any other branch, and every project without <code>open_pr</code>, is still opened or merged by a person. When the current branch is the base branch, the delivery step refuses to push. For the blog (<code>auto_publish</code>), pushing to master puts it live.</li>
 <li><strong>Cancel when you are not satisfied.</strong> Cancel in the console or with <code>myorch cancel &lt;run&gt;</code>. myorch deletes its sandbox so it does not keep running for nothing.</li>
 <li><strong>To improve an agent's judgment, use learn; do not edit prompts by hand.</strong> learn's proposals come with evidence. Adopted proposals land in <code>myorch-knowledge</code> as one commit whose message lists every proposal, so it can be reverted. Change <a class="code" href="https://github.com/leweii/myorch/tree/main/flows"><code>flows/</code></a> only for problems in flow structure.</li>
 <li><strong>Keep experiments apart from real work.</strong> To try something new, first onboard an unimportant repository as a trial project; do not experiment on blog or cookbook. The trial project java-lab was deleted on 2026-11-09; there is no trial project now.</li>

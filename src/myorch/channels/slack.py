@@ -136,7 +136,8 @@ def finished_message(e: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
     if d.get("failure"):
         lines.append(clip(str(d["failure"]), 1200))
     if d.get("pr_url"):
-        lines.append(f"PR: {d['pr_url']}")
+        merged = str((d.get("delivery") or {}).get("merged") or "")
+        lines.append(f"PR: {d['pr_url']}" + (f" (merged into master, {merged[:12]})" if merged else ""))
     elif d.get("delivery"):
         dl = d["delivery"]
         lines.append(f"Pushed branch `{dl.get('branch', '')}` ({str(dl.get('commit', ''))[:12]}). Open the PR yourself.")

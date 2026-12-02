@@ -65,14 +65,15 @@ def workspace(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 def run(tmp_path: Path, ws: Path, repo: Path, approved: str, branch: str = "MD-5-run",
-        flow_file: str = "development.yaml", open_pr: bool = False, env_extra: dict | None = None):
+        flow_file: str = "development.yaml", open_pr: bool = False, env_extra: dict | None = None, base: str = "main"):
     script = deliver_step(flow_file)["prompt"].replace("{{approvals.human-review.subject}}", approved)
     assert 'export DELIVER_OPEN_PR="false"' in script  # projects without flows.development.open_pr
+    assert 'export DELIVER_MERGE="true"' in script     # development merges after its approval (into master only)
     if open_pr:
         script = script.replace('export DELIVER_OPEN_PR="false"', 'export DELIVER_OPEN_PR="true"')
     out = tmp_path / "out"
     out.mkdir(exist_ok=True)
-    env = {**os.environ, "MYORCH_PROJECT_BASE": "main", "MYORCH_PROJECT_REPO": "o/r", "MYORCH_BRANCH": branch,
+    env = {**os.environ, "MYORCH_PROJECT_BASE": base, "MYORCH_PROJECT_REPO": "o/r", "MYORCH_BRANCH": branch,
            "MYORCH_WORKSPACE": str(ws), "MYORCH_OUT_DIR": str(out), "MYORCH_INPUT_TICKET": "MD-5",
            "GITHUB_TOKEN": "unused", "MYORCH_PROJECT_PR_TEMPLATE": "", "MYORCH_RUN_ID": "development-1",
            **(env_extra or {})}
@@ -160,8 +161,10 @@ def test_the_title_comes_from_develop(tmp_path: Path):
     assert json.loads(manifest.read_text())["outputs"]["delivery"]["description"].startswith("# feat: add x\n")
 
 
-def fake_gh(tmp_path: Path, existing: list, fail: bool = False) -> tuple[dict, Path]:
-    """A gh on PATH that answers `gh api` like GitHub and records each call (args, stdin) in calls.jsonl."""
+def fake_gh(tmp_path: Path, existing: list, fail: bool = False, base: str = "main",
+            merge_fail: str = "") -> tuple[dict, Path]:
+    """A gh on PATH that answers `gh api` like GitHub and records each call (args, stdin) in calls.jsonl.
+    merge_fail: the error the merge endpoint (PUT) answers with, if any."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     calls = tmp_path / "calls.jsonl"
@@ -174,13 +177,18 @@ open(CALLS, "a").write(json.dumps({"args": args, "body": body}) + "\\n")
 if FAIL:
     sys.stderr.write("HTTP 403: Resource not accessible by personal access token")
     sys.exit(1)
-if "POST" in args:
-    print(json.dumps({"html_url": "https://github.com/o/r/pull/42", "number": 42}))
+if "PUT" in args:
+    if MERGE_FAIL:
+        sys.stderr.write(MERGE_FAIL)
+        sys.exit(1)
+    print(json.dumps({"sha": "m" * 40, "merged": True}))
+elif "POST" in args:
+    print(json.dumps({"html_url": "https://github.com/o/r/pull/42", "number": 42, "base": {"ref": BASE}}))
 else:
     print(open(EXISTING).read())
 """
-    script = script.replace("CALLS", repr(str(calls))).replace("FAIL", repr(fail)) \
-                   .replace("EXISTING", repr(str(tmp_path / "existing.json")))
+    script = script.replace("CALLS", repr(str(calls))).replace("MERGE_FAIL", repr(merge_fail)).replace("FAIL", repr(fail)) \
+                   .replace("EXISTING", repr(str(tmp_path / "existing.json"))).replace("BASE", repr(base))
     (bin_dir / "gh").write_text(script)
     (bin_dir / "gh").chmod(0o755)
     return {"PATH": f"{bin_dir}:{os.environ['PATH']}"}, calls
@@ -229,6 +237,62 @@ def test_open_pr_failure_fails_the_step_after_the_push(tmp_path: Path):
     assert git(origin, "rev-parse", "refs/heads/MD-5-run") == head  # the push stands; a retry reuses it
 
 
+def test_after_approval_a_pull_request_into_master_is_merged(tmp_path: Path):
+    ws, repo, origin = workspace(tmp_path)
+    env, calls = fake_gh(tmp_path, existing=[], base="master")
+    head = git(repo, "rev-parse", "HEAD")
+    res, manifest = run(tmp_path, ws, repo, head, open_pr=True, env_extra=env, base="master")
+    assert res.returncode == 0, res.stderr
+    m = json.loads(manifest.read_text())
+    assert m["outputs"]["merged"] == "m" * 40 and "merged into master" in m["summary"]
+    lookup, create, merge = gh_calls(calls)
+    assert merge["args"][:4] == ["api", "repos/o/r/pulls/42/merge", "--method", "PUT"]
+    assert json.loads(merge["body"]) == {"sha": head, "merge_method": "merge"}  # pinned to the approved commit
+    d = m["outputs"]["delivery"]
+    assert d["merged"] == "m" * 40 and "git revert -m 1 mmmmmmmmmmmm" in d["description"]
+    assert d["description"] == (ws / "docs" / "delivery.md").read_text()
+
+
+def test_a_reused_pull_request_into_another_branch_is_not_merged(tmp_path: Path):
+    """The PR's own base decides, not only the project's: a reused PR into develop stays open."""
+    ws, repo, origin = workspace(tmp_path)
+    env, calls = fake_gh(tmp_path, existing=[{"html_url": "https://github.com/o/r/pull/7", "number": 7, "base": {"ref": "develop"}}])
+    res, manifest = run(tmp_path, ws, repo, git(repo, "rev-parse", "HEAD"), open_pr=True, env_extra=env, base="master")
+    assert res.returncode == 0, res.stderr
+    m = json.loads(manifest.read_text())
+    assert m["outputs"]["merged"] == "" and "not merged: it goes into develop" in m["summary"]
+    assert not any("PUT" in c["args"] for c in gh_calls(calls))
+
+
+def test_a_pull_request_into_main_is_not_merged(tmp_path: Path):
+    ws, repo, origin = workspace(tmp_path)
+    env, calls = fake_gh(tmp_path, existing=[], base="main")
+    res, manifest = run(tmp_path, ws, repo, git(repo, "rev-parse", "HEAD"), open_pr=True, env_extra=env)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(manifest.read_text())["outputs"]["merged"] == ""
+    assert not any("PUT" in c["args"] for c in gh_calls(calls))
+
+
+def test_a_failed_merge_fails_the_step_and_leaves_the_pull_request_open(tmp_path: Path):
+    ws, repo, origin = workspace(tmp_path)
+    env, calls = fake_gh(tmp_path, existing=[], base="master", merge_fail="HTTP 405: Pull Request is not mergeable")
+    head = git(repo, "rev-parse", "HEAD")
+    res, manifest = run(tmp_path, ws, repo, head, open_pr=True, base="master", env_extra={**env, "DELIVER_MERGE_WAIT": "0"})
+    assert res.returncode != 0 and not manifest.exists()
+    assert "merging it into master failed" in res.stderr and "stays open" in res.stderr
+    assert sum("PUT" in c["args"] for c in gh_calls(calls)) == 5  # 405 right after opening: GitHub may still be computing
+    assert git(origin, "rev-parse", "refs/heads/MD-5-run") == head
+
+
+def test_a_moved_branch_is_not_retried(tmp_path: Path):
+    """409: the PR's head is no longer the approved commit; GitHub refuses, and so does deliver, at once."""
+    ws, repo, origin = workspace(tmp_path)
+    env, calls = fake_gh(tmp_path, existing=[], base="master", merge_fail="HTTP 409: Head branch was modified")
+    res, manifest = run(tmp_path, ws, repo, git(repo, "rev-parse", "HEAD"), open_pr=True, base="master",
+                        env_extra={**env, "DELIVER_MERGE_WAIT": "0"})
+    assert res.returncode != 0 and sum("PUT" in c["args"] for c in gh_calls(calls)) == 1
+
+
 def test_without_open_pr_no_platform_api_is_called(tmp_path: Path):
     ws, repo, origin = workspace(tmp_path)
     env, calls = fake_gh(tmp_path, existing=[])
@@ -243,14 +307,17 @@ def publish_step(auto: bool = True) -> dict:
     return next(s for s in flow["steps"] if s.get("id") == "deliver"), next(s for s in flow["steps"] if s.get("id") == "human-review")
 
 
-def run_published(tmp_path: Path, ws: Path, repo: Path, reviewed: str):
+def run_published(tmp_path: Path, ws: Path, repo: Path, reviewed: str, open_pr: bool = False, base: str = "main",
+                  env_extra: dict | None = None):
     deliver, _ = publish_step()
     script = deliver["prompt"].replace("{{approvals.human-review.subject}}", "").replace("{{steps.risk-rules.outputs.head_sha}}", reviewed)
+    if open_pr:
+        script = script.replace('export DELIVER_OPEN_PR="false"', 'export DELIVER_OPEN_PR="true"')
     out = tmp_path / "out"
     out.mkdir(exist_ok=True)
-    env = {**os.environ, "MYORCH_PROJECT_BASE": "main", "MYORCH_PROJECT_REPO": "o/r", "MYORCH_BRANCH": "MD-5-run",
+    env = {**os.environ, "MYORCH_PROJECT_BASE": base, "MYORCH_PROJECT_REPO": "o/r", "MYORCH_BRANCH": "MD-5-run",
            "MYORCH_WORKSPACE": str(ws), "MYORCH_OUT_DIR": str(out), "MYORCH_INPUT_TICKET": "MD-5",
-           "GITHUB_TOKEN": "unused", "MYORCH_PROJECT_PR_TEMPLATE": "", "MYORCH_RUN_ID": "development-1"}
+           "GITHUB_TOKEN": "unused", "MYORCH_PROJECT_PR_TEMPLATE": "", "MYORCH_RUN_ID": "development-1", **(env_extra or {})}
     return subprocess.run(["bash", "-c", script], cwd=repo, env=env, capture_output=True, text=True), out / "manifest.json"
 
 
@@ -291,6 +358,18 @@ def test_auto_publish_does_not_overwrite_a_base_that_moved(tmp_path: Path):
     res, _ = run_published(tmp_path, ws, repo, git(repo, "rev-parse", "HEAD"))
     assert res.returncode == 4 and "could not fast-forward" in res.stderr
     assert git(origin, "rev-parse", "refs/heads/main") == moved
+
+
+def test_auto_publish_never_merges(tmp_path: Path):
+    """No approval, no merge: publish pushes to the base itself, and the merge step is skipped."""
+    ws, repo, origin = workspace(tmp_path)
+    env, calls = fake_gh(tmp_path, existing=[], base="master")
+    deliver, _ = publish_step()
+    assert 'export DELIVER_MERGE="true"' in deliver["prompt"]
+    res, manifest = run_published(tmp_path, ws, repo, git(repo, "rev-parse", "HEAD"), open_pr=True, base="master", env_extra=env)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(manifest.read_text())["outputs"]["merged"] == ""
+    assert gh_calls(calls) and not any("PUT" in c["args"] for c in gh_calls(calls))
 
 
 def test_without_auto_publish_the_approval_gate_stays():
