@@ -20,12 +20,18 @@ inputs:
     hint: e.g. 18862 or MD-18862
     prefix: "{{project.jira.key}}-"
     required: true
+  # Evaluation replay (set by the eval runner, not on the form): the ticket is a qa-platform snapshot staged in the
+  # project's shared dir qa-eval (project/qa/eval/stage.mjs). Its inputs and commits replace Jira and the branches.
+  replay:
+    type: hidden
+    default: ""
 image: "{{project.image}}"
 model: claude-opus-5-5
 
 steps:
   # The requirement as the test designer may see it: description, UI sub-tasks and PM comments only.
   - id: requirement
+    when: "inputs.replay == ''"
     harness: script
     profile: ticket-read
     limits: { timeout: 5m, retries: 1 }
@@ -46,11 +52,28 @@ steps:
                  "files": [], "outputs": {"key": r["key"], "title": r["title"], "status": r["status"]}}, open("/sandbox/out/manifest.json", "w"), ensure_ascii=False)
       PY
 
+  # Replay instead: round 1 of the staged snapshot (its requirement and linked documents; S1 for the code step). Only
+  # this script step mounts qa-eval; the snapshot's scorer material was never staged.
+  - id: replay
+    when: "inputs.replay != ''"
+    harness: script
+    profile: dev-read
+    shared: [qa-eval]
+    limits: { timeout: 5m }
+    prompt: |
+      set -euo pipefail
+      key="{{project.jira.key}}-$MYORCH_INPUT_TICKET"; case "$MYORCH_INPUT_TICKET" in *-*) key="$MYORCH_INPUT_TICKET";; esac
+      src="$MYORCH_WORKSPACE/shared/qa-eval/$key/r1"; T="$MYORCH_WORKSPACE/docs/qa"
+      [ -f "$src/replay.json" ] || { echo "no staged snapshot of $key in the shared dir qa-eval (project/qa/eval/stage.mjs)" >&2; exit 1; }
+      rm -rf "$T/input"; mkdir -p "$T/replay"
+      cp -r "$src/input" "$T/input"; cp "$src/replay.json" "$T/replay/r1.json"
+      printf '{"status":"ok","summary":"replay: round 1 of the snapshot %s","files":[]}' "$key" > /sandbox/out/manifest.json
+
   # Round 1 code: develop without the ticket, as a plain folder (code/pre). repo/ is emptied: the agents of this
   # run never see a git history that could already hold the implementation.
   - use: lib/qa-code.yaml
     id: snapshot
-    needs: [requirement]
+    needs: [requirement, replay]
     with: {command: snapshot}
 
   # The briefs of the agent steps, rendered with the run's values (project/qa/steps/*.md).
