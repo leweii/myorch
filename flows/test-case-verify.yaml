@@ -1,7 +1,9 @@
 # Test cases, round 2: once development is finished, check the round-1 plan (a test-case-plan run) against the
 # implementation: cross-check, prosecution and defense argue each inconsistency without seeing each other, a judge
-# decides, and feedback updates the plan and drafts bugs and questions for the PM. Reads Jira and the repository;
-# writes nothing outside the run (no Jira write-back, no bugs filed, no tests run).
+# decides, and feedback updates the plan and drafts bugs and questions for the PM. Then, only for a project with
+# jira.write (none yet: writing waits for an approved Jira write provider), the PM's answers go into the ticket's
+# description and the approved bug drafts become Jira sub-tasks. Every run ends with its outcome in the project's
+# ledger. No tests are run.
 #
 #   uv run myorch run flows/test-case-verify.yaml --project cookbook -i ticket=18862 -i plan_run=test-case-plan-1a2b3c4d
 #
@@ -291,3 +293,199 @@ steps:
       node -e 'const c = require("/tmp/counts.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
         summary: `${c.scenarios} scenarios (${c.changed} changed, ${c.added} added), ${c.bug_drafts} bug draft(s), ${c.pm_questions} PM question(s) (${c.blocking} blocking), ${c.write_steps} write step(s)`,
         files: [], outputs: {bug_drafts: c.bug_drafts, pm_questions: c.pm_questions}}))'
+
+  # ---- After round 2: Jira write-back and bug filing ----
+  # Off until a Jira write provider is approved: every step from here to `outcome` exists only for a project with
+  # jira.write set (none has it), so for every project today the flow is round 2 plus `outcome`. The two steps that
+  # write (jira-write-description, jira-create-bugs) are deterministic scripts with the profile ticket-write (the
+  # project's jira-write provider; neither exists yet): no model is in a write path. A replay never writes.
+
+  # The PM's answers to round 2's questions (PQ-n), from anyone with access to the project.
+  - id: pm-answers
+    if: "project.jira.write"
+    needs: [check-feedback]
+    when: "inputs.replay == '' and steps.check-feedback.outputs.pm_questions > 0"
+    harness: script
+    profile: dev-read
+    interaction: allowed
+    limits: { timeout: 5m, input_timeout: 7d }
+    outputs:
+      answered: "Number of PM questions answered"
+    prompt: |
+      set -euo pipefail
+      node "$MYORCH_WORKSPACE/project/qa/bin/pm-answers.mjs" "$MYORCH_WORKSPACE"
+
+  # The description as it is now (ADF, Jira REST v3, read only) and the drafting brief (qa/prompts/jira-writeback.md).
+  - id: writeback-base
+    if: "project.jira.write"
+    needs: [pm-answers]
+    when: "inputs.replay == '' and steps.pm-answers.outputs.answered > 0"
+    harness: script
+    profile: ticket-read
+    limits: { timeout: 5m, retries: 1 }
+    outputs:
+      prompt: "The drafting brief"
+    prompt: |
+      set -euo pipefail
+      export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
+      node "$MYORCH_WORKSPACE/project/qa/bin/writeback.mjs" base "$MYORCH_WORKSPACE" > /tmp/base.json
+      node -e 'const b = require("/tmp/base.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+        summary: `description read; drafting from ${b.questions} answer(s)`, files: [], outputs: {prompt: b.prompt}}))'
+
+  # Upstream's drafting session: no tools but Write, everything in the brief; output {additions, strike}.
+  - id: writeback-draft
+    if: "project.jira.write"
+    needs: [writeback-base]
+    when: "inputs.replay == '' and steps.pm-answers.outputs.answered > 0"
+    harness: claude-code
+    profile: dev-read
+    knowledge: false
+    limits: { timeout: 15m, retries: 1 }
+    tools: [Write]
+    check:
+      run: node /sandbox/workspace/project/qa/bin/writeback.mjs check /sandbox/workspace
+    prompt: |
+      {{steps.writeback-base.outputs.prompt}}
+
+  - id: writeback-preview
+    if: "project.jira.write"
+    needs: [writeback-draft]
+    when: "inputs.replay == '' and steps.pm-answers.outputs.answered > 0"
+    harness: script
+    profile: dev-read
+    limits: { timeout: 5m }
+    outputs:
+      digest: "The draft's digest, the approval subject"
+    prompt: |
+      set -euo pipefail
+      node "$MYORCH_WORKSPACE/project/qa/bin/writeback.mjs" preview "$MYORCH_WORKSPACE" > /tmp/preview.json
+      node -e 'const p = require("/tmp/preview.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+        summary: `description update: ${p.additions} addition(s), ${p.strike} struck; before and after in docs/qa/writeback/preview.md`, files: [], outputs: p}))'
+
+  # Approve the before/after in docs/qa/writeback/preview.md. What is written is exactly that draft (its digest).
+  - id: writeback-approval
+    if: "project.jira.write"
+    needs: [writeback-preview]
+    when: "inputs.replay == '' and steps.pm-answers.outputs.answered > 0"
+    approval:
+      subject: "{{steps.writeback-preview.outputs.digest}}"
+      remind_after: 24h
+
+  # Re-read, write only the affected nodes, read back and compare word for word (qa/bin/writeback.mjs). Never retried:
+  # a timeout or a 5xx is recorded as unconfirmed; failed and stale wrote nothing, so starting over is safe.
+  - id: jira-write-description
+    if: "project.jira.write"
+    needs: [writeback-approval]
+    when: "inputs.replay == '' and steps.pm-answers.outputs.answered > 0"
+    harness: script
+    profile: ticket-write
+    on_failed: ask
+    limits: { timeout: 5m }
+    prompt: |
+      set -uo pipefail
+      export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
+      node "$MYORCH_WORKSPACE/project/qa/bin/writeback.mjs" write "$MYORCH_WORKSPACE" "{{approvals.writeback-approval.subject}}" > /tmp/result.json; rc=$?
+      cat /tmp/result.json
+      [ "$rc" -eq 0 ] || exit "$rc"
+      node -e 'const r = require("/tmp/result.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+        summary: `description write-back: ${r.status}${r.error ? ` (${r.error})` : ""}`, files: [], outputs: {status: r.status}}))'
+
+  # The bug drafts in English (upstream's jira-bug-translate.md, one task per draft). Approvers send it back with change
+  # requests ("drop BUG-2: ...", "BUG-1: say ..."): the loop runs again with their words and the previous translation.
+  - loop: bug-translate
+    if: "project.jira.write"
+    needs: [check-feedback]
+    when: "inputs.replay == '' and steps.check-feedback.outputs.bug_drafts > 0"
+    max_rounds: 1
+    until: "true"
+    on_exhausted: accept
+    steps:
+      # The prompt is not in the project pack (it cites a real evaluation bug, and the pack is mounted in replay runs):
+      # it is read from the shared dir qa-prompts, which only this script step mounts.
+      - id: bugs-brief
+        harness: script
+        profile: dev-read
+        shared: [qa-prompts]
+        limits: { timeout: 5m }
+        outputs:
+          prompt: "The translation brief"
+        prompt: |
+          set -euo pipefail
+          node "$MYORCH_WORKSPACE/project/qa/bin/bugs.mjs" brief "$MYORCH_WORKSPACE" "$MYORCH_ROUND" \
+            "$MYORCH_WORKSPACE/shared/qa-prompts/jira-bug-translate.md" > /tmp/brief.json
+          node -e 'const b = require("/tmp/brief.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+            summary: `translation brief for ${b.drafts} draft(s)`, files: [], outputs: {prompt: b.prompt}}))'
+
+      - id: bugs-translate
+        needs: [bugs-brief]
+        harness: claude-code
+        profile: dev-read
+        knowledge: false
+        limits: { timeout: 30m, retries: 1 }
+        tools: [Write]
+        check:
+          run: node /sandbox/workspace/project/qa/bin/bugs.mjs check /sandbox/workspace
+        prompt: |
+          {{steps.bugs-brief.outputs.prompt}}
+
+      - id: bugs-preview
+        needs: [bugs-translate]
+        harness: script
+        profile: dev-read
+        limits: { timeout: 5m }
+        outputs:
+          bugs: "Number of bugs to file"
+          dropped: "Number of drafts the approvers left out"
+          digest: "The translation's digest, the approval subject"
+        prompt: |
+          set -euo pipefail
+          node "$MYORCH_WORKSPACE/project/qa/bin/bugs.mjs" preview "$MYORCH_WORKSPACE" "$MYORCH_RUN_ID" > /tmp/preview.json
+          node -e 'const p = require("/tmp/preview.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+            summary: `${p.bugs} bug(s) to file, ${p.dropped} left out; see docs/qa/bugs/preview.md`, files: [], outputs: p}))'
+
+  # Approve the bugs in docs/qa/bugs/preview.md, or request changes (back into bug-translate). What is filed is exactly
+  # that translation (its digest).
+  - id: bugs-approval
+    if: "project.jira.write"
+    needs: [bug-translate]
+    when: "inputs.replay == '' and steps.check-feedback.outputs.bug_drafts > 0"
+    approval:
+      subject: "{{steps.bugs-preview.outputs.digest}}"
+      changes: {loop: bug-translate, rounds: 3}
+      remind_after: 24h
+
+  # Sub-tasks "[bug]-AI ..." (qa/bin/bugs.mjs): under the ticket, or under its parent with a Relates link when the ticket
+  # is a sub-task; labels AI_GENERATED, myorch-<run id>, Backend/Frontend; priority by severity; the ticket's assignee.
+  # Never retried: a create that may have happened is looked up, else recorded as unconfirmed.
+  - id: jira-create-bugs
+    if: "project.jira.write"
+    needs: [bugs-approval]
+    when: "inputs.replay == '' and steps.bugs-preview.outputs.bugs > 0"
+    harness: script
+    profile: ticket-write
+    on_failed: ask
+    limits: { timeout: 10m }
+    prompt: |
+      set -uo pipefail
+      export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
+      node "$MYORCH_WORKSPACE/project/qa/bin/bugs.mjs" create "$MYORCH_WORKSPACE" "{{approvals.bugs-approval.subject}}" "$MYORCH_RUN_ID" > /tmp/filed.json; rc=$?
+      cat /tmp/filed.json
+      [ "$rc" -eq 0 ] || exit "$rc"
+      node -e 'const by = require("/tmp/filed.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+        summary: Object.entries(by).map(([k, v]) => `${k}: ${v.join(", ")}`).join("; ") || "nothing to file", files: [], outputs: {filed: (by.filed || []).length}}))'
+
+  # Every run: what round 2 found and what landed, in docs/qa/outcome.json and one line of the project's ledger
+  # (shared dir qa, ledger.jsonl; only this step mounts it). No Jira access. Replays write only outcome.json.
+  - id: outcome
+    needs: [jira-write-description, jira-create-bugs]
+    harness: script
+    profile: dev-read
+    shared: [qa]
+    limits: { timeout: 5m }
+    prompt: |
+      set -euo pipefail
+      ledger="$MYORCH_WORKSPACE/shared/qa/ledger.jsonl"; [ -z "${MYORCH_INPUT_REPLAY:-}" ] || ledger=-
+      node "$MYORCH_WORKSPACE/project/qa/bin/outcome.mjs" "$MYORCH_WORKSPACE" "$ledger" > /tmp/outcome.json
+      node -e 'const o = require("/tmp/outcome.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+        summary: `${o.ticket}: ${o.bug_drafts.length} bug draft(s), ${o.bugs_filed.length} filed, ${o.bugs_rejected.length} left out; ${o.pm_questions.filter(q => q.answered).length}/${o.pm_questions.length} PM question(s) answered; description ${o.description_writeback}`,
+        files: [], outputs: {filed: o.bugs_filed.length}}))'

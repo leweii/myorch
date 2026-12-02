@@ -4444,6 +4444,11 @@ uv run myorch run flows/onboard.yaml --project &lt;name&gt;  # analyses the repo
 <td>With <code>basic</code>: the email of the account that owns the token</td>
 </tr>
 <tr>
+<td><code>jira.write</code></td>
+<td></td>
+<td><code>false</code> (default): nothing is ever written to Jira. <code>true</code>: test-case-verify adds its Jira write-back and bug filing after round 2 (see <a href="workflows/index.html#ch-test-case-verify">test-case-verify</a>); their two write steps use the profile <code>ticket-write</code>, which needs a <code>jira-write</code> provider. No project sets it yet: the write provider and profile wait for the operator's approval</td>
+</tr>
+<tr>
 <td><code>branch</code></td>
 <td></td>
 <td>Branch name template, default <code>myorch/{{run.id}}</code>, rendered at run time. Can use <code>{{inputs.x}}</code>. If rendering fails (e.g. the flow has no such input), it falls back to <code>myorch/&lt;run_id&gt;</code>. When you continue (<code>from_run</code>), the original run's ID is used, so the branch is the same as the original run's</td>

@@ -85,6 +85,7 @@ The final authority for the fields is the `Project` model in `src/myorch/project
 | `jira.key` | | Prefix added when a ticket is given as a number only, e.g. `MD`: `18700` → `MD-18700` |
 | `jira.auth` | | `basic` (default, Atlassian Cloud: email plus API token) or `bearer` (personal access token on Data Center) |
 | `jira.email` | | With `basic`: the email of the account that owns the token |
+| `jira.write` | | `false` (default): nothing is ever written to Jira. `true`: test-case-verify adds its Jira write-back and bug filing after round 2 (see [test-case-verify](../flows/test-case-verify.md)); their two write steps use the profile `ticket-write`, which needs a `jira-write` provider. No project sets it yet: the write provider and profile wait for the operator's approval |
 | `branch` | | Branch name template, default `myorch/{{run.id}}`, rendered at run time. Can use `{{inputs.x}}`. If rendering fails (e.g. the flow has no such input), it falls back to `myorch/<run_id>`. When you continue (`from_run`), the original run's ID is used, so the branch is the same as the original run's |
 | `conventions` | | Conventions for commits and PRs, written into the prompt of every agent step |
 | `pr_template` | | Path of the PR template in the repository. deliver puts the template's content in its output `delivery.pr_template`, for whoever opens the PR |
