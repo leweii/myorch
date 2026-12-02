@@ -38,6 +38,10 @@ x-myorch: &myorch
     # console, Slack or a schedule mounts the same folder as one started from the host's CLI.
     MYORCH_HOST_HOME: ${HOME}
     MYORCH_KB_ROOT: ${MYORCH_KB_ROOT:-${HOME}/orca/kb}
+    # Limits on follow-up runs (a flow's then:, src/myorch/core/chain.py), read by the worker; empty: the defaults 5, 2 and 6.
+    MYORCH_CHAIN_MAX_DEPTH: ${MYORCH_CHAIN_MAX_DEPTH:-}
+    MYORCH_CHAIN_MAX_REPEATS: ${MYORCH_CHAIN_MAX_REPEATS:-}
+    MYORCH_CHAIN_PER_TICKET_DAY: ${MYORCH_CHAIN_PER_TICKET_DAY:-}
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
     - ${MYORCH_KB_ROOT:-${HOME}/orca/kb}:${MYORCH_KB_ROOT:-${HOME}/orca/kb}:ro

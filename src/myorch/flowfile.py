@@ -33,7 +33,9 @@ def read_flow_file(path: Path, inputs: dict[str, Any] | None = None, project: di
         return target.read_text()
 
     expanded = expand_flow(data, resolve, inputs, with_defaults(project))
-    Flow.model_validate(expanded)  # fail before submitting
+    flow = Flow.model_validate(expanded)  # fail before submitting
+    for then in flow.then:  # a follow-up names a flow this project can run (core/chain.py)
+        flow_named(root, then.flow, (project or {}).get("name"))
     return text if expanded is data else dump_flow(expanded)
 
 
@@ -56,15 +58,26 @@ def find_flow(flows_dir: Path, role: str, project: str | None) -> Path:
     """The flow file with this role for the project: one listing the project, else one for any
     project, else one for any project. Flows are shared (eval.yaml serves every project); a flow that
     lists its projects is for a project that needs its own."""
+    return _pick(flows_dir, project, "role", role)
+
+
+def flow_named(flows_dir: Path, name: str, project: str | None) -> Path:
+    """The flow file whose `flow:` is `name`, chosen for the project as find_flow does (a follow-up's
+    `then: flow:`, core/chain.py)."""
+    return _pick(flows_dir, project, "flow", name)
+
+
+def _pick(flows_dir: Path, project: str | None, field: str, value: str) -> Path:
     general = None
     for p in sorted(flows_dir.glob("*.yaml")):
         m = flow_meta(p)
-        if m["role"] != role:
+        if m[field] != value:
             continue
         if project and project in m["projects"]:
             return p
         if not m["projects"] and general is None:
             general = p
     if general is None:
-        raise ValueError(f"No {role} flow for project {project or '(none)'}")
+        raise ValueError(f"No {value} flow for project {project or '(none)'}" if field == "role"
+                         else f"No flow named {value} for project {project or '(none)'}")
     return general

@@ -70,6 +70,7 @@ src/myorch/
     inputs.py      input specs (rules shared by the form, the CLI and relay) and tags (finding runs by ticket)
     expr.py        condition expressions (when / until / approver count), pure functions, no eval
     run.py         RunState: instance expansion (fanout, loop rounds), scheduling, approver count, upstream context, Mandate, resume
+    chain.py       follow-up runs (`then:`): which ones a finished run starts, and the chain limits that stop a loop
     events.py      events derived from RunState (run_started, question, approval, step_finished...)
     runtrail.py    what a run has done so far (docs/takeaway/trail.json), computed in the workflow
     prompt.py      prompt assembly (workspace, knowledge sources, upstream, question rules, external content, outputs requirements)
@@ -94,6 +95,7 @@ src/myorch/
       client.py    start, query, signal, resume (all entry points go through it)
       schedules.py scheduled triggers (Temporal Schedule + ScheduledLaunch)
       replay.py    starts eval replays (used by postmortem's host action through a worker callback)
+      chain.py     starts a run's follow-ups (`then:`) at its end: the chain limits, then the relay's start
       worker.py
   channels/        channel layer: relay.py, http.py, serve.py, slack.py, claude_code.py, model.py (see §14e)
   ui/              local console: app.py, service.py, runview.py, flowgraph.py, static/
@@ -385,7 +387,7 @@ Implementation: the expansion logic is in `core/fragment.py` (pure functions; th
 
 Borrowed from the Mandate of the DeepSeek Super-agent prototype.
 
-- **Mandate**: created when the run starts and never changed afterwards. Kept in `RunState.mandate` and written to the workspace's `.myorch/mandate.json`: the initiator (`myorch run --as`, by default the local user name; in channels mapped to a person through the identities in `channels.yaml`) and their accounts on other platforms, the source (`web`, `slack`, `schedule:<name>` and so on), the start time, the raw flow inputs, the flow's name, role and expanded sha256, the project and the project pack snapshot version, the knowledge source snapshot versions (`knowledge`), and tags (`labels`: the matching Jira ticket and so on, used to find runs, see "Tags" in `docs/05-cli.md`). Messages, comments and documents are only inputs to decisions; nothing in a flow can change the Mandate.
+- **Mandate**: created when the run starts and never changed afterwards. Kept in `RunState.mandate` and written to the workspace's `.myorch/mandate.json`: the initiator (`myorch run --as`, by default the local user name; in channels mapped to a person through the identities in `channels.yaml`) and their accounts on other platforms, the source (`web`, `slack`, `schedule:<name>` and so on), the start time, the raw flow inputs, the flow's name, role and expanded sha256, the project and the project pack snapshot version, the knowledge source snapshot versions (`knowledge`), and tags (`labels`: the matching Jira ticket and so on, used to find runs, see "Tags" in `docs/05-cli.md`). A follow-up run (`then:`, see "Follow-up runs" in `docs/08-flow-syntax.md`) also records its place in a chain: `parent_run`, `chain_id` (the chain's first run) and `depth`; a run a person starts has no parent, its own id as chain and depth 0. Messages, comments and documents are only inputs to decisions; nothing in a flow can change the Mandate.
 - **Approval records** (`RunState.approvals`) are separate from the Mandate, one per approval step: `subject`, approvers, rejecters, times, earlier change requests (`changes`).
 - **`approval.subject`**: evaluated and fixed when the approval step opens, e.g. `"{{steps.risk-rules.outputs.head_sha}}"`. Later steps get it with `{{approvals.<step>.subject}}`. `deliver` checks HEAD before pushing; if it changed, it refuses to push (exit code 3) and asks for a new run and a new approval. The subject is recorded even when a count of 0 approves automatically, so "changed after the risk verdict" is caught as well.
 - **`approval.require_initiator`** (default true): when approval is needed, the initiator must be one of the approvers (any of their accounts counts). If the count is reached but the initiator is missing, it keeps waiting, and `myorch status` says "initiator X must be one of the approvers".
@@ -680,7 +682,7 @@ The workflow only drives `RunState`:
 
 `run_id` is Temporal's workflow ID. Approver identity: in the CLI and the console it is the local user name (the CLI can set it with `--as`); Slack maps the Slack account to a person through the identities in `channels.yaml`. The CLI and the console have no authentication. They only protect against mistakes, not forgery.
 
-Changes to workflow code are marked with `workflow.patched` (`event-log-v1`, `approval-v2`, `event-detail-v1`, `knowledge-v1`, `cancel-after-activity-v1`, `cancel-no-retry-v1`, `retry-continues-session-v1`, `changes-keep-attempts-v1`, `seed-repo-v1`), so old runs still in progress take the old path on replay. Branches that only new flows can reach (e.g. `on_failed: skip`) get no marker.
+Changes to workflow code are marked with `workflow.patched` (`event-log-v1`, `approval-v2`, `event-detail-v1`, `knowledge-v1`, `cancel-after-activity-v1`, `cancel-no-retry-v1`, `retry-continues-session-v1`, `changes-keep-attempts-v1`, `seed-repo-v1`, `deciders-v1`, `chain-v1`), so old runs still in progress take the old path on replay. Branches that only new flows can reach (e.g. `on_failed: skip`) get no marker.
 
 ### Activities
 
@@ -697,6 +699,7 @@ Each activity only converts arguments and forwards to the core library:
 | `run_action` | `ActionRunner.run` | Host actions |
 | `cleanup_step` | `StepRunner.cleanup` | Runs when `run_step` raises, makes sure the sandbox is deleted |
 | `publish_events` | `EventLog.append` | Skips existing keys |
+| `start_follow_up` | `core/chain.py` + `channels/relay.py` start (`engines/temporal/chain.py`) | After `run_finished`, once per `then:` entry whose `when` holds (`chain-v1`): checks the chain limits against the `chain_started` events, then starts the follow-up with an id fixed by the parent, so a retry finds it started |
 
 Scheduled triggers have their own short workflow `ScheduledLaunch` with its activity `launch_scheduled` (`schedules.py`). The Temporal Schedule starts it when due. Like the console, it expands the flow and resolves knowledge sources before starting the run, so changes to `flows/` and new snapshots reach the next scheduled run. If the previous run has not finished, it skips.
 

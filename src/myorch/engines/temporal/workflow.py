@@ -13,14 +13,16 @@ from temporalio.workflow import ActivityCancellationType
 
 with workflow.unsafe.imports_passed_through():
     from myorch.core.run import (
-        LOOP_OPTIONS, ApprovalRecord, AskLoop, Mandate, RunState, StartInstance, continued_session, failure_question,
+        LOOP_OPTIONS, ApprovalRecord, AskLoop, FollowUp, Mandate, RunState, StartInstance, continued_session, failure_question,
         POLL_OPTIONS, failure_reason, key_attempt, match_option, parse_failure_reply, poll_question, skip_after_failure,
     )
+    from myorch.core.chain import FollowUpRequest, follow_ups
     from myorch.core.events import RunEvent, derive_events
     from myorch.core.runtrail import safe_run_trail
     from myorch.core.manifest import escalate
     from myorch.core.types import StepKey, StepResult
     from myorch.engines.temporal.activities import Activities
+    from myorch.engines.temporal.chain import FollowUpActivities
     from myorch.core.flow import Approval, parse_duration
     from myorch.engines.temporal.models import (
         ApproveInput,
@@ -78,6 +80,14 @@ SEED_PATCH = "seed-repo-v1"
 # workflow.patched marker: runs where only the deciders (RunState.deciders: initiator and project
 # approvers, or anyone when the project's members decide) may decide. Runs started before it accept anyone, so their histories replay unchanged.
 DECIDERS_PATCH = "deciders-v1"
+# workflow.patched marker: runs that start their flow's follow-ups (`then:`, core/chain.py) once they have ended.
+# Histories recorded before it end without the start_follow_up activity, and replay that way.
+CHAIN_PATCH = "chain-v1"
+# Starting a follow-up resolves its flow, refreshes knowledge snapshots and starts a workflow.
+_FOLLOW_UP = dict(
+    start_to_close_timeout=timedelta(minutes=5),
+    retry_policy=RetryPolicy(maximum_attempts=3, initial_interval=timedelta(seconds=10)),
+)
 # Copying a large clone into the volume takes about a minute; the activity never fails the run.
 _SEED = dict(
     start_to_close_timeout=timedelta(minutes=15),
@@ -140,6 +150,7 @@ class FlowWorkflow:
                 knowledge=list(inp.knowledge) if workflow.patched(KNOWLEDGE_PATCH) else [],
                 # Data only (it goes into mandate.json and run_started): no new command, so no patch marker.
                 labels=list(inp.labels),
+                parent_run=inp.parent_run, chain_id=inp.chain_id or run_id, depth=inp.depth,
             )
             state.project_version = project_version or ""
             await workflow.execute_activity_method(
@@ -187,6 +198,8 @@ class FlowWorkflow:
             raise
         state.plan()  # settle the final status
         await self._finish(publisher)
+        if state.flow.then and workflow.patched(CHAIN_PATCH):
+            await self._follow_up()
         if state.status == "failed":
             # Fail the Temporal workflow too, so both views agree. The state stays queryable.
             raise ApplicationError(f"run failed: {state.failure_summary()}", non_retryable=True)
@@ -233,6 +246,27 @@ class FlowWorkflow:
             await self._publish(finished=True)
         except ActivityError as e:  # the run's outcome must not depend on the event log
             workflow.logger.warning(f"could not publish the final events: {e.cause or e}")
+
+    # ---- follow-ups ----------------------------------------------------------------
+
+    async def _follow_up(self) -> None:
+        """Start the flow's `then:` entries whose `when` holds, one at a time (core/chain.py), after
+        run_finished. Each outcome is published before the next start, whose chain limits count it."""
+        assert self._state is not None
+        state = self._state
+        for item in follow_ups(state):
+            if isinstance(item, FollowUpRequest):
+                try:
+                    item = await workflow.execute_activity_method(FollowUpActivities.start_follow_up, item, **_FOLLOW_UP)
+                except ActivityError as e:  # the run's outcome does not depend on its follow-ups
+                    req = item
+                    item = FollowUp(index=req.index, resume=req.resume, flow=req.flow, depth=req.depth,
+                                    chain_id=req.chain_id, status="blocked", reason=f"could not start: {e.cause or e}")
+            state.follow_ups.append(item)
+            try:
+                await self._publish(finished=True)
+            except ActivityError as e:
+                workflow.logger.warning(f"could not publish the follow-up of {item.flow}: {e.cause or e}")
 
     # ---- one instance --------------------------------------------------------------
 

@@ -97,6 +97,15 @@ class EventLog:
         return [LoggedEvent(seq=r[0], run_id=r[1], key=r[2], kind=r[3], step=r[4], at=r[5], data=json.loads(r[6]))
                 for r in rows]
 
+    def read_kind(self, kind: str, since: float = 0.0) -> list[LoggedEvent]:
+        """Every event of one kind written after `since` (a time), oldest first: e.g. chain_started, which
+        the chain limits count (core/chain.py)."""
+        with self._db() as db:
+            rows = db.execute("SELECT seq, run_id, key, kind, step, at, data FROM events WHERE kind = ? AND at > ? ORDER BY seq",
+                              (kind, since)).fetchall()
+        return [LoggedEvent(seq=r[0], run_id=r[1], key=r[2], kind=r[3], step=r[4], at=r[5], data=json.loads(r[6]))
+                for r in rows]
+
     # ---- live output -------------------------------------------------------------------
     # A separate table: a step can write thousands of lines, and the readers of `events` (run lists,
     # delivery, the watchdog) scan that table often. Only the console's live view reads this one.

@@ -11,6 +11,7 @@ Out (events -> Slack), in the initiator's direct messages, one thread per run:
     approval          approve / reject / request changes buttons, with the risk conclusion
     approval_*        the approval message is edited; a reminder is a new message
     run_finished      the result, and the branch the run pushed (myorch opens no PR)
+    chain_*           a follow-up run of the flow's `then:` started, or why it was not (core/chain.py)
 Messages that need a person are also sent to the conversation (reply_broadcast), so they notify.
 
 In (Slack -> commands): a reply in a run's thread, a button, or /myorch (the start form, drawn from
@@ -145,6 +146,18 @@ def finished_message(e: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         dl = d["delivery"]
         lines.append(f"Pushed branch `{dl.get('branch', '')}` ({str(dl.get('commit', ''))[:12]}). Open the PR yourself.")
     return f"{e['run_id']} finished: {status}", [section("\n".join(lines))]
+
+
+def follow_up_message(e: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """A follow-up of the flow's `then:` (core/chain.py): the run it started, or why it did not start."""
+    d = e["data"]
+    if e["kind"] == "chain_started":
+        return (f"Follow-up started: {d.get('next_run', '')}",
+                [section(f"⏭ Follow-up *{d.get('flow', '')}* started: `{d.get('next_run', '')}` (depth {d.get('depth', '')} of the chain).")])
+    chain = " → ".join(f"`{r}`" for r in d.get("chain") or [])
+    return (f"Follow-up {d.get('flow', '')} not started",
+            [section(f"⛔ Follow-up *{d.get('flow', '')}* was not started: {clip(str(d.get('reason') or ''), 1200)}"
+                     + (f"\nChain: {chain}" if chain else ""))])
 
 
 def first_section(markdown: str, title: str) -> str:
@@ -447,6 +460,9 @@ class SlackAdapter:
         elif kind == "run_finished":
             text, blocks = finished_message(e)
             await self._post(rid, text, blocks, broadcast=True)
+        elif kind in ("chain_started", "chain_blocked"):
+            text, blocks = follow_up_message(e)
+            await self._post(rid, text, blocks, broadcast=kind == "chain_blocked")
 
     async def _post(self, rid: str, text: str, blocks: list, broadcast: bool = False) -> str:
         r = self.state.data["runs"][rid]

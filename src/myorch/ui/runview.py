@@ -64,6 +64,7 @@ def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None
     started: dict[str, Any] = {}
     finished: dict[str, Any] | None = None
     said: list[dict[str, Any]] = []  # replies and change requests, from the engine (any channel, the CLI too)
+    follow_ups: list[dict[str, Any]] = []  # the flow's `then:` once the run ended: started or blocked (core/chain.py)
 
     def inst(iid: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
         if iid not in insts:
@@ -111,6 +112,9 @@ def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None
             said.append({"kind": "changes", "step": e.step, "text": d.get("text", ""), "by": d.get("by"), "at": d.get("at")})
         elif e.kind == "run_finished":
             finished = d
+        elif e.kind in ("chain_started", "chain_blocked"):
+            follow_ups.append({"status": "started" if e.kind == "chain_started" else "blocked",
+                               **{k: d.get(k) for k in ("flow", "next_run", "reason", "depth")}})
         elif e.kind == "run_resumed":  # continued from its failed steps (RunState.reopen), from any channel
             finished = None
             said.append({"kind": "resume", "step": "", "text": ", ".join(d.get("steps") or []), "by": d.get("by"),
@@ -166,10 +170,11 @@ def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None
             if lp["status"] == "waiting_input" and lp["question"]:
                 waiting.append({"step": lid, "kind": "loop", "text": lp["question"]["question"],
                                 "options": lp["question"]["options"]})
-    mandate = {k: started.get(k) for k in ("initiator", "initiator_aliases", "requested_at", "source", "deciders")} if started else None
+    mandate = {k: started.get(k) for k in ("initiator", "initiator_aliases", "requested_at", "source", "deciders",
+                                           "parent_run", "chain_id", "depth")} if started else None
     return {"flow": started.get("flow") or flow.flow, "role": started.get("role") or flow.kind, "status": status, "inputs": started.get("inputs") or {},
             "project": started.get("project") or None, "mandate": mandate, "tree": tree, "waiting": waiting,
-            "said": said, "finished": finished, "source": "events"}
+            "said": said, "finished": finished, "follow_ups": follow_ups, "source": "events"}
 
 
 def progress(view: dict[str, Any]) -> dict[str, Any]:

@@ -657,6 +657,9 @@ function renderRunHead(d) {
       flowManualLink(d.role)),
     el("div", { class: "rh2" }, el("span", { class: "mono", text: d.run_id }),
       m.initiator ? el("span", { text: `initiator ${m.initiator}` }) : null, m.requested_at ? el("span", { text: fmtTime(m.requested_at) }) : null,
+      m.parent_run ? el("span", { title: `Started by the then: of ${m.parent_run} (depth ${m.depth} of chain ${m.chain_id})`, text: `follows ${m.parent_run}` }) : null,
+      ...(d.follow_ups || []).map((f) => el("span", { class: `tag ${f.status === "blocked" ? "bad" : ""}`, title: f.reason || `Follow-up run, depth ${f.depth}`,
+        text: f.status === "started" ? `then ${f.next_run}` : `then ${f.flow}: not started` })),
       el("span", { text: `${done}/${all.length} steps done` }),
       ...(d.knowledge || []).map((k) => el("span", { class: `tag k-${k.kind}`, title: `Knowledge, fixed at start: ${k.kind === "mcp" ? k.url : k.version}`,
         text: k.kind === "mcp" ? `${k.name} · mcp` : `${k.name} · ${k.version.replace("sha256:", "").slice(0, 7)}` }))),
@@ -1596,7 +1599,7 @@ applySizes();
 // safety net: runs started before the event-detail patch, and a run terminated from outside, write no events.
 
 const EVENT_KINDS = ["run_started", "question", "approval", "approval_reminder", "pr_opened", "run_finished",
-  "step_started", "step_finished", "approval_progress", "loop_round", "replied", "changes_requested"];
+  "step_started", "step_finished", "approval_progress", "loop_round", "replied", "changes_requested", "chain_started", "chain_blocked"];
 const LIVE = { timers: {}, ok: false };
 function liveSoon(key, fn, ms) { clearTimeout(LIVE.timers[key]); LIVE.timers[key] = setTimeout(fn, ms); }
 const watched = (run) => run === S.run || EXP.has(run) || TABS.list.some((t) => t.run === run) || PANEL.tabs.some((t) => t.run === run);

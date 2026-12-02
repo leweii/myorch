@@ -243,3 +243,14 @@ def test_waiting_on_you_and_can_act_follow_the_runs_deciders(tmp_path: Path):
             CURRENT_USER.reset(tok)
 
     asyncio.run(go())
+
+
+def test_fold_shows_where_the_run_sits_in_a_chain_and_its_follow_ups():
+    started = (STARTED[0], "", {**STARTED[2], "parent_run": "demo-1", "chain_id": "demo-0", "depth": 2})
+    evs = events(started, ("run_finished", "", {"status": "succeeded"}),
+                 ("chain_started", "", {"flow": "next", "next_run": "next-1", "reason": "", "depth": 3}),
+                 ("chain_blocked", "", {"flow": "other", "next_run": "", "reason": "the limit is depth 3", "depth": 3}))
+    v = runview.fold(load_flow(FLOW), evs, "COMPLETED")
+    assert {k: v["mandate"][k] for k in ("parent_run", "chain_id", "depth")} == {"parent_run": "demo-1", "chain_id": "demo-0", "depth": 2}
+    assert v["follow_ups"] == [{"status": "started", "flow": "next", "next_run": "next-1", "reason": "", "depth": 3},
+                               {"status": "blocked", "flow": "other", "next_run": "", "reason": "the limit is depth 3", "depth": 3}]

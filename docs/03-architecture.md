@@ -71,6 +71,7 @@ src/myorch/
     inputs.py            Input types and rules (shared by the CLI, console and Slack), label matching
     expr.py              Condition expressions (no eval)
     run.py               RunState: instance expansion, scheduling plan, approvals, retries, reopen ← the core of scheduling
+    chain.py             Follow-up runs (then:): what a finished run starts, the chain limits
     prompt.py            Prompt assembly
     manifest.py          Manifest schema and fallback
     events.py            Computes the events to publish from RunState
@@ -94,6 +95,7 @@ src/myorch/
     activities.py        activities: only convert arguments
     schedules.py         Scheduled triggers: ScheduledLaunch
     replay.py            Starts an eval replay run
+    chain.py             Starts a run's follow-ups at its end (then:)
     worker.py, client.py, models.py
   ui/
     app.py               The console's web server and JSON API
@@ -228,7 +230,7 @@ The channel layer relays between myorch and the platforms people use; it keeps n
 | Commands | Adapters (start, reply, approve, reject, request changes, cancel, resume) | The Temporal client. Mapped to people's names through `identities` in `channels.yaml` |
 | Contents | The run's workspace (docs, diffs, logs, step artifacts) | Adapters. Read when needed, not copied |
 
-- Events speak only when a run starts, needs a person, or ends (`core/events.py`). New runs also send detailed events (step start and end, loop rounds, approval progress, replies), so the console can draw a whole run from events alone.
+- Events speak only when a run starts, needs a person, or ends (`core/events.py`), and when an ended run's follow-up (`then:`) starts or is blocked (`chain_started`, `chain_blocked`). New runs also send detailed events (step start and end, loop rounds, approval progress, replies), so the console can draw a whole run from events alone.
 - Each run carries tags: those given by the caller, ticket inputs (`18700` → `MD-18700`), Jira numbers in the inputs, and the tags of runs referenced in the inputs. Tags are stored in the mandate and in the `run_started` event. Searching by tag scans the whole event log, so runs that Temporal has already deleted can still be found.
 - The status in the run list comes from Temporal. Without a tag condition, only the runs Temporal still keeps are listed.
 

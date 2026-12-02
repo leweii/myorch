@@ -287,6 +287,41 @@ class Loop(BaseModel):
         return [*self.steps, *([self.reflect] if self.reflect else [])]
 
 
+# What a follow-up's input templates may name: the run's values once it has ended (core/chain.py).
+_THEN_RUN = ("id", "branch", "status")
+
+
+class Then(BaseModel):
+    """A run to start when this one ends (`then:` at the flow's top level; core/chain.py, the worker starts it).
+
+    flow:   the next flow's name (its `flow:`), resolved for the run's project (flowfile.flow_named)
+    inputs: name -> template over this run: {{inputs.x}}, {{steps.<id>.outputs.<key>}}, {{steps.<id>.status}},
+            {{run.id}}, {{run.branch}}, {{run.status}}, {{approvals.<step>.<field>}}
+    when:   an expression over the same values; default: only when the run succeeded. A cancelled run starts none.
+    """
+
+    flow: str
+    inputs: dict[str, str] = Field(default_factory=dict)
+    when: str | None = None
+
+    @field_validator("flow")
+    @classmethod
+    def _flow(cls, v: str) -> str:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", v or ""):
+            raise ValueError(f"then: flow {v!r} is not a flow name (lowercase letters, digits and '-')")
+        return v
+
+    @field_validator("inputs", mode="before")
+    @classmethod
+    def _strings(cls, v: Any) -> Any:
+        return {str(k): "" if x is None else str(x) for k, x in v.items()} if isinstance(v, dict) else v
+
+    @field_validator("when")
+    @classmethod
+    def _when(cls, v: str | None) -> str | None:
+        return _check_expr(v)
+
+
 def _item_kind(v: Any) -> str:
     if isinstance(v, dict):
         return "loop" if "loop" in v else "step"
@@ -327,6 +362,7 @@ class Flow(BaseModel):
     model: str | None = None  # default model for agent steps that set none (nor their profile)
     on_failed: Literal["fail", "ask"] = "fail"  # default for steps that set none (see Step.on_failed)
     steps: list[Item]
+    then: list[Then] = Field(default_factory=list)  # runs to start when this one ends (core/chain.py)
 
     @model_validator(mode="before")
     @classmethod
@@ -382,7 +418,28 @@ class Flow(BaseModel):
                 raise ValueError(f"{item.id!r}: approval.changes.loop {changes.loop!r} is not a top-level loop")
             if item.id not in self.downstream(changes.loop):
                 raise ValueError(f"{item.id!r}: approval.changes.loop {changes.loop!r} must run before this step")
+        self._check_then()
         return self
+
+    def _check_then(self) -> None:
+        """A follow-up's input templates name this run's inputs, steps, gates or run values."""
+        declared = set(self.inputs) | set(self.defaults)
+        steps = {s.id for s in self.all_steps()}
+        gates = {s.id for s in self.all_steps() if s.approval is not None}
+        for n, then in enumerate(self.then):
+            for name, template in then.inputs.items():
+                for ref in _TEMPLATE.findall(template):
+                    root, _, rest = ref.partition(".")
+                    parts = rest.split(".") if rest else []
+                    ok = ((root == "inputs" and len(parts) == 1 and parts[0] in declared)
+                          or (root == "run" and len(parts) == 1 and parts[0] in _THEN_RUN)
+                          or (root == "steps" and parts[:1] and parts[0] in steps
+                              and (parts[1:] == ["status"] or (len(parts) == 3 and parts[1] == "outputs")))
+                          or (root == "approvals" and len(parts) == 2 and parts[0] in gates))
+                    if not ok:
+                        raise ValueError(f"then[{n}] ({then.flow}) input {name!r}: {{{{{ref}}}}} names nothing in this flow "
+                                         "(use inputs.<declared input>, steps.<step>.outputs.<key>, steps.<step>.status, "
+                                         "run.id, run.branch, run.status or approvals.<gate>.<field>)")
 
     def downstream(self, item_id: str) -> list[str]:
         """Top-level items that depend on `item_id`, directly or not, in flow order."""

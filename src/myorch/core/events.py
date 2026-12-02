@@ -13,6 +13,9 @@ step_finished, approval_progress and loop_round. With them a channel adapter (th
 builds the whole run view from the event log alone, without asking the engine. Each one is
 keyed by what changed, so a change publishes a new event and a repeat publishes nothing.
 Design: docs/notes/2026-11-02-channel-layer.md.
+
+Follow-ups (`then:`, core/chain.py): after run_finished, one chain_started (the follow-up run's id) or
+chain_blocked (why it did not start, and the chain so far) per `then:` entry whose `when` held.
 """
 
 from __future__ import annotations
@@ -22,12 +25,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from myorch.core.chain import chain_of, run_ticket
 from myorch.core.flow import Loop
 from myorch.core.run import RunState
 
 EventKind = Literal["run_started", "question", "approval", "approval_reminder", "pr_opened", "run_finished",
                     "step_started", "step_finished", "approval_progress", "loop_round",
-                    "replied", "changes_requested", "run_resumed"]
+                    "replied", "changes_requested", "run_resumed", "chain_started", "chain_blocked"]
 
 FINISHED = ("succeeded", "failed", "rejected", "skipped", "blocked", "cancelled")
 SUMMARY_CHARS = 4000  # an event is a notice, not the document: the full text stays in the workspace
@@ -60,7 +64,9 @@ def _started_data(state: RunState) -> dict[str, Any]:
             "inputs": dict(state.inputs), "flow_file": ".myorch/flow.yaml", "mandate_file": ".myorch/mandate.json",
             "initiator": m.initiator if m else "", "initiator_aliases": list(m.initiator_aliases) if m else [],
             "requested_at": m.requested_at if m else "", "source": m.source if m else "",
-            "labels": list(m.labels) if m else [], "deciders": sorted(d) if (d := state.deciders()) is not None else None}
+            "labels": list(m.labels) if m else [], "deciders": sorted(d) if (d := state.deciders()) is not None else None,
+            "parent_run": m.parent_run if m else "", "chain_id": chain_of(m, state.run_id),
+            "depth": m.depth if m else 0}
 
 
 def _detail_events(state: RunState) -> list[RunEvent]:
@@ -176,4 +182,20 @@ def derive_events(state: RunState, finished: bool = False, detail: bool = False)
         # A continued run (RunState.reopen) ends again: a new key, so the new end is published.
         key = "finished" if state.resumes == 0 else f"finished:{state.resumes}"
         out.append(RunEvent(key=key, kind="run_finished", run_id=rid, data=data))
+    out.extend(_follow_up_events(state))
     return out
+
+
+def _follow_up_events(state: RunState) -> list[RunEvent]:
+    """What became of the flow's `then:` entries (core/chain.py). chain_started events are also what the
+    chain limits count, so they carry the flow and ticket of both runs."""
+    if not state.follow_ups:
+        return []
+    m = state.mandate
+    parent = {"parent_flow": state.flow.flow,
+              "parent_ticket": run_ticket(state.flow.inputs, state.inputs, m.labels if m else [])}
+    return [RunEvent(key=f"chain:{f.resume}:{f.index}", kind="chain_started" if f.status == "started" else "chain_blocked",
+                     run_id=state.run_id, data={
+                         "flow": f.flow, "next_run": f.run_id, "reason": f.reason, "ticket": f.ticket,
+                         "chain_id": f.chain_id, "depth": f.depth, "chain": list(f.chain), **parent})
+            for f in state.follow_ups]

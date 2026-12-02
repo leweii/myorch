@@ -16,10 +16,12 @@ from myorch.engines.temporal.workflow import FlowWorkflow
 async def start_run(client: Client, flow_yaml: str, inputs: dict[str, Any], initiator: str = "unknown",
                     initiator_aliases: list[str] | None = None, project: dict[str, Any] | None = None,
                     run_id: str | None = None, source: str = "", files: dict[str, str] | None = None,
-                    knowledge: list | None = None, labels: list[str] | None = None) -> str:
+                    knowledge: list | None = None, labels: list[str] | None = None,
+                    parent_run: str = "", chain_id: str = "", depth: int = 0) -> str:
     """Start a run. A given run_id makes the start idempotent: a second start with the same id
     raises WorkflowAlreadyStartedError (channels derive it from the message).
-    `labels`: the caller's own (e.g. --label MD-18700); the tickets in the inputs are added here."""
+    `labels`: the caller's own (e.g. --label MD-18700); the tickets in the inputs are added here.
+    `parent_run`, `chain_id`, `depth`: a follow-up run's place in its chain (core/chain.py)."""
     flow = load_flow(flow_yaml)  # validate before submitting
     flow.check_inputs(inputs)
     labels = start_labels(flow.inputs, inputs, labels or [])
@@ -28,7 +30,7 @@ async def start_run(client: Client, flow_yaml: str, inputs: dict[str, Any], init
         FlowWorkflow.run,
         FlowInput(flow_yaml=flow_yaml, inputs=inputs, initiator=initiator, initiator_aliases=initiator_aliases or [],
                   project=project, source=source, files=files or {}, knowledge=list(knowledge or []),
-                  labels=labels),
+                  labels=labels, parent_run=parent_run, chain_id=chain_id, depth=depth),
         id=run_id,
         task_queue=TASK_QUEUE,
     )

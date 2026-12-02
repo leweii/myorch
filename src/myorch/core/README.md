@@ -6,6 +6,7 @@ Where the [myorch docs](https://leweii.github.io/myorch/) describe what is in th
 | | Described in |
 |---|---|
 | [`(this directory)`](.) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
+| [`chain.py`](chain.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) · [8. Writing flows: YAML syntax › Follow-up runs: then:](https://leweii.github.io/myorch/#08-flow-syntax--follow-up-runs-then) |
 | [`events.py`](events.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) · [3. Architecture › The channel layer](https://leweii.github.io/myorch/#03-architecture--the-channel-layer) |
 | [`expr.py`](expr.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
 | [`flow.py`](flow.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) · [8. Writing flows: YAML syntax](https://leweii.github.io/myorch/#ch-08-flow-syntax) |

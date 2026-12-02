@@ -325,6 +325,8 @@ class Service:
             "tree": tree, "waiting": self._waiting(st) if st.status == "running" else [], "said": None,
             "base": (st.project or {}).get("base"), "source": "engine",
             "knowledge": [k.model_dump() for k in (m.knowledge if m else [])],
+            "follow_ups": [{"status": f.status, "flow": f.flow, "next_run": f.run_id, "reason": f.reason, "depth": f.depth}
+                           for f in st.follow_ups],
         }
 
     # ---- schedules ----------------------------------------------------------------------

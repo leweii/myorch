@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -9,7 +10,9 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 
 from myorch.engines.temporal import TASK_QUEUE
+from myorch.core.chain import limits_from
 from myorch.engines.temporal.activities import Activities
+from myorch.engines.temporal.chain import FollowUpActivities
 from myorch.engines.temporal.replay import start_replay
 from myorch.engines.temporal.schedules import LaunchActivities, ScheduledLaunch
 from myorch.engines.temporal.workflow import FlowWorkflow
@@ -29,6 +32,7 @@ async def connect(address: str) -> Client:
 
 async def run_worker(address: str, config_dir: Path, volume: str, projects_root: Path,
                      events_path: Path | None = None) -> None:
+    limits_from(os.environ)  # a mistyped chain limit stops the worker here, not a follow-up later
     client = await connect(address)
     store = DockerVolumeStore(volume)
     events = EventLog(events_path or config_dir.parent / "myorch-data" / "events.db")
@@ -45,12 +49,13 @@ async def run_worker(address: str, config_dir: Path, volume: str, projects_root:
     actions = ActionRunner(store, projects_root, config_dir=config_dir, data_root=data_root, launch=launch)
     activities = Activities(store, runner, actions, events, data_root=data_root)
     launches = LaunchActivities(client, store, config_dir, projects_root, events)  # schedules (schedules.py)
+    follow = FollowUpActivities(client, store, config_dir, projects_root, events)  # `then:` (chain.py)
     with ThreadPoolExecutor(max_workers=16) as executor:
         worker = Worker(
             client,
             task_queue=TASK_QUEUE,
             workflows=[FlowWorkflow, ScheduledLaunch],
-            activities=[*activities.all(), *launches.all()],
+            activities=[*activities.all(), *launches.all(), *follow.all()],
             activity_executor=executor,
         )
         print(f"myorch worker listening on {address}, task queue {TASK_QUEUE!r}")
