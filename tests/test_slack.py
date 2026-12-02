@@ -169,12 +169,13 @@ async def test_a_finished_run_with_a_delivery_names_the_pushed_branch(adapter):
     assert "myorch/x" in body and "aaaaaaaaaaaa" in body and "Opening the PR" not in body
 
 
-async def test_a_finished_run_says_its_pull_request_was_merged(adapter):
+async def test_a_finished_run_says_it_merged_into_develop_and_the_pr_stays_open(adapter):
     await start_run(adapter)
     await adapter.handle_event(ev("run_finished", status="succeeded", pr_url="https://github.com/o/r/pull/42",
-                                  delivery={"branch": "myorch/x", "commit": "a" * 40, "merged": "m" * 40}))
+                                  delivery={"branch": "myorch/x", "commit": "a" * 40,
+                                            "merged_into": {"branch": "develop", "commit": "m" * 40}}))
     body = json.dumps(adapter.web.named("chat_postMessage")[-1]["blocks"], ensure_ascii=False)
-    assert "pull/42 (merged into master, mmmmmmmmmmmm)" in body
+    assert "pull/42" in body and "Merged into `develop` (mmmmmmmmmmmm)" in body and "PR stays open" in body
 
 
 def test_the_start_form_offers_each_project_flow_pair_and_draws_the_flows_fields(tmp_path):

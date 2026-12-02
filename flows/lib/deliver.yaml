@@ -12,20 +12,20 @@
 # has an open pull request (a run continued with from_run), that one is reused. Either way the PR's
 # link is output as pr_url: the console, Slack and the run list show it, and it makes a pr_opened
 # event. Without open_pr it calls no platform API and people open the PR themselves.
-# With merge (development passes it after a human approval) and a pull request whose base is master,
-# it then merges that pull request (a merge commit, pinned to the approved commit: GitHub refuses if
-# the branch moved) and outputs merged. A pull request into any other branch is never merged: it stays
-# open for a person. With publish (no approval) it never merges.
+# With merge_into (the project's flows.development.merge_into, cookbook: develop) and an approval, it
+# then merges the run's branch into that branch with GitHub's merges API ("Merge branch '<branch>' into
+# develop", the way the team does it). The pull request into the base stays open: merging into the base
+# (master) is always a person's job, and deliver refuses a merge_into that is the base or master.
 # Interface: docs/notes/2026-11-02-delivery-interface.md
 #
 # Docs: https://leweii.github.io/myorch/workflows/#fragments--deliver
 fragment: deliver
-description: After approval, pushes the branch, writes the delivery notes and, if the project asks, opens the pull request and merges it into master
+description: After approval, pushes the branch, writes the delivery notes and, if the project asks, opens the pull request
 
 params:
   approved: {type: string, required: true}   # the approved commit
   open_pr:  {type: bool, default: false}      # also open (or reuse) the pull request and output pr_url
-  merge:    {type: bool, default: false}      # with open_pr, after an approval: merge the pull request if its base is master
+  merge_into: {type: string, default: ""}     # after an approval, merge the run's branch into this branch (never the base, never master)
   publish:  {type: bool, default: false}      # no approval ran: push the reviewed commit to the base branch too (fast-forward only)
   reviewed: {type: string, default: ""}       # with publish: the commit that was reviewed (what `approved` is otherwise)
 
@@ -36,7 +36,7 @@ item:
   outputs:
     delivery: "What was pushed (channels use it to tell people): branch, base, commit, title, ticket, repo, description, pr_template, published, media (repo and files pushed to the project's media repository, or null)"
     pr_url: "The pull request's link, when open_pr is set (empty otherwise)"
-    merged: "The merge commit on master when deliver merged the pull request (empty otherwise)"
+    merged_into: "With merge_into: {branch, commit} of the merge into that branch (commit empty when it already had the change); null otherwise"
   prompt: |
     set -euo pipefail
     if [ "$MYORCH_BRANCH" = "$MYORCH_PROJECT_BASE" ]; then
@@ -45,11 +45,16 @@ item:
     fi
     export DELIVER_APPROVED="{{params.approved}}"
     export DELIVER_OPEN_PR="{{params.open_pr}}"
-    export DELIVER_MERGE="{{params.merge}}"
+    export DELIVER_MERGE_INTO="{{params.merge_into}}"
     export DELIVER_PUBLISH="{{params.publish}}"
     case "$DELIVER_PUBLISH" in true|True|1|yes) publish=1 ;; *) publish=0 ;; esac
     # Published without an approval gate: the commit the risk step fixed takes the place of the approved one.
     if [ "$publish" = 1 ] && [ -z "$DELIVER_APPROVED" ]; then DELIVER_APPROVED="{{params.reviewed}}"; fi
+    # Merging into the base branch (master) is always a person's job: refuse before anything is pushed.
+    if [ -n "$DELIVER_MERGE_INTO" ] && { [ "$DELIVER_MERGE_INTO" = "$MYORCH_PROJECT_BASE" ] || [ "$DELIVER_MERGE_INTO" = master ]; }; then
+      echo "merge_into is ${DELIVER_MERGE_INTO}: myorch never merges into the base branch or master. Not pushing." >&2
+      exit 3
+    fi
     head=$(git rev-parse HEAD)
     # Push exactly what was approved: refuse if the branch moved after the approval gate.
     if [ -z "$DELIVER_APPROVED" ] || [ "$head" != "$DELIVER_APPROVED" ]; then
@@ -240,14 +245,13 @@ item:
 
     delivery = {"branch": branch, "base": base, "commit": commit, "title": title, "ticket": ticket,
                 "repo": repo, "description": description, "pr_template": pr_template, "published": published,
-                "media": {"repo": media_repo, "files": media_files} if media_files else None, "merged": ""}
+                "media": {"repo": media_repo, "files": media_files} if media_files else None, "merged_into": None}
     summary = f"Pushed {branch} ({commit[:12]}); delivery notes in docs/delivery.md"
     if published:
         summary = f"Published {commit[:12]} to {base} (no approval; also pushed as {branch}); delivery notes in docs/delivery.md"
 
-    yes = lambda name: os.environ.get(name, "").strip().lower() in ("true", "1", "yes")
-    pr_url, merged = "", ""
-    if yes("DELIVER_OPEN_PR"):
+    pr_url = ""
+    if os.environ.get("DELIVER_OPEN_PR", "").strip().lower() in ("true", "1", "yes"):
         def gh(*args, body=None):
             r = subprocess.run(["gh", "api", *args] + (["--input", "-"] if body is not None else []),
                                input=json.dumps(body) if body is not None else None,
@@ -260,8 +264,7 @@ item:
         owner = repo.split("/")[0]
         existing = gh(f"repos/{repo}/pulls?state=open&head={owner}:{branch}&per_page=1") or []
         if existing:
-            pr = existing[0]
-            pr_url = pr["html_url"]
+            pr_url = existing[0]["html_url"]
             summary = f"Pushed {branch} ({commit[:12]}); updated pull request {pr_url}"
         else:
             run_id = os.environ.get("MYORCH_RUN_ID", "")
@@ -271,37 +274,33 @@ item:
             pr_url = pr["html_url"]
             summary = f"Pushed {branch} ({commit[:12]}); opened pull request {pr_url}"
 
-        # Merge after a human approval, and only a pull request into master (the PR's own base, not just
-        # the project's: a reused PR may point elsewhere). Pinned to the approved commit with sha, so GitHub
-        # refuses if the branch moved since. Right after opening, GitHub may still be computing whether
-        # the PR can be merged (405): try a few times before giving up.
-        pr_base = (pr.get("base") or {}).get("ref") or base
-        if yes("DELIVER_MERGE") and not published:
-            if pr_base != "master":
-                summary += f"; not merged: it goes into {pr_base}, and only pull requests into master are merged"
-            else:
-                import time
-                number = pr.get("number") or int(pr_url.rstrip("/").rsplit("/", 1)[-1])
-                for attempt in range(5):
-                    r = subprocess.run(["gh", "api", f"repos/{repo}/pulls/{number}/merge", "--method", "PUT", "--input", "-"],
-                                       input=json.dumps({"sha": commit, "merge_method": "merge"}), capture_output=True, text=True)
-                    if r.returncode == 0 or "405" not in (r.stderr + r.stdout) or attempt == 4:
-                        break
-                    time.sleep(int(os.environ.get("DELIVER_MERGE_WAIT", "6")))
-                if r.returncode != 0:
-                    raise SystemExit(f"Pushed {branch} and opened {pr_url}, but merging it into master failed: "
-                                     f"{(r.stderr or r.stdout).strip()[:800]}. The pull request stays open: merge it by hand, "
-                                     "or continue the run with from_run.")
-                merged = (json.loads(r.stdout or "{}") or {}).get("sha", "")
-                summary += f"; merged into master ({merged[:12]})"
-                delivery["merged"] = merged
-                delivery["description"] = description = description.replace(
-                    f"Before merging: drop the branch {branch}. After merging: revert the commits this merge brought in ({base}..{commit[:12]}).",
-                    f"Merged into master after approval as {merged[:12]}: undo with git revert -m 1 {merged[:12]}.")
-                open(os.path.join(ws, "docs/delivery.md"), "w", encoding="utf-8").write(description)
+    # After the approval: merge the run's branch into merge_into (develop) on GitHub. The PR into the base
+    # stays open for a person. 201: merged; 204: the branch already had it; 409: a conflict, nothing merged.
+    into = os.environ.get("DELIVER_MERGE_INTO", "").strip()
+    merged_into = None
+    if into and not published:
+        r = subprocess.run(["gh", "api", f"repos/{repo}/merges", "--method", "POST", "--input", "-"],
+                           input=json.dumps({"base": into, "head": commit,
+                                             "commit_message": f"Merge branch '{branch}' into {into}"}),
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            err = (r.stderr or r.stdout).strip()
+            why = "a merge conflict" if "409" in err else err[-800:]
+            raise SystemExit(f"Pushed {branch}" + (f" and opened {pr_url}" if pr_url else "") + f", but merging it into {into} failed: {why}. "
+                             f"Nothing was merged into {into}: merge {branch} into {into} by hand, or continue the run with from_run.")
+        sha = (json.loads(r.stdout) or {}).get("sha", "") if r.stdout.strip() else ""  # 204 (already there): no body
+        merged_into = {"branch": into, "commit": sha}
+        delivery["merged_into"] = merged_into
+        summary += f"; merged into {into}" + (f" ({sha[:12]})" if sha else f" (it already had {commit[:12]})")
+        if pr_url:
+            summary += f"; the pull request into {base} stays open for a person"
+        note = (f"\n\nMerged into {into} after approval" + (f" as {sha[:12]}: undo there with git revert -m 1 {sha[:12]}." if sha else " (it already had this commit).")
+                + f" Nothing was merged into {base}.\n")
+        delivery["description"] = description = description.rstrip("\n") + note
+        open(os.path.join(ws, "docs/delivery.md"), "w", encoding="utf-8").write(description)
 
-    json.dump({"status": "ok", "summary": summary, "outputs": {"delivery": delivery, "pr_url": pr_url, "merged": merged}},
+    json.dump({"status": "ok", "summary": summary, "outputs": {"delivery": delivery, "pr_url": pr_url, "merged_into": merged_into}},
               open(os.path.join(os.environ.get("MYORCH_OUT_DIR", "/sandbox/out"), "manifest.json"), "w"),
               ensure_ascii=False)
-    print(f"pushed {branch} at {commit}" + (f"; pull request {pr_url}" if pr_url else "") + (f"; merged as {merged}" if merged else ""))
+    print(f"pushed {branch} at {commit}" + (f"; pull request {pr_url}" if pr_url else "") + (f"; merged into {into}" if merged_into else ""))
     PY

@@ -125,8 +125,10 @@ def notice(e: dict[str, Any], run: dict[str, Any]) -> tuple[str, dict[str, str]]
         if d.get("failure"):
             text += f". {clip(d['failure'], 600)}"
         if d.get("pr_url"):
-            merged = str((d.get("delivery") or {}).get("merged") or "")
-            text += f". PR: {d['pr_url']}" + (f" (merged into master, {merged[:12]})" if merged else "")
+            text += f". PR: {d['pr_url']}"
+        into = (d.get("delivery") or {}).get("merged_into") or {}
+        if into.get("branch"):
+            text += f". Merged into {into['branch']}" + (" (the PR stays open for a person)" if d.get("pr_url") else "")
         elif d.get("delivery"):
             dl = d["delivery"]
             text += f". Pushed branch {dl.get('branch', '')} ({str(dl.get('commit', ''))[:12]}). No PR opened."
