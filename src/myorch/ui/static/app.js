@@ -11,7 +11,9 @@ const ICON = { pending: "·", running: "▶", waiting_approval: "⏸", waiting_i
   rejected: "✗", blocked: "-", skipped: "↷", cancelled: "⊘", RUNNING: "▶", COMPLETED: "✓", FAILED: "✗",
   CANCELED: "⊘", TERMINATED: "✗", TIMED_OUT: "✗" };
 // run / step: of the active tab. detail: that run's detail. newMode: the active tab is the new-run form.
-const S = { run: null, step: null, detail: null, project: "", q: "", newMode: false, loopRound: {}, lastRuns: null, view: "runs" };
+// scope: "running" lists only the runs still going (like Unread in a mail box), "all" every run.
+const S = { run: null, step: null, detail: null, project: "", q: "", newMode: false, loopRound: {}, lastRuns: null, view: "runs",
+  scope: "running" };
 const DETAIL = new Map();  // run id -> its detail, for every run that has a tab or an open tree node
 
 const $ = (sel) => document.querySelector(sel);
@@ -88,7 +90,7 @@ async function loadRuns() {
   warn.title = data.volume_error ? `Docker may not be running. Only the runs in Temporal are shown now.\n${data.volume_error}` : "";
   renderInbox(data);
   if (q !== S.q) return;  // the search changed while this one was on its way
-  $("#runCount").textContent = q ? `${data.runs.length} found` : `${data.runs.length}`;
+  $("#runCount").textContent = q ? `${data.runs.length} found` : "";
   S.lastRuns = data;
   renderRunTree();
   renderTabbar();
@@ -124,6 +126,18 @@ function renderStatus() {
   $("#stRuns").textContent = n ? `${n} running` : "";
 }
 
+// Running or all runs. A search always shows all it found. In "running" the run of the active tab stays
+// listed after it finishes, so the row you are looking at does not vanish under you.
+function setScope(scope) {
+  S.scope = scope === "all" ? "all" : "running";
+  store.set("myorch.runs.scope", S.scope);
+  renderRunTree();
+}
+function runShown(r) {
+  if (S.q || S.scope === "all") return true;
+  return r.status === "RUNNING" || S.inboxRuns?.has(r.run_id) || r.run_id === activeTab()?.run;
+}
+
 // The tree: project › run › the run's steps. A project opens by default when it holds the shown run or
 // a running one; a run opens when it has a tab; the user's toggles are kept.
 const NO_PROJECT = "(no project)";
@@ -134,8 +148,17 @@ function toggleExpand(id) { if (EXP.has(id)) EXP.delete(id); else EXP.add(id); s
 function renderRunTree() {
   const data = S.lastRuns;
   if (!data) return;
+  const nRunning = data.runs.filter((r) => r.status === "RUNNING").length;
+  document.querySelectorAll("#runScope [data-scope]").forEach((b) => {
+    b.classList.toggle("on", !S.q && b.dataset.scope === S.scope);
+    b.setAttribute("aria-pressed", String(!S.q && b.dataset.scope === S.scope));
+    b.disabled = !!S.q;  // a search lists everything it found
+    b.querySelector(".n").textContent = b.dataset.scope === "all" ? data.runs.length : nRunning;
+  });
+  $("#runScope").hidden = !!S.q;
   const groups = new Map();
   for (const r of data.runs) {
+    if (!runShown(r)) continue;
     const k = r.project || NO_PROJECT;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
@@ -157,6 +180,10 @@ function renderRunTree() {
       nodes.push(runRow(r));
       if (EXP.has(r.run_id)) nodes.push(...stepRows(r.run_id));
     }
+  }
+  if (!nodes.length && data.runs.length && S.scope === "running") {
+    nodes.push(el("div", { class: "muted small pad" }, "No run is running. ",
+      el("a", { href: "#", text: `Show all ${data.runs.length}`, onclick: (e) => { e.preventDefault(); setScope("all"); } })));
   }
   const box = $("#runs"), top = box.scrollTop;
   box.replaceChildren(...nodes);
@@ -1490,6 +1517,8 @@ $("#cancelRunBtn").addEventListener("click", cancelRun);
 $("#resumeRunBtn").addEventListener("click", () => resumeRun(null));
 $("#continueRunBtn").addEventListener("click", () => continueRun());
 $("#projectFilter").addEventListener("change", (e) => { S.project = e.target.value; loadRuns(); });
+S.scope = store.get("myorch.runs.scope", "running") === "all" ? "all" : "running";
+$("#runScope").addEventListener("click", (e) => { const b = e.target.closest("[data-scope]"); if (b) setScope(b.dataset.scope); });
 let searchTimer = null;
 $("#runSearch").addEventListener("input", (e) => { clearTimeout(searchTimer); searchTimer = setTimeout(() => setSearch(e.target.value), 300); });
 document.querySelectorAll(".activity [data-view]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view, true)));

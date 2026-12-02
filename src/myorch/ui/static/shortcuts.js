@@ -37,6 +37,7 @@ const SHORTCUTS = [
     ["?", "Show keyboard shortcuts", () => toggleKeys()],
     ["Alt+N", "New run", () => openNewRun().catch((e) => alert(e.message))],
     ["/", "Search runs", focusSearch],
+    ["Alt+R", "Show the running runs or all runs", () => { showView("runs"); setScope(S.scope === "all" ? "running" : "all"); }],
     ["Alt+B", "Show or hide the side bar", toggleSide],
     ["Alt+J", "Show or hide the live output", () => setPanelOpen(!PANEL.open)],
   ]],

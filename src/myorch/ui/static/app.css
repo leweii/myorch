@@ -160,6 +160,10 @@ body.side-off .side, body.side-off .gutter { visibility: hidden; }
 .side-search input:focus { outline: none; border-color: var(--accent); }
 .side-search .row { display: flex; align-items: center; gap: 8px; }
 .side-search select { flex: none; padding-top: 3px; padding-bottom: 3px; }
+.side-search .seg { flex: none; }
+.side-search .seg[hidden] { display: none; }
+.side-search .vbtn .n { color: var(--text-ghost); font-variant-numeric: tabular-nums; margin-left: 2px; }
+.side-search .vbtn.on .n { color: var(--text-faint); }
 .gutter { cursor: col-resize; position: relative; touch-action: none; outline: none; background: var(--line); }
 .gutter::after { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; right: -4px; z-index: 5; }
 .gutter:hover, .gutter:focus-visible, .gutter.on { background: var(--accent); }

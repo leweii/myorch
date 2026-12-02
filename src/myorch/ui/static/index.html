@@ -45,7 +45,11 @@
   <div id="view-runs" class="view">
     <div class="side-search">
       <input id="runSearch" type="search" placeholder="Search labels or run id, e.g. MD-18700" title="Search all runs by label (a Jira ticket etc.; case-insensitive; the number alone works too) or by part of a run id">
-      <div class="row"><select id="projectFilter" class="small" data-action="new-project"><option value="">All projects</option></select><span class="muted small" id="runCount"></span></div>
+      <div class="row"><select id="projectFilter" class="small" data-action="new-project"><option value="">All projects</option></select>
+        <span class="seg" id="runScope" role="group" aria-label="Which runs to show" title="Show the running runs or all runs (Alt+R)">
+          <button type="button" class="vbtn" data-scope="running">Running <span class="n"></span></button>
+          <button type="button" class="vbtn" data-scope="all">All <span class="n"></span></button></span>
+        <span class="muted small" id="runCount"></span></div>
     </div>
     <div id="runs" class="tree" role="tree"></div>
   </div>
