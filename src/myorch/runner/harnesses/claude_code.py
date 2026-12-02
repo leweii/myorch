@@ -15,6 +15,22 @@ STREAM_SH = (
     f'raw=$1; shift; if [ -x {STREAM} ]; then "$@" --output-format stream-json --verbose | {STREAM} "$raw"; '
     'else "$@" --output-format text; fi'
 )
+# Step.check: the turn as above, then the check; when it fails, one more claude call in the same session with
+# the repair prompt ({problems} = the check's output, spliced in literally), then the check again. Arguments:
+# raw log, check, repair, the number of words of the first call, the first call, the repair call (prompt last).
+CHECK_SH = (
+    f'raw=$1; check=$2; repair=$3; n=$4; shift 4; first=("${{@:1:$n}}"); again=("${{@:$((n + 1))}}"); '
+    f'run() {{ if [ -x {STREAM} ]; then "$@" --output-format stream-json --verbose | {STREAM} "$raw"; '
+    'else "$@" --output-format text; fi; }; '
+    'run "${first[@]}" || exit $?; '
+    'out=$(bash -c "$check" 2>&1) && exit 0; '
+    'printf "myorch: the step check failed; one repair turn in the same session:\n%s\n" "$out"; '
+    'case $repair in *"{problems}"*) prompt="${repair%%"{problems}"*}$out${repair#*"{problems}"}";; '
+    '*) prompt="$repair"$\'\\n\\n\'"$out";; esac; '
+    'run "${again[@]}" "$prompt" || exit $?; '
+    'out=$(bash -c "$check" 2>&1) && exit 0; '
+    'printf "myorch: the step check still fails after one repair:\n%s\n" "$out"; exit 1'
+)
 # Vertex: the provider (openshell/providers/claude-code-vertex.yaml) puts a placeholder for the
 # gateway-minted access token in GCP_SA_ACCESS_TOKEN. Claude Code skips its own Google auth and
 # sends the placeholder as the bearer token; the supervisor swaps in the real token at egress.
@@ -65,17 +81,14 @@ class ClaudeCodeAdapter:
         # by default .claude.json sits at ~/.claude.json and a resumed turn would lose it.
         # The sandbox is the isolation boundary, so in-agent permission prompts are skipped.
         vertex = [*self.vertex.env(), "bash", "-c", VERTEX_SH, "myorch-vertex"] if self.vertex else []
-        return [
-            "env", f"CLAUDE_CONFIG_DIR={task.session_dir}",
-            *vertex,
-            "bash", "-o", "pipefail", "-c", STREAM_SH, "myorch-claude", task.raw_log or "/dev/null",
-            *mcp,
-            "claude",
-            "-p", task.prompt,
-            *session,
-            *model,
-            "--dangerously-skip-permissions",
-        ]
+        tools = ["--tools", ",".join(task.tools)] if task.tools else []
+        head = ["env", f"CLAUDE_CONFIG_DIR={task.session_dir}", *vertex]
+        first = [*mcp, "claude", "-p", task.prompt, *session, *model, *tools, "--dangerously-skip-permissions"]
+        if not task.check:
+            return [*head, "bash", "-o", "pipefail", "-c", STREAM_SH, "myorch-claude", task.raw_log or "/dev/null", *first]
+        again = [*mcp, "claude", "--resume", task.session_id, *model, *tools, "--dangerously-skip-permissions", "-p"]
+        return [*head, "bash", "-o", "pipefail", "-c", CHECK_SH, "myorch-claude", task.raw_log or "/dev/null",
+                task.check, task.repair or "{problems}", str(len(first)), *first, *again]
 
     def skills_dir(self, session_dir: str) -> str | None:
         # Claude Code reads user-level skills from $CLAUDE_CONFIG_DIR/skills/<name>/SKILL.md. Not the

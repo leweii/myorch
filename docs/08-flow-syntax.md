@@ -140,6 +140,8 @@ At most 20 tags, each at most 64 characters. When searching, a plain number find
 | `shared` | `[]` | Mounted together with the project's `shared`. Needs a project |
 | `observe_runs` | — | Comma-separated run IDs (templates allowed), at most 20, not the run itself. Mounted at `/sandbox/workspace/observed/<run_id>/` |
 | `knowledge` | see above | MCP knowledge sources are only given to agent steps |
+| `tools` | all | Agent steps only: the built-in tools the agent may use (Claude Code `--tools`), e.g. `[Read, Grep, Glob, Write, Edit]`. Without Bash the agent cannot run commands, so a format check it should pass goes into `check` |
+| `check` | — | Agent steps only: `{run, repair}`. `run` is a command run in the step's sandbox after the agent's turn. When it exits non-zero, one more turn runs in the same session with `repair` as the prompt (`{problems}` is replaced by the command's output; default: a short English request to fix only those problems), then `run` runs again; still failing fails the turn (and `limits.retries` applies). Templates are rendered as in the prompt. For checks the agent cannot run itself, as qa-platform's one format repair |
 | `limits.timeout` | `30m` | Time limit for one turn. Durations are written as `30s`, `45m`, `2h`, `7d` |
 | `limits.retries` | 0 | How many more times to try after a failure, 0–5 |
 | `limits.input_timeout` | `24h` | How long to wait for your reply: agent questions, questions from `on_failed: ask` |

@@ -84,11 +84,12 @@ steps:
     limits: { timeout: 5m }
     outputs:
       plan: "The plan step's brief"
+      repair: "The prompt of the one format repair"
     prompt: |
       set -euo pipefail
-      node "$MYORCH_WORKSPACE/project/qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" plan > /tmp/briefs.json
+      node "$MYORCH_WORKSPACE/project/qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" plan repair > /tmp/briefs.json
       node -e 'const b = require("/tmp/briefs.json"); require("fs").writeFileSync("/sandbox/out/manifest.json",
-        JSON.stringify({status: "ok", summary: "brief rendered: plan", files: [], outputs: b}))'
+        JSON.stringify({status: "ok", summary: "briefs rendered: plan, repair", files: [], outputs: b}))'
 
   - id: plan
     needs: [briefs]
@@ -96,6 +97,12 @@ steps:
     profile: dev-read
     knowledge: false
     limits: { timeout: 60m, retries: 1 }
+    # upstream's tools for this step (pipeline/steps/plan.yaml; an eval run keeps only file tools) and its one
+    # format repair: the check runs after the agent, a failure gets one more turn in the same session
+    tools: [Read, Grep, Glob, Write, Edit]
+    check:
+      run: node /sandbox/workspace/project/qa/bin/check.mjs plan /sandbox/workspace/docs/qa
+      repair: "{{steps.briefs.outputs.repair}}"
     prompt: |
       {{steps.briefs.outputs.plan}}
 

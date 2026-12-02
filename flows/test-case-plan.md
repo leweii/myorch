@@ -20,7 +20,7 @@ Console: project, then **Test cases ①**, the ticket number. The first message 
 | `replay` | Only in an evaluation replay (below): instead of `requirement`, copies round 1 of the staged snapshot | `docs/qa/input/requirement/`, `docs/qa/replay/r1.json` |
 | `snapshot` | [`lib/qa-code.yaml`](lib/qa-code.yaml): finds the ticket's PR or branch and exports develop just before the ticket's first merge (the current develop tip when it is not merged yet) as a plain folder, without `.git`, `.claude/` or `CLAUDE.md`. It works on a throwaway clone in its own sandbox and empties `repo/`, so no later step can read a history that holds the implementation | `code/pre/`, `docs/qa/context.json` |
 | `briefs` | Renders the plan step's brief (`qa/steps/plan.md`) with the run's paths and values | outputs |
-| `plan` | The agent: reads `qa/prompts/requirement-planner.md`, writes the scope first, then the plan, then a JSON summary that must fit `qa/schemas/plan.json`; runs the check itself before it ends | `docs/qa/phase1/scope.md`, `plan.md`, `plan.json` |
+| `plan` | The agent: reads `qa/prompts/requirement-planner.md`, writes the scope first, then the plan, then a JSON summary that must fit `qa/schemas/plan.json`, with file tools only; the platform checks the outputs after it and gives one format repair turn when needed | `docs/qa/phase1/scope.md`, `plan.md`, `plan.json` |
 | `check-plan` | Runs the same check again (files written, the JSON fits the schema) and fails the run when it does not pass; keeps the planner's version in `docs/qa/phase1/.agent/` so round 2 can tell what QA changed | outputs: `scenarios`, `blocking_questions` |
 
 ## Where you step in
@@ -31,7 +31,7 @@ No questions, no approvals. Read `docs/qa/phase1/scope.md` (the blocking questio
 
 - The requirement is read by a script, not by an agent with Jira tools. Wiki markup and Confluence pages are converted with the same rules as upstream's eval snapshots.
 - QA Mongo is not available: the brief says so, and the planner describes the data a scenario needs instead of querying it.
-- Agents have Bash (the sandbox is the boundary), where upstream gives them only file tools.
+- Agents get upstream's tools: file tools only (`tools`), no Bash. The platform runs the pack's check after the agent and, when it fails, gives the same session one turn to fix the format (`check`), as upstream does.
 
 ## Evaluation replay
 

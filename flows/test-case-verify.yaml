@@ -142,9 +142,10 @@ steps:
       defense: "Brief"
       judge: "Brief"
       feedback: "Brief"
+      repair: "The prompt of the one format repair"
     prompt: |
       set -euo pipefail
-      node "$MYORCH_WORKSPACE/project/qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" crosscheck prosecution defense judge feedback > /tmp/briefs.json
+      node "$MYORCH_WORKSPACE/project/qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" crosscheck prosecution defense judge feedback repair > /tmp/briefs.json
       node -e 'const b = require("/tmp/briefs.json"); require("fs").writeFileSync("/sandbox/out/manifest.json",
         JSON.stringify({status: "ok", summary: `briefs rendered: ${Object.keys(b).join(", ")}`, files: [], outputs: b}))'
 
@@ -154,6 +155,12 @@ steps:
     profile: dev-read
     knowledge: false
     limits: { timeout: 60m, retries: 1 }
+    # upstream's tools for this step (pipeline/steps/crosscheck.yaml; an eval run keeps only file tools) and its one
+    # format repair: the check runs after the agent, a failure gets one more turn in the same session
+    tools: [Read, Grep, Glob, Write]
+    check:
+      run: node /sandbox/workspace/project/qa/bin/check.mjs crosscheck /sandbox/workspace/docs/qa
+      repair: "{{steps.briefs.outputs.repair}}"
     prompt: |
       {{steps.briefs.outputs.crosscheck}}
 
@@ -181,6 +188,12 @@ steps:
     profile: dev-read
     knowledge: false
     limits: { timeout: 60m, retries: 1 }
+    # upstream's tools for this step (pipeline/steps/prosecution.yaml; an eval run keeps only file tools) and its one
+    # format repair: the check runs after the agent, a failure gets one more turn in the same session
+    tools: [Read, Grep, Glob, Write]
+    check:
+      run: node /sandbox/workspace/project/qa/bin/check.mjs prosecution /sandbox/workspace/docs/qa /sandbox/out
+      repair: "{{steps.briefs.outputs.repair}}"
     prompt: |
       {{steps.briefs.outputs.prosecution}}
 
@@ -190,6 +203,12 @@ steps:
     profile: dev-read
     knowledge: false
     limits: { timeout: 60m, retries: 1 }
+    # upstream's tools for this step (pipeline/steps/defense.yaml; an eval run keeps only file tools) and its one
+    # format repair: the check runs after the agent, a failure gets one more turn in the same session
+    tools: [Read, Grep, Glob, Write]
+    check:
+      run: node /sandbox/workspace/project/qa/bin/check.mjs defense /sandbox/workspace/docs/qa /sandbox/out
+      repair: "{{steps.briefs.outputs.repair}}"
     prompt: |
       {{steps.briefs.outputs.defense}}
 
@@ -213,6 +232,12 @@ steps:
     profile: dev-read
     knowledge: false
     limits: { timeout: 60m, retries: 1 }
+    # upstream's tools for this step (pipeline/steps/judge.yaml; an eval run keeps only file tools) and its one
+    # format repair: the check runs after the agent, a failure gets one more turn in the same session
+    tools: [Read, Grep, Glob, Write]
+    check:
+      run: node /sandbox/workspace/project/qa/bin/check.mjs judge /sandbox/workspace/docs/qa
+      repair: "{{steps.briefs.outputs.repair}}"
     prompt: |
       {{steps.briefs.outputs.judge}}
 
@@ -241,6 +266,12 @@ steps:
     profile: dev-read
     knowledge: false
     limits: { timeout: 60m, retries: 1 }
+    # upstream's tools for this step (pipeline/steps/feedback.yaml; an eval run keeps only file tools) and its one
+    # format repair: the check runs after the agent, a failure gets one more turn in the same session
+    tools: [Read, Grep, Glob, Write, Edit]
+    check:
+      run: node /sandbox/workspace/project/qa/bin/check.mjs feedback /sandbox/workspace/docs/qa
+      repair: "{{steps.briefs.outputs.repair}}"
     prompt: |
       {{steps.briefs.outputs.feedback}}
 
