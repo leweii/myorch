@@ -17,7 +17,9 @@ RUN apt-get update \
  && git config --system safe.directory '*'
 
 # openshell CLI: the static (musl) build from the GitHub release.
-RUN case "$TARGETARCH" in \
+# TARGETARCH comes from BuildKit; the legacy builder (Docker Engine without buildx, deploy/update.sh) leaves it
+# empty, so fall back to the architecture of this image.
+RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
       amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; \
     esac \
  && mkdir /tmp/os \
