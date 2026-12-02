@@ -543,9 +543,12 @@ class RunState(BaseModel):
     def decider_people(self) -> set[str] | None:
         """The people who may answer, approve, reject, send back, cancel or re-run this run: its
         initiator and the project's approvers (people, as in channels.yaml; the relay maps accounts
-        when the run starts), fixed when the run started. None: anyone, as before: a run started
-        before the rule (deciders_on), without a mandate, or without a known initiator ("unknown")."""
-        if not self.deciders_on or self.mandate is None or self.mandate.initiator in ("", "unknown"):
+        when the run starts), fixed when the run started. None: anyone the relay lets act on it:
+        a run whose project's members decide (sign-in on: anyone who sees the project, checked by the
+        relay; project.members_decide), a run started before the rule (deciders_on), without a mandate,
+        or without a known initiator ("unknown")."""
+        if not self.deciders_on or self.mandate is None or self.mandate.initiator in ("", "unknown") \
+                or (self.project or {}).get("deciders") == "members":
             return None
         return {self.mandate.initiator, *((self.project or {}).get("approvers") or [])}
 

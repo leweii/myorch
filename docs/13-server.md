@@ -76,7 +76,7 @@ identities:
   jakobhe: {github: leweii, slack: U0123ABC}
 ```
 
-To rename a person later (for example to their GitHub login), see [`myorch person rename`](05-cli.md#person-rename). Everyone else is invited on the console's admin page once it runs ([12.11](12-console.md#1211-for-admins-people-and-projects)): GitHub login and projects. A person sees only their projects; admins (`MYORCH_ADMINS`) see everything. Who starts a run decides it (answers, approves); there are no approvers to assign. On the first start, each project is given to the people its `project.yaml` lists as `approvers:`, once; after that the page decides. myorch refuses an account that belongs to two people or is another person's name. After editing `channels.yaml`: `docker compose -f deploy/compose.yaml up -d --force-recreate ui worker`.
+To rename a person later (for example to their GitHub login), see [`myorch person rename`](05-cli.md#person-rename). Everyone else is invited on the console's admin page once it runs ([12.11](12-console.md#1211-for-admins-people-and-projects)): GitHub login and projects. A person sees only their projects; admins (`MYORCH_ADMINS`) see everything. Anyone who sees a project decides its runs (answers, approves), whoever started them; there are no approvers to assign. On the first start, each project is given to the people its `project.yaml` lists as `approvers:`, once; after that the page decides. myorch refuses an account that belongs to two people or is another person's name. After editing `channels.yaml`: `docker compose -f deploy/compose.yaml up -d --force-recreate ui worker`.
 
 ## 13.6 Images
 

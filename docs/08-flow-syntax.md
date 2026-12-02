@@ -178,7 +178,7 @@ Any step can have an `approval`: it first waits for approval, and runs only afte
     when: "..."                   # optional: when false, no approval is needed
     count: "min(steps.risk-rules.outputs.available, max(steps.risk-rules.outputs.approvers, steps.classify-risk.outputs.approvers))"
     subject: "{{steps.risk-rules.outputs.head_sha}}"   # fixed when the approval opens. Check it later with {{approvals.human-review.subject}}
-    require_initiator: true       # default true: the initiator must be one of the approvers
+    require_initiator: true       # default false: when true, the initiator must be one of the approvers
     changes: {loop: review-fix, rounds: 2}   # optional: approvers can request changes, which send the run back to this loop
     remind_after: 24h             # optional: if nobody acts for this long, an approval_reminder event is sent
     timeout: 7d                   # optional: if nobody acts for this long, this step fails ("approval timed out")
@@ -189,7 +189,7 @@ Any step can have an `approval`: it first waits for approval, and runs only afte
 | `when` | always required | An expression |
 | `count` | 1 | An integer or an expression: how many different people must approve. 0 means approved automatically. If the expression's result cannot be read as a number, 1 person is used |
 | `subject` | — | What is being approved, e.g. a commit SHA. Rendered and fixed when the approval opens |
-| `require_initiator` | `true` | Only checked when `count` is greater than 0 |
+| `require_initiator` | `false` | Only checked when `count` is greater than 0 |
 | `changes.loop` | — | Must be a top-level loop that comes before this approval step (the approval step depends on it directly or indirectly) |
 | `changes.rounds` | 2 | At most how many more rounds run after the run is sent back, 1–5 |
 | `remind_after`, `timeout` | no reminder, no timeout | Durations |

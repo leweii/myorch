@@ -1,6 +1,6 @@
 // The admin page (#admin; admins only, channels/people.py and /api/admin/people): a searchable list of
 // people, a panel on the right to see and change one person (or to invite someone), and a Projects tab.
-// Projects give access; who starts a run decides it, so there are no approvers to assign. The server
+// Projects give access and the right to decide their runs, so there are no approvers to assign. The server
 // checks every change; this page draws and sends them.
 
 const ADM = { data: null, tab: "people", q: "", sel: null, mode: "view", sent: null, error: "" };

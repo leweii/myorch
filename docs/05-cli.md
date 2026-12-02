@@ -402,7 +402,7 @@ uv run myorch reject  <run_id> <step> [--as <name>]
 Approves or rejects a step in `waiting_approval`.
 
 - When several people are needed, each person approves once with a different `--as`. `--as` defaults to the local user name.
-- If the approval has `require_initiator` (the default), the initiator must be one of the approvers. `status` shows what is still missing.
+- If the approval sets `require_initiator: true`, the initiator must be one of the approvers. `status` shows what is still missing.
 - After a rejection, the step fails and the run stops. Downstream steps are not executed.
 - `--as` is self-declared and not authenticated. It guards against mistakes, not against forgery.
 

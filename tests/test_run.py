@@ -153,7 +153,7 @@ def test_approval_needs_initiator_and_records_subject():
     from myorch.core.run import ApprovalRecord, Mandate
     flow = FLOW.replace(
         'approval: {when: "steps.verify.outputs.blocking == 0", count: "steps.implement.outputs.approvers"}',
-        'approval: {count: 1, subject: "{{steps.implement.outputs.sha}}"}')
+        'approval: {count: 1, subject: "{{steps.implement.outputs.sha}}", require_initiator: true}')
     s = RunState.create("r1", flow, {"task": "t"})
     s.mandate = Mandate(initiator="alice", requested_at="t0", request={"task": "t"}, flow={"name": "dev", "sha256": "x"})
     s.instances["human"].status = "running"
@@ -221,7 +221,7 @@ def test_initiator_aliases_count_as_the_initiator():
     from myorch.core.run import Mandate
     flow = FLOW.replace(
         'approval: {when: "steps.verify.outputs.blocking == 0", count: "steps.implement.outputs.approvers"}',
-        'approval: {count: 1}')
+        'approval: {count: 1, require_initiator: true}')
     s = RunState.create("r1", flow, {"task": "t"})
     s.mandate = Mandate(initiator="leweii", initiator_aliases=["jakobhe"], requested_at="t0", request={}, flow={"name": "d", "sha256": "x"})
     assert s.approval_missing("human", {"jakobhe"}) is None  # approving from the CLI as the same person

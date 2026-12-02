@@ -152,7 +152,7 @@
 
 | Symptom | Cause and fix |
 |---|---|
-| Approved, but the step still waits, and `status` says `the initiator X must be one of the approvers` | The approval requires the initiator to approve too (`require_initiator`, on by default). Have the initiator approve once. On the CLI, give the right name with `--as` |
+| Approved, but the step still waits, and `status` says `the initiator X must be one of the approvers` | The approval requires the initiator to approve too (`require_initiator: true` in the flow). Have the initiator approve once. On the CLI, give the right name with `--as` |
 | `approve` / `reply` reports `'<step>' is not waiting for this (status: ...)` | This step is not waiting for an approval or an answer. Use `status` to see its current state and the step IDs |
 | `changes` says `... does not accept change requests (approval.changes is not configured)` | This approval can only be approved or rejected |
 | `resume` says `The run has not ended yet` | A run that is still running cannot be resumed. When a step is waiting on you, reply or approve directly |

@@ -94,8 +94,8 @@ Messages and documents are only inputs to a decision; they cannot change the aut
 
 - The mandate is written to `.myorch/mandate.json`.
 - When the delivery step (`deliver`) finds HEAD differs from the approved commit, it refuses to push (exit code 3) and requires a new run and a new approval.
-- `require_initiator` (default true) requires the initiator to be one of the approvers.
-- Only the run's deciders may approve, fixed at start (`RunState.deciders`): on a server with sign-in, its initiator alone (who starts a run decides it); without sign-in, also the project's `approvers` in `project.yaml`. Approvals from anyone else do not count, and their rejections and change requests are ignored. The same people answer questions, cancel and re-run.
+- `require_initiator` (default false) requires the initiator to be one of the approvers.
+- Only the run's deciders may approve, fixed at start (`RunState.deciders`): on a server with sign-in, anyone who sees the run's project (the project config says `deciders: members`; the relay checks who sees the project); without sign-in, its initiator and the project's `approvers` in `project.yaml`. Approvals from anyone else do not count, and their rejections and change requests are ignored. The same people answer questions, cancel and re-run.
 - An agent's approval does not count. Approval comes only from people: the buttons in the console or Slack, or the CLI.
 
 ## 9. Changes stay on this machine until approved

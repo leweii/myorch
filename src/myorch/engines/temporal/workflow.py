@@ -76,7 +76,7 @@ CHANGES_ATTEMPTS_PATCH = "changes-keep-attempts-v1"
 # (myorch/localrepo.py), so sync-master only fetches what is new from GitHub.
 SEED_PATCH = "seed-repo-v1"
 # workflow.patched marker: runs where only the deciders (RunState.deciders: initiator and project
-# approvers) may decide. Runs started before it accept anyone, so their histories replay unchanged.
+# approvers, or anyone when the project's members decide) may decide. Runs started before it accept anyone, so their histories replay unchanged.
 DECIDERS_PATCH = "deciders-v1"
 # Copying a large clone into the volume takes about a minute; the activity never fails the run.
 _SEED = dict(
@@ -518,7 +518,8 @@ class FlowWorkflow:
 
     @workflow.signal
     def approve(self, inp: ApproveInput) -> None:
-        # Only the run's deciders (RunState.deciders: initiator and project approvers); the relay refuses
+        # Only the run's deciders (RunState.deciders: initiator and project approvers, or anyone when the
+        # project's members decide: then the relay's visibility check is the gate); the relay refuses
         # the others before signalling, this is the engine's own check (the CLI signals directly).
         inst = self._state.instances.get(inp.step_id) if self._state else None
         if inst is not None and inst.status == "waiting_approval" and self._state.may_decide(inp.approver):

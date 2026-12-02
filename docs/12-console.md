@@ -46,7 +46,7 @@ Every tab has its own address, so you can send a link to a run or a step. Press 
 4. Write the first message in **Details**. It goes to the flow verbatim, so write what you want done, as you would to a colleague. You can paste or drop images into it.
 5. Click **Start** (**⌘+Enter**).
 
-The run opens as a tab. You are its initiator: it shows under your name, and its questions and approvals wait on you.
+The run opens as a tab. You are its initiator: it shows under your name, and its questions and approvals wait on you and on everyone else who sees the project.
 
 ## 12.6 Following a run
 
@@ -69,9 +69,9 @@ Everything that waits on you is in **Waiting on you** (**Alt+Shift+2**) and coun
 - **Approve** approves this exact commit. If the code changes afterwards, the approval no longer counts.
 - **Request changes** sends the run back with your notes, when the flow allows it.
 - **Reject** ends the run.
-- On a shared server your approval as the initiator is enough, even where the flow would ask for more people; the gate says so. Without sign-in, some changes need more than one approver, and the gate says how many are still missing.
+- Some changes need more than one approver (never more than the project's `approvers:` in `project.yaml` lists); the gate says how many are still missing.
 
-**Who may act on a run.** On a shared server, the person who started a run decides it: only they answer its questions, approve, reject, request changes, cancel it or re-run it. Everyone else who sees the run sees it read-only, with a line saying who can act; admins too. A gate that asks for more than one approval needs only the initiator's and says so. (Without sign-in, the project's `approvers:` in `project.yaml` may act as well.)
+**Who may act on a run.** On a shared server, anyone who sees a run's project may answer its questions, approve, reject, request changes, cancel it or re-run it, whoever started it: a PM or QA answers a run a colleague started. People without the project do not see the run at all. Runs started before 2026-12-02 keep the older rule (only their initiator decides) and show the others read-only, with a line saying who can act. (Without sign-in, the initiator and the project's `approvers:` in `project.yaml` decide.)
 
 ## 12.8 When a run fails
 
@@ -120,7 +120,7 @@ Admins are set in `deploy/.env` (`MYORCH_ADMINS`) and on this page. An admin can
 | The browser warns that the connection is not private | Trust the certificate ([12.1](#121-before-you-start)) |
 | "Not registered" after signing in | Send your GitHub login to an admin, who invites you |
 | A project or run is missing | It is not one of your projects: ask an admin |
-| No Approve button, and "waits for …" names other people | You did not start this run: its initiator decides it |
+| No Approve button, and "waits for …" names other people | An older run (before 2026-12-02) that only its initiator decides, or a server without sign-in where you are not one of the project's `approvers:` |
 | "This browser blocks notifications here" | Open the console over HTTPS, or allow notifications in the browser's site settings |
 | A step "timed out after 15m" while downloading | Run **Warm caches** for the project, then **Re-run failed steps** |
 | The page asks you to sign in again | The session ended (30 days, signed out, or removed from `channels.yaml`) |

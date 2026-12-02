@@ -873,7 +873,6 @@ steps:
       # project has registered as approvers.
       count: "min(steps.risk-rules.outputs.available, max(steps.risk-rules.outputs.approvers, min(steps.classify-risk.outputs.approvers, 2)))"
       subject: "{{steps.risk-rules.outputs.head_sha}}"   # the commit being approved
-      require_initiator: true                             # whoever started the run must approve too
       changes: {loop: review-fix, rounds: 2}  # change requests: back into review-fix, up to 2 more rounds
       remind_after: 24h                       # one approval_reminder event if nobody has decided by then
       timeout: 7d                             # then the gate fails ("approval timed out") and nothing is delivered

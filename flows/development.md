@@ -183,7 +183,7 @@ min(approvers registered for the project, max(risk-rules count, min(classify-ris
   - cookbook: the core-ng template's default is 1. Database migrations, interface modules, build and dependencies, CI and deployment, environment config, entity field annotations and destructive SQL need 2. cookbook's protos submodule needs 2 and spec documents need 1. So every run needs exactly 1.
   - blog: `default: 1`, but with `auto_publish` the gate is skipped: the number is computed and shown, it does not gate.
   - myorch: `default: 0`; the platform's boundaries (code for sandbox, credentials, profiles, deployment, scheduling and approval) need 2. When both judgments give 0 (for example only docs changed), approval passes automatically and `deliver` pushes the branch right away. Only the branch is pushed; merging and deployment are done by a person.
-- The person who started the run must be one of the approvers (`require_initiator`). An agent's approval does not count.
+- Anyone who may decide the run approves: on a server with sign-in, anyone who sees the project, whoever started the run; without sign-in, the initiator and the project's `approvers:`. The initiator need not be among them. An agent's approval does not count.
 - Approval is bound to a commit: `head_sha` is recorded when approval opens, and `deliver` checks it before pushing.
 - Request changes: back to `review-fix`, at most 2 more rounds. Then takeaway, the risk verdict and approval run again from the start.
 - After 24 hours with no action, one reminder is sent. After 7 days with no action, the step fails ("approval timed out") and nothing is pushed.

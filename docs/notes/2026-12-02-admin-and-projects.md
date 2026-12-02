@@ -11,7 +11,7 @@ A shared server is used by people who work on different projects. Until now ever
 | Question | Decision |
 |---|---|
 | Where people live | In `myorch-data/auth.db`, managed on the admin page. `channels.yaml` stays as the bootstrap: the people it lists exist too |
-| What a project assignment grants | Access: the person sees the project's runs and starts runs. First designed with a member/approver role; changed the same day by the user to **who starts a run decides it**: only the initiator answers, approves, rejects, cancels or re-runs, so there are no approvers to assign |
+| What a project assignment grants | Access: the person sees the project's runs and starts runs. First designed with a member/approver role; changed the same day by the user to **who starts a run decides it**: only the initiator answers, approves, rejects, cancels or re-runs. Changed again the same day (test-case flow: PM and QA answer runs others started) to **anyone who sees the project decides its runs**; still no approvers to assign |
 | How to invite | By name and GitHub login; the page shows a message to send. No email, nothing expires |
 | Runs without a project, shared views | Runs without a project: admins only. Flow definitions: everyone. Resources: only one's own projects. Creating projects, registering knowledge sources, schedules, eval cases: admins only |
 

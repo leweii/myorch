@@ -1,9 +1,10 @@
-"""Who may sign in, who is an admin, and which projects each person sees (and approves).
+"""Who may sign in, who is an admin, and which projects each person sees (and decides).
 
 People are kept in myorch-data/auth.db and managed on the console's admin page: an admin invites a
 person by their GitHub login and gives them projects (they see the project's runs and start runs).
-Who decides a run is who started it: only the initiator answers its questions, approves, rejects,
-cancels or re-runs it (the user's rule, 2026-12-02), so the page names no approvers. channels.yaml stays as the
+Anyone who sees a run's project answers its questions, approves, rejects, cancels or re-runs it,
+whoever started it (the user's rule, 2026-12-02: PM and QA answer runs others started; it replaced
+"who starts a run decides it"), so the page names no approvers. channels.yaml stays as the
 bootstrap: the people listed there exist too (their Slack ids as well), and the admin page can give
 them projects; only the file removes them. Admins are MYORCH_ADMINS (deploy/.env, so the page cannot
 lock everyone out) plus whoever an admin makes one. Admins see every project and the runs without a
@@ -26,7 +27,7 @@ from myorch.channels.model import ChannelsConfig
 
 log = logging.getLogger(__name__)
 
-ROLES = ("member",)  # a project gives access; deciding a run is its initiator's ("approver": an older record, read as member)
+ROLES = ("member",)  # a project gives access and the right to decide its runs ("approver": an older record, read as member)
 PERSON = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")  # a GitHub login, lowercased, is a valid name
 GITHUB = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 SLACK = re.compile(r"^[UW][A-Z0-9]{5,20}$")
@@ -133,11 +134,6 @@ class Directory:
         """Whether a person sees a project's runs (project None: runs without a project, admins only)."""
         seen = self.visible_projects(person)
         return seen is None or (bool(project) and project in seen)
-
-    def approvers_of(self, project: str) -> list[str] | None:
-        """Approvers besides a run's initiator: none on a managed server (who starts a run decides it);
-        None without sign-in, where the pack's project.yaml approvers apply."""
-        return [] if self.managed else None
 
     def seed_members(self, packs: dict[str, list[str]]) -> list[str]:
         """Once per project: a project the admin page has not seen yet gives its project.yaml approvers
