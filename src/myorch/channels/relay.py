@@ -249,7 +249,9 @@ class Relay:
 
     async def start(self, flow: str, project: str | None, inputs: dict[str, Any], message: str, *,
                     via: str, account: str, source: str = "", knowledge: list[str] | None = None,
-                    labels: list[str] | None = None, attachments: dict[str, bytes] | None = None) -> str:
+                    labels: list[str] | None = None, attachments: dict[str, bytes] | None = None,
+                    run_id: str | None = None, aliases: list[str] | None = None,
+                    parent_run: str = "", chain_id: str = "", depth: int = 0) -> str:
         """Start a run. The message is the request: saved verbatim in the run, and it fills the flow's
         message input (core/inputs.py) unless the caller gave one.
         `knowledge`: the knowledge sources to mount (None: the project's defaults), fixed to their
@@ -257,7 +259,9 @@ class Relay:
         `labels`: what the run is found by, besides the tickets in its inputs and the labels of the runs
         its inputs name (added here and in tc.start_run).
         `attachments`: files (images, see attachments.py) put in the run's workspace before its first
-        step, by path; the message names them. The run's id is chosen here so they can be written first."""
+        step, by path; the message names them. The run's id is chosen here so they can be written first.
+        A follow-up run (`then:`, engines/temporal/chain.py) gives its own `run_id`, the parent's initiator
+        `aliases` and its place in the chain (`parent_run`, `chain_id`, `depth`)."""
         from myorch import knowledge as kb
 
         from myorch.cli import (_auto_runs, _continue_files, _continue_from, _flow_doc, _flow_inputs, _learn_files,
@@ -313,11 +317,13 @@ class Relay:
         await self.check_run_refs(inputs, project, person)  # again: inputs filled in meanwhile (continue, auto runs)
         labels = [*(labels or []), *await asyncio.to_thread(inherited_labels, self.events_log, inputs,
                                                              flow_inputs_of(self.config_dir / "flows", self.kb_root))]
-        run_id = f"{meta['flow']}-{secrets.token_hex(4)}" if attachments else None
+        run_id = run_id or (f"{meta['flow']}-{secrets.token_hex(4)}" if attachments else None)
         for rel, data in (attachments or {}).items():  # last: nothing is written for a start that was refused above
             await asyncio.to_thread(self.store.write_run_file, run_id, rel, data)
-        return await tc.start_run(self.client, flow_yaml, inputs, person, self.cfg.aliases(person), pub, run_id=run_id,
-                                  source=source or via, files=files, knowledge=refs, labels=labels)
+        return await tc.start_run(self.client, flow_yaml, inputs, person,
+                                  self.cfg.aliases(person) if aliases is None else list(aliases), pub, run_id=run_id,
+                                  source=source or via, files=files, knowledge=refs, labels=labels,
+                                  parent_run=parent_run, chain_id=chain_id, depth=depth)
 
     async def reply(self, run_id: str, step: str, text: str, *, via: str, account: str) -> None:
         if not (text or "").strip():

@@ -35,6 +35,7 @@ model: claude-sonnet-5-5          # default model for agent steps
 on_failed: ask                    # default failure handling for steps: fail (default) | ask. skip can only be set on a step
 presets: {...}                    # optional: pick a set of parameters by an input, see "presets"
 steps: [...]                      # steps and loops
+then: [...]                       # optional: runs to start when this one ends, see "Follow-up runs: then:"
 ```
 
 - One flow per role, shared by all projects. The differences between projects are in the project pack (`flows:` settings, `prompts/`). Flows read them with `{{project.x}}` and `if:`. See "Per-project trimming: `if:`" and [7. Project packs](07-projects.md#project-settings-for-the-shared-flows-flows).
@@ -240,6 +241,46 @@ A host action does not start a sandbox. It runs deterministic code on the worker
 
 The proposal file (`proposals.json`) is a list. Each entry is `{id, title, changes: [{file, content | edits: [{old, new}] | append}]}`. `file` is the path as seen in the sandbox, e.g. `project/guide/review-guide.md`. Each `old` in `edits` must appear exactly once in the file. `accepted.json` is `{"accepted": [id, ...]}`.
 
+## Follow-up runs: `then:`
+
+A flow can name the runs to start when one of its runs ends, e.g. test-case-plan → test-case-verify:
+
+```yaml
+then:
+  - flow: test-case-verify                  # the next flow's name (its flow:), for the run's project
+    inputs:                                 # name → template over this run
+      ticket: "{{inputs.ticket}}"
+      plan_run: "{{run.id}}"
+    when: "run.status == 'succeeded'"       # optional; this is the default
+```
+
+| Field | Description |
+|---|---|
+| `flow` | The flow file whose `flow:` is this name, chosen for the run's project like other flows (`flowfile.flow_named`: one that lists the project first, else one without `projects`). Checked at submission: a name the project cannot run is an error |
+| `inputs` | Name → template. The templates can use `{{inputs.x}}` (a declared input), `{{steps.<id>.outputs.<key>}}`, `{{steps.<id>.status}}`, `{{run.id}}`, `{{run.branch}}`, `{{run.status}}` and `{{approvals.<step>.<field>}}`. Checked at submission: a template that names an input or step the flow does not have is an error. The follow-up's own input rules (required inputs, `type: run` inputs that must name a finished run) apply when it starts |
+| `when` | An expression (see "Expressions"), evaluated once the run has ended, with `run.status` (`succeeded` or `failed`). When not set: `run.status == 'succeeded'`. A cancelled run starts no follow-ups |
+
+How it runs (`src/myorch/core/chain.py`, `src/myorch/engines/temporal/chain.py`):
+
+- The follow-ups start in the worker at the end of the run, after its `run_finished` event, one at a time in the order of `then:`. They start the way a person's start does (`channels/relay.py`): the project's newest pack snapshot and default knowledge sources, the flow's input checks.
+- A follow-up inherits the initiator and their aliases, and the labels. Its mandate records `parent_run` (the run that started it), `chain_id` (the id of the chain's first run) and `depth` (the parent's + 1). A run started by a person has depth 0, its own id as `chain_id`, and no parent. Its source is `chain:<parent run>`.
+- The follow-up's run id is fixed by the parent and the entry, so a retried start never starts a second run.
+- Each entry ends as a `chain_started` event (with the follow-up's run id, `next_run`) or a `chain_blocked` event (with `reason` and the runs of the chain so far, `chain`) on the parent run. The console shows them in the parent's run header, and the parent's run in the follow-up's. Slack posts both in the parent's thread; the Claude Code channel pushes `chain_blocked`.
+- An entry whose inputs do not render (e.g. a step gave no such output), or whose start the follow-up's own checks refuse, is blocked too, with the reason.
+
+There is no static cycle detection: development → test → fix → retest is a cycle in the flow graph on purpose. Three limits, checked at run time before each start against the `chain_started` events in the event log, stop a chain that keeps going:
+
+| Limit | Default | Worker environment variable |
+|---|---|---|
+| A follow-up's depth in its chain (the first run is depth 0) | 5 | `MYORCH_CHAIN_MAX_DEPTH` |
+| Runs of the same flow on the same ticket in one chain, the first run included | 2 | `MYORCH_CHAIN_MAX_REPEATS` |
+| Follow-ups started for one ticket in 24 hours, across chains | 6 | `MYORCH_CHAIN_PER_TICKET_DAY` |
+
+- The ticket is the run's first filled `type: ticket` input (with its prefix, e.g. `MD-18700`), else its first label that is a Jira key. A run without a ticket counts as "no ticket" for the second limit and is not counted by the third.
+- Example: a → b → a → b on one ticket runs; the next a would be the third a in the chain, so it is blocked.
+- The limits are set in the worker's environment (`deploy/compose.yaml` passes them through from `deploy/.env`), not in the project pack: the platform's own flows can change a project pack (`project-apply`), and a flow must not be able to raise the limit that stops it. The worker refuses to start with a value that is not a whole number in range.
+- Two runs that end at the same moment can both pass the 24-hour limit before either's `chain_started` is written; the limit is a safety net, not an exact quota.
+
 ## Loops
 
 ```yaml
@@ -402,9 +443,9 @@ steps:
 
 ## Expressions
 
-Used in `when`, `until`, `approval.when`, `approval.count`, `escalate_when`, the `if` in fragments, the flow-level `if`, and an input's `required` given as a string. The syntax is checked at submission.
+Used in `when`, `until`, `approval.when`, `approval.count`, `escalate_when`, the `if` in fragments, the flow-level `if`, an input's `required` given as a string, and a follow-up's `when` (`then:`). The syntax is checked at submission.
 
-- References: `steps.<id>.outputs.<key>`, `steps.<id>.status`, `inputs.<name>`, `loop.round`, `run.id`, `run.branch`, `approvals.<step>.<field>`, `project.<field>`, `replica`. `escalate_when` can only use `outputs.<key>`, which refers to the step's own outputs. The `if` in fragments can only use `params.<name>`. The flow-level `if` and an input's `required` can only use `project.<field>`.
+- References: `steps.<id>.outputs.<key>`, `steps.<id>.status`, `inputs.<name>`, `loop.round`, `run.id`, `run.branch`, `approvals.<step>.<field>`, `project.<field>`, `replica`. `run.status` (`succeeded` or `failed`) exists only in a follow-up's `when` (see "Follow-up runs: `then:`"). `escalate_when` can only use `outputs.<key>`, which refers to the step's own outputs. The `if` in fragments can only use `params.<name>`. The flow-level `if` and an input's `required` can only use `project.<field>`.
 - Literals: numbers, `'string'` or `"string"`, `true`, `false`, `null`.
 - Operators: `== != < <= > >=`, `and or not`, parentheses, `max() min() len()`. There is no arithmetic, so `-` can appear in step IDs (`steps.risk-rules.outputs.approvers`).
 - A reference that does not exist has the value `null`. A size comparison with `null` is always false, so a missing output never satisfies `> 0`. `max` and `min` ignore `null`. `len(null)` is 0.
@@ -419,6 +460,7 @@ Used in `when`, `until`, `approval.when`, `approval.count`, `escalate_when`, the
 | `{{project.x}}`, `{{project.a.b}}` | At submission (from `--project`) | The whole flow file, including the input specs. When the whole value is a reference, the type is kept. Lists inside strings are joined with spaces, and empty values are empty strings. `{{project.prompts.<slot>}}` is the text of `prompts/<slot>.md` in the project pack. `{{project.flows.development.x}}` is the project setting for the shared flow |
 | `{{inputs.x}}`, `{{run.id}}`, `{{run.branch}}`, `{{loop.round}}`, `{{replica}}` | At run time | `prompt`, `args`, `observe_runs`, `approval.subject` |
 | `{{steps.<id>.outputs.<key>}}`, `{{approvals.<step>.subject}}` | At run time | Same as above |
+| The same, plus `{{run.status}}` | When the run has ended | A follow-up's `inputs` (`then:`) |
 
 - When a value referenced at run time does not exist, the step fails (`template references unknown value`). A reference to a missing value in an expression does not fail. Its value is `null`.
 - `{{replica}}` is 1 without fanout. `{{loop.round}}` exists only in loops.

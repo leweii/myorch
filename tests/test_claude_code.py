@@ -265,3 +265,15 @@ async def test_a_console_on_another_machine_is_trusted_through_its_root_certific
         await api.close()
     finally:
         await runner.cleanup()
+
+
+def test_a_blocked_follow_up_is_pushed_with_its_reason_and_chain():
+    e = ev("chain_blocked", flow="b", reason="a already ran 2 time(s) on T-1 in this chain; the limit is 2",
+           chain=["a-1", "b-2", "a-3", "b-4"], next_run="")
+    assert sub().wants(e)
+    text, meta = notice(e, STARTED)
+    assert text.startswith("⛔ blog-development blog-development-1 (blog): follow-up b was not started: a already ran")
+    assert "Chain: a-1 → b-2 → a-3 → b-4." in text and meta["kind"] == "chain_blocked"
+    assert not sub().wants(ev("chain_started", flow="b", next_run="b-2"))  # the follow-up itself says what it does
+    v = run_view([ev("run_started", **STARTED), ev("run_finished", status="succeeded"), e])
+    assert v["follow_ups"] == [{"flow": "b", "next_run": "", "reason": e["data"]["reason"], "depth": None}]

@@ -7,6 +7,7 @@ Where the [myorch docs](https://leweii.github.io/myorch/) describe what is in th
 |---|---|
 | [`(this directory)`](.) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) · [10. Conventions › Code](https://leweii.github.io/myorch/#10-conventions--code) |
 | [`activities.py`](activities.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
+| [`chain.py`](chain.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) · [8. Writing flows: YAML syntax › Follow-up runs: then:](https://leweii.github.io/myorch/#08-flow-syntax--follow-up-runs-then) |
 | [`client.py`](client.py) | [2. Services and dependencies › Overall diagram](https://leweii.github.io/myorch/#02-services--overall-diagram) · [3. Architecture › Layers](https://leweii.github.io/myorch/#03-architecture--layers) · [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
 | [`models.py`](models.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
 | [`replay.py`](replay.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |

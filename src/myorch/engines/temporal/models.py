@@ -18,6 +18,11 @@ class FlowInput(BaseModel):
     files: dict[str, str] = Field(default_factory=dict)  # written into the workspace at start (e.g. the original request)
     knowledge: list[KnowledgeRef] = Field(default_factory=list)  # fixed at start (myorch/knowledge.py resolve)
     labels: list[str] = Field(default_factory=list)  # what the run is found by (core/inputs.py start_labels)
+    # A follow-up run (`then:`, core/chain.py): the run that started it, its chain, its depth. Empty for a
+    # run a person started: its mandate then has its own id as chain and depth 0.
+    parent_run: str = ""
+    chain_id: str = ""
+    depth: int = 0
     # Continue a failed or cancelled run (client.resume_run): its last state, and which steps to run
     # again (instance or step ids; empty: every failed and cancelled step).
     resume: RunState | None = None

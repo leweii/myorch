@@ -1,0 +1,154 @@
+"""Flow chaining on the real workflow: FlowWorkflow on a throwaway Temporal dev server with fake storage and
+runner, the real follow-up activity (engines/temporal/chain.py), the real relay start and a real event log.
+Two test flows follow each other (a -> b -> a -> ...): a cycle in the flow graph, which only the run-time
+limits stop. Skipped without a Temporal dev server, like test_retry_session_workflow.py."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+from temporalio.worker import UnsandboxedWorkflowRunner, Worker
+
+import myorch.engines.temporal.workflow as wfmod
+from myorch.core.chain import ChainLimits, follow_ups
+from myorch.engines.temporal import TASK_QUEUE
+from myorch.engines.temporal import client as tc
+from myorch.engines.temporal.activities import Activities
+from myorch.engines.temporal.chain import FollowUpActivities
+from myorch.engines.temporal.workflow import CHAIN_PATCH, FlowWorkflow
+from myorch.flowfile import read_flow_file
+from myorch.storage.events import EventLog
+from test_retry_session_workflow import Runner, Store, WithoutPatch, client, replay  # noqa: F401
+
+CYCLE = """
+flow: {me}
+inputs:
+  ticket: {{type: ticket, prefix: "T-"}}
+  parent: string
+defaults: {{parent: ""}}
+steps:
+  - {{id: s, harness: script, profile: p, prompt: x}}
+then:
+  - flow: {other}
+    inputs: {{ticket: "{{{{inputs.ticket}}}}", parent: "{{{{run.id}}}}"}}
+    when: "{when}"
+"""
+
+
+def write_flows(config: Path, when: str = "run.status == 'succeeded'") -> None:
+    (config / "flows").mkdir(parents=True, exist_ok=True)
+    (config / "flows" / "a.yaml").write_text(CYCLE.format(me="a", other="b", when=when))
+    (config / "flows" / "b.yaml").write_text(CYCLE.format(me="b", other="a", when=when))
+
+
+async def run_chain(client, tmp_path: Path, limits: ChainLimits, when: str = "run.status == 'succeeded'", after=None):
+    """Start a on ticket T-1 as alice and wait until the chain stops: returns the event log, the run ids in
+    the order they started and their final states. `after(follow, runs, states)` runs before the worker stops."""
+    write_flows(tmp_path, when)
+    log = EventLog(tmp_path / "events.db")
+    acts = Activities(Store(), Runner(), actions=None, events=log)
+    follow = FollowUpActivities(client, Store(), tmp_path, tmp_path / "kb", log, limits=limits)
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        async with Worker(client, task_queue=TASK_QUEUE, workflows=[FlowWorkflow], activities=[*acts.all(), *follow.all()],
+                          activity_executor=executor, workflow_runner=UnsandboxedWorkflowRunner()):
+            root = await tc.start_run(client, read_flow_file(tmp_path / "flows" / "a.yaml", {"ticket": "1"}), {"ticket": "1"},
+                                      "alice", ["alice-gh"], labels=["extra"])
+            runs = [root]
+            for _ in range(400):  # each run asks for one follow-up: started (a new run) or blocked (the end)
+                await tc.wait_result(client, runs[-1])
+                outcome = None
+                for _ in range(100):
+                    outcome = next((e for e in log.read(run_id=runs[-1], limit=1000)
+                                    if e.kind in ("chain_started", "chain_blocked")), None)
+                    if outcome is not None or when == "false":
+                        break
+                    await asyncio.sleep(0.05)
+                if outcome is None or outcome.kind == "chain_blocked":
+                    break
+                runs.append(outcome.data["next_run"])
+            states = [await tc.wait_result(client, rid) for rid in runs]
+            if after is not None:
+                await after(follow, runs, states)
+            histories = [await client.get_workflow_handle(rid).fetch_history() for rid in runs]
+    for h in histories:
+        await replay(h)
+    return log, runs, states
+
+
+@pytest.mark.parametrize("limits, started, reason", [
+    # a(root) -> b -> a -> b, then a third a in the chain: the root counts as the first a.
+    (ChainLimits(), 3, "a already ran 2 time(s) on T-1 in this chain; the limit is 2"),
+    (ChainLimits(max_depth=2, max_repeats=10), 2, "the limit is depth 2"),
+    (ChainLimits(per_ticket_day=2, max_repeats=10), 2, "2 follow-up run(s) were started for T-1 in the last 24 hours"),
+], ids=["repeats", "depth", "ticket-per-day"])
+async def test_an_a_b_a_cycle_is_stopped_by_the_limits(client, tmp_path, limits, started, reason):
+    log, runs, states = await run_chain(client, tmp_path, limits)
+    assert len(runs) == started + 1
+    assert [r.split("-")[0] for r in runs] == ["a", "b", "a", "b"][:started + 1]
+    blocked = [e for e in log.read(limit=5000) if e.kind == "chain_blocked"]
+    assert len(blocked) == 1 and blocked[0].run_id == runs[-1] and reason in blocked[0].data["reason"]
+    assert blocked[0].data["chain"] == runs and blocked[0].data["chain_id"] == runs[0]
+    assert len([e for e in log.read(limit=5000) if e.kind == "chain_started"]) == started
+    # The blocked follow-up is recorded on its parent as well (the run page reads it from the events).
+    assert [(f.status, f.flow) for f in states[-1].follow_ups] == [("blocked", "a" if started % 2 else "b")]
+
+
+async def start_again(follow, runs, states):
+    """The activity retried after it had started the follow-up: it finds the run and starts no second one."""
+    [req] = follow_ups(states[0])
+    assert req.run_id == runs[1]
+    again = await follow.start_follow_up(req)
+    assert (again.status, again.run_id) == ("started", runs[1])
+
+
+async def test_follow_ups_inherit_the_initiator_labels_and_their_place_in_the_chain(client, tmp_path):
+    log, runs, states = await run_chain(client, tmp_path, ChainLimits(), after=start_again)
+    for depth, (rid, st) in enumerate(zip(runs, states)):
+        m = st.mandate
+        assert (m.initiator, m.initiator_aliases) == ("alice", ["alice-gh"])
+        assert m.chain_id == runs[0] and m.depth == depth
+        assert m.parent_run == (runs[depth - 1] if depth else "")
+        assert m.labels[:2] == ["extra", "T-1"]
+        assert m.source == ("" if depth == 0 else f"chain:{runs[depth - 1]}")
+        assert st.inputs["ticket"] == "1"
+        if depth:
+            assert st.inputs["parent"] == runs[depth - 1]
+            assert [(f.status, f.run_id) for f in states[depth - 1].follow_ups] == [("started", rid)]
+    started = {e.run_id: e.data for e in log.read(limit=5000) if e.kind == "run_started"}
+    assert [started[r]["depth"] for r in runs] == [0, 1, 2, 3]
+    assert {started[r]["chain_id"] for r in runs} == {runs[0]}
+
+
+async def test_when_false_starts_nothing(client, tmp_path):
+    log, runs, states = await run_chain(client, tmp_path, ChainLimits(), when="false")
+    assert len(runs) == 1 and states[0].status == "succeeded" and states[0].follow_ups == []
+    assert not [e for e in log.read(limit=5000) if e.kind.startswith("chain_")]
+
+
+async def test_a_run_recorded_before_chaining_replays(client, tmp_path, monkeypatch):
+    """A history from before the change has no start_follow_up at the end: it ends the old way and still
+    replays with the new code (which then also starts nothing)."""
+    monkeypatch.setattr(wfmod, "workflow", WithoutPatch(wfmod.workflow, CHAIN_PATCH))
+    write_flows(tmp_path)
+    log = EventLog(tmp_path / "events.db")
+    queue = f"q-{uuid.uuid4().hex[:8]}"
+    acts = Activities(Store(), Runner(), actions=None, events=log)
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        async with Worker(client, task_queue=queue, workflows=[FlowWorkflow], activities=acts.all(),
+                          activity_executor=executor, workflow_runner=UnsandboxedWorkflowRunner()):
+            from myorch.engines.temporal.models import FlowInput
+
+            h = await client.start_workflow(
+                FlowWorkflow.run, FlowInput(flow_yaml=read_flow_file(tmp_path / "flows" / "a.yaml", {"ticket": "1"}),
+                                            inputs={"ticket": "1"}),
+                id=f"a-{uuid.uuid4().hex[:8]}", task_queue=queue)
+            state = await h.result()
+            history = await h.fetch_history()
+    assert state.status == "succeeded" and state.follow_ups == []
+    assert not [e for e in log.read(limit=5000) if e.kind.startswith("chain_")]
+    monkeypatch.undo()
+    await replay(history)

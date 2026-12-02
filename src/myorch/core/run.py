@@ -121,6 +121,27 @@ class Mandate(BaseModel, frozen=True):
     project: dict[str, str] = Field(default_factory=dict)  # {"name": ..., "version": ...} of the pack snapshot
     knowledge: list[KnowledgeRef] = Field(default_factory=list)  # knowledge sources mounted into agent steps
     labels: list[str] = Field(default_factory=list)  # what the run is found by, e.g. its Jira ticket (core/inputs.py)
+    # Flow chaining (`then:`, core/chain.py). A run started by a person: no parent, its own id as chain, depth 0.
+    # A follow-up: the run that started it, the chain of its first run, the parent's depth + 1.
+    # Mandates written before chaining have chain_id "": read them as their own chain (core/chain.py chain_of).
+    parent_run: str = ""
+    chain_id: str = ""
+    depth: int = 0
+
+
+class FollowUp(BaseModel):
+    """What became of one of the flow's `then:` entries when the run ended (core/chain.py)."""
+
+    index: int  # its place in `then:`
+    resume: int = 0  # RunState.resumes when the run ended: a continued run that ends again decides again
+    flow: str
+    status: Literal["started", "blocked"]
+    run_id: str = ""  # started: the follow-up run
+    reason: str = ""  # blocked: why it did not start (a chain limit, a template, the start itself)
+    ticket: str = ""  # what the per-ticket limits counted it as (core/chain.py run_ticket)
+    depth: int = 0  # the follow-up's depth in the chain
+    chain_id: str = ""
+    chain: list[str] = Field(default_factory=list)  # the chain's runs so far, oldest first (blocked only)
 
 
 class ChangeRequest(BaseModel):
@@ -182,6 +203,9 @@ class RunState(BaseModel):
     # started after the rule shipped (workflow DECIDERS_PATCH); older runs keep "anyone", so their
     # recorded histories replay unchanged.
     deciders_on: bool = False
+    # The flow's `then:` entries once the run has ended: started or blocked (core/chain.py). A run that is
+    # continued (reopen) and ends again appends again, with that resume's number (FollowUp.resume).
+    follow_ups: list[FollowUp] = Field(default_factory=list)
 
     _flow: Flow | None = PrivateAttr(default=None)
 

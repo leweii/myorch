@@ -124,6 +124,16 @@ async def test_progress_is_one_message_edited_in_place(adapter):
     assert "Synced to master" in json.dumps(update["blocks"], ensure_ascii=False)
 
 
+async def test_follow_ups_are_told_in_the_thread_and_a_blocked_one_notifies(adapter):
+    await start_run(adapter)
+    await adapter.handle_event(ev("chain_started", flow="test-case-verify", next_run="test-case-verify-1a2b3c4d", depth=1))
+    await adapter.handle_event(ev("chain_blocked", flow="b", reason="the limit is depth 5", chain=["a-1", "b-2"]))
+    started, blocked = adapter.web.named("chat_postMessage")[-2:]
+    assert started["reply_broadcast"] is False and "test-case-verify-1a2b3c4d" in json.dumps(started["blocks"])
+    text = json.dumps(blocked["blocks"], ensure_ascii=False)
+    assert blocked["reply_broadcast"] is True and "was not started: the limit is depth 5" in text and "`a-1` → `b-2`" in text
+
+
 async def test_a_question_has_option_buttons_and_a_thread_reply_answers_it(adapter):
     await start_run(adapter)
     await adapter.handle_event(ev("question", "analyze-requirement", question="Where should it go?", options=["Below the title", "At the end"]))
