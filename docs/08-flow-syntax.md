@@ -23,7 +23,7 @@ What is submitted to Temporal is the expanded YAML. Other `{{...}}` (`inputs`, `
 
 ```yaml
 flow: development                 # flow name, also the prefix of run_id
-role: development                 # development / review / postmortem / learn / sweep / eval / onboard
+role: development                 # development / review / postmortem / learn / sweep / eval / onboard / warm / qa
 projects: [cookbook]                   # optional: the projects that can use it. Leave out for all projects (none of the current flows set it). With the wrong project the run does not start
 label: Development                # optional: the name on the console's task button. Defaults to the role's name
 hint: From requirement to PR...   # optional: one line of description under the task in the console. Defaults to the role's description
@@ -123,6 +123,7 @@ At most 20 tags, each at most 64 characters. When searching, a plain number find
   knowledge: false                # knowledge sources: when not set, agent steps mount them and script steps do not. true: both mount, false: neither
   on_failed: ask                  # fail | ask | skip. When not set, the flow's on_failed is used
   limits: {timeout: 30m, retries: 1, input_timeout: 24h}
+  poll: {every: 2h, until: 14d}   # script steps: a failed attempt runs again later, see "Waiting for something outside"
   prompt: |
     Requirement: {{inputs.task}}
 ```
@@ -166,6 +167,24 @@ When the step still fails after the retries are used up, `on_failed` decides:
 - `on_failed: skip` is not allowed inside loops (including `reflect`): `until` would treat a skipped step as done.
 - A step skipped after a failure has no outputs. When later steps need its result, write `when` on one of its outputs (e.g. `steps.takeaway.outputs.items != null`), not on `steps.x.status`: skipped and succeeded are both `succeeded` in expressions.
 - When a step is skipped after a failure, the events first carry a `step_finished` with `status: failed`, then one with `skipped`. Whoever reads the events, and learn, can see the failure.
+
+### Waiting for something outside: `poll`
+
+A script step that checks something outside the run (a ticket reaching a status) can wait for it instead of failing:
+
+```yaml
+- id: wait-dev-complete
+  harness: script
+  profile: ticket-read
+  poll: {every: 2h, until: 14d}   # defaults: 1h, 7d
+  on_failed: ask
+```
+
+- When an attempt fails, the step runs again after `every`: a durable timer; nothing runs and no sandbox exists while it waits. A worker restart does not lose the wait.
+- While it waits, the step shows one question (one `question` event for the whole wait, not one per check): **1** check now, **2** go on without waiting (the step is recorded as skipped and the later steps run), **3** stop.
+- Once `until` has passed since the first failed check, `on_failed` decides as for any failure. `limits.retries` do not apply to a polling step.
+- Only for script steps (`harness: script`): an agent step would pay for a whole turn at every check.
+- Used by test-case-verify's `wait-dev-complete`.
 
 ## Approvals
 
@@ -302,6 +321,7 @@ The current fragments (`flows/lib/`), shared by all projects:
 | `review-loop` | A loop: `ci` → parallel `review` (fanout) + `security` → `verify` vote → (optional) `fix` → `pack-choose`, `pack-apply`, until there are no blocking issues. Has `reflect`. When a blocking issue is in the project pack, fix proposes project pack changes, `pack-choose` lets you pick, and `pack-apply` writes them back with `project-apply` (scope `fix`). With `fix: false` none of these three steps exist. The prompts of review, verify and fix include the project's `prompts/review.md`, `verify.md`, `fix.md` | `base` (required), `reviewers` (3, 1–8), `max_rounds` (3, 1–10), `security` (true), `fix` (true), `on_exhausted` (ask), `since` (empty: round 1 only looks at changes after this commit), `requirement_doc` (`docs/requirements.md`), `review_model`, `verify_model`, `fix_model` (empty: use the flow's model) | development (parameters from `flows.development`), review, eval |
 | `e2e` | A loop: `e2e-smoke` (the project's fixed cases) + `e2e-accept` (the agent writes cases from the acceptance criteria) → (optional) `e2e-fix`. The project decides the tools, see [7. Project packs · e2e/ convention](07-projects.md#e2e-convention-optional) | `image` (required), `profile` (dev-read), `acceptance` (bool, true), `base` (required), `max_rounds` (2, 1–5), `fix` (true), `on_exhausted` (ask), `requirement_doc` (`docs/requirements.md`), `check_model`, `fix_model` | review (`if: project.e2e.image`, `fix: false`, 1 round) |
 | `choose-proposals` | A single step (script, can ask questions): lists the proposals in `<dir>/proposals.json` for you to pick by number, writes `<dir>/accepted.json`, outputs `accepted` | `dir` (required), `what` (default `change proposals`) | learn, postmortem, onboard |
+| `qa-code` | A single step (script, dev-git, shared `git-mirror`): runs the project pack's `qa/bin/code.mjs <command>` on a throwaway clone in its own sandbox, exports the commits a test-case round may see into `code/` (no git history) and empties `repo/` | `command` (required: `snapshot` or `prepare`) | test-case-plan, test-case-verify |
 | `deliver` | A single step (script, dev-git): after approval, pushes the approved commit, writes the delivery note `docs/delivery.md`, outputs `delivery`. Refuses to push when the branch changed after approval or the current branch is the base branch. With `open_pr`, also opens (or reuses) the pull request and outputs `pr_url`; otherwise calls no platform API. With `merge` and a PR whose base is `master`, then merges it (pinned to the approved commit) and outputs `merged`; never with `publish`. With the project's `media`, first commits and pushes what the run added in `/sandbox/workspace/media` (additions inside its `paths` only) | `approved` (required: the approved commit), `open_pr` (default `false`; development passes the project's `flows.development.open_pr`), `merge` (default `false`; development passes `true`: only into `master`), `publish` and `reviewed` (default `false` and empty; with the project's `flows.development.auto_publish` there is no approval: `reviewed` is the commit `risk-rules` fixed, and it is also pushed to the base branch, fast-forward only) | development |
 
 The **Fragments** group in the console's **Flow definitions** side bar lists all fragments, their parameters and the flows that use them.

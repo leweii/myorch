@@ -39,6 +39,7 @@ Each role has one flow (`flows/development.yaml`, `review.yaml` and so on), shar
 | `learn` | Learn | Builds knowledge from past runs: improves `guide/`, records decisions people made, adds deterministic checks | Only the local `myorch-knowledge` | [learn](../../flows/learn.md) |
 | `eval` | Eval | Replays an eval case and scores the reviewers | Nothing | [eval](../../flows/eval.md) |
 | `onboard` | Onboard project | Analyzes the repository, trial-runs the checks, proposes changes to the project pack | Only the local `myorch-knowledge` | [onboard](../../flows/onboard.md) |
+| `qa` | Test cases ① / ② | Test cases for a ticket: round 1 from the requirement before the implementation is known, round 2 checks them against the implementation (bug drafts, PM questions) | Nothing. Only reads Jira and the repository | [test-case-plan](../../flows/test-case-plan.md), [test-case-verify](../../flows/test-case-verify.md) |
 
 ## Which flow to use when
 

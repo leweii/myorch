@@ -14,7 +14,7 @@ from temporalio.workflow import ActivityCancellationType
 with workflow.unsafe.imports_passed_through():
     from myorch.core.run import (
         LOOP_OPTIONS, ApprovalRecord, AskLoop, Mandate, RunState, StartInstance, continued_session, failure_question,
-        failure_reason, key_attempt, match_option, parse_failure_reply, skip_after_failure,
+        POLL_OPTIONS, failure_reason, key_attempt, match_option, parse_failure_reply, poll_question, skip_after_failure,
     )
     from myorch.core.events import RunEvent, derive_events
     from myorch.core.runtrail import safe_run_trail
@@ -315,6 +315,7 @@ class FlowWorkflow:
         continues: int | None = None
         interrupted: str | None = None
         retries_left = step.limits.retries
+        polling_since = None  # Step.poll: when the first failed check was seen
         while True:
             inst.attempts, inst.error, inst.question = attempt, None, None
             if turn == 1:
@@ -327,10 +328,36 @@ class FlowWorkflow:
                 skip_after_failure(inst, f"platform error: {e.cause or e}")
                 return
             if outcome == "succeeded":
-                inst.status = "succeeded"
+                inst.status, inst.poll_from = "succeeded", None
                 return
             if outcome == "fatal":
                 break
+            if step.poll is not None:  # not there yet: check again later (a timer; nothing runs meanwhile)
+                if polling_since is None:
+                    polling_since, inst.poll_from = workflow.now(), attempt
+                left = timedelta(seconds=step.poll.until_seconds) - (workflow.now() - polling_since)
+                if left > timedelta(0):
+                    waiting_for = failure_reason(inst)
+                    inst.status, inst.question = "waiting_input", poll_question(inst, step.poll.every, step.poll.until)
+                    choice = 0  # check again
+                    try:
+                        await workflow.wait_condition(lambda: iid in self._replies,
+                                                      timeout=min(timedelta(seconds=step.poll.every_seconds), left))
+                        choice = match_option(self._replies.pop(iid), POLL_OPTIONS) or 0
+                    except asyncio.TimeoutError:
+                        pass
+                    inst.status, inst.question = "running", None
+                    if choice == 1:
+                        inst.status, inst.error, inst.poll_from = "skipped", f"continued by the user while waiting: {waiting_for}", None
+                        return
+                    if choice == 2:
+                        inst.error = f"stopped by the user while waiting: {waiting_for}"
+                        break
+                    attempt, turn, reply, failure = attempt + 1, 1, None, None
+                    continue
+                inst.poll_from = None  # waited long enough: on_failed decides, as for any failure
+                inst.error = f"still not there after {step.poll.until}: {failure_reason(inst)}"
+                retries_left = 0
             if retries_left > 0:
                 retries_left -= 1
                 continues = continued_session(inst, key_attempt(inst, attempt), continues)

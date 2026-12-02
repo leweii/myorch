@@ -1,0 +1,98 @@
+# Test cases, round 1: from a ticket's requirement and the code QA runs without the ticket, write test cases
+# (scope, plan, open questions) before the implementation is known, so round 2 (test-case-verify) can check the
+# plan against the implementation independently. Reads Jira and the repository; writes nothing outside the run.
+#
+#   uv run myorch run flows/test-case-plan.yaml --project cookbook -i ticket=18862
+#
+# The flow is the structure; the content is the project pack's qa/ (prompts, step briefs, schemas, checks,
+# config: project/qa/ in the sandbox). A project without qa/ cannot run it.
+#
+# Docs: https://leweii.github.io/myorch/workflows/#ch-test-case-plan
+flow: test-case-plan
+role: qa
+label: Test cases ①
+hint: "Round 1: test cases from the requirement and the code without the ticket, before the implementation is known. Then run Test cases ② on this run."
+inputs:
+  ticket:
+    if: "project.jira.url"
+    type: ticket
+    label: Jira ticket
+    hint: e.g. 18862 or MD-18862
+    prefix: "{{project.jira.key}}-"
+    required: true
+image: "{{project.image}}"
+model: claude-opus-5-5
+
+steps:
+  # The requirement as the test designer may see it: description, UI sub-tasks and PM comments only.
+  - id: requirement
+    harness: script
+    profile: ticket-read
+    limits: { timeout: 5m, retries: 1 }
+    outputs:
+      key: "The full ticket key, e.g. MD-18862"
+      title: "The ticket title"
+    prompt: |
+      set -euo pipefail
+      qa="$MYORCH_WORKSPACE/project/qa"
+      [ -f "$qa/config.json" ] || { echo "The project pack has no qa/ (project/qa/config.json): this flow cannot run for it." >&2; exit 1; }
+      export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_KEY="{{project.jira.key}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
+      python3 "$qa/bin/requirement.py" "$MYORCH_WORKSPACE/docs/qa/input/requirement" > /tmp/req.json
+      python3 - <<'PY'
+      import json
+      r = json.load(open("/tmp/req.json"))
+      ui = ", ".join(u["key"] for u in r["ui_subtasks"]) or "none"
+      json.dump({"status": "ok", "summary": f"{r['key']} {r['title']}: {len(r['ui_subtasks'])} UI sub-task(s) ({ui}), {r['pm_comments']} PM comment(s)",
+                 "files": [], "outputs": {"key": r["key"], "title": r["title"], "status": r["status"]}}, open("/sandbox/out/manifest.json", "w"), ensure_ascii=False)
+      PY
+
+  # Round 1 code: develop without the ticket, as a plain folder (code/pre). repo/ is emptied: the agents of this
+  # run never see a git history that could already hold the implementation.
+  - use: lib/qa-code.yaml
+    id: snapshot
+    needs: [requirement]
+    with: {command: snapshot}
+
+  # The briefs of the agent steps, rendered with the run's values (project/qa/steps/*.md).
+  - id: briefs
+    needs: [snapshot]
+    harness: script
+    profile: dev-read
+    limits: { timeout: 5m }
+    outputs:
+      plan: "The plan step's brief"
+    prompt: |
+      set -euo pipefail
+      node "$MYORCH_WORKSPACE/project/qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" plan > /tmp/briefs.json
+      node -e 'const b = require("/tmp/briefs.json"); require("fs").writeFileSync("/sandbox/out/manifest.json",
+        JSON.stringify({status: "ok", summary: "brief rendered: plan", files: [], outputs: b}))'
+
+  - id: plan
+    needs: [briefs]
+    harness: claude-code
+    profile: dev-read
+    knowledge: false
+    limits: { timeout: 60m, retries: 1 }
+    prompt: |
+      {{steps.briefs.outputs.plan}}
+
+  # The platform's check of the plan step's outputs (the agent ran it too); keeps the planner's version in
+  # docs/qa/phase1/.agent/, so round 2 can tell what QA changed.
+  - id: check-plan
+    needs: [plan]
+    harness: script
+    profile: dev-read
+    limits: { timeout: 5m }
+    outputs:
+      scenarios: "Number of scenarios"
+      blocking_questions: "Number of blocking questions"
+    prompt: |
+      set -euo pipefail
+      qa="$MYORCH_WORKSPACE/project/qa"; T="$MYORCH_WORKSPACE/docs/qa"
+      node "$qa/bin/check.mjs" plan "$T"
+      node "$qa/bin/check.mjs" keep "$T" > /dev/null
+      node -e 'const p = require(process.argv[1]); const s = p.scenarios || {}, q = p.questions || {};
+        const blocking = (q.blocking || []).length;
+        require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+          summary: `${p.acceptance_points} acceptance points, ${s.total} scenarios (P0 ${s.p0}, P1 ${s.p1}, P2 ${s.p2}), ${q.total} questions, ${blocking} blocking`,
+          files: [], outputs: {scenarios: s.total, blocking_questions: blocking}}))' "$T/phase1/plan.json"

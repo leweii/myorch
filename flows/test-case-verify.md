@@ -1,0 +1,41 @@
+# test-case-verify
+
+Test cases, round 2. Once development is finished, it checks a [test-case-plan](test-case-plan.md) run's plan against the implementation, the way qa-platform's round 2 does: a cross-check lists every inconsistency (D-n) between the plan, the requirement and the code; prosecution (the plan's side) and defense (the implementation's side) argue each one in parallel without seeing each other; a judge decides; feedback updates the plan, drafts bugs and writes questions for the PM. Nothing leaves the run: no Jira write-back, no bugs filed, no tests run (those come later). Role `qa`.
+
+```sh
+uv run myorch run flows/test-case-verify.yaml --project cookbook -i ticket=18862 -i plan_run=test-case-plan-1a2b3c4d
+```
+
+Console: project, then **Test cases ②**, pick the round-1 run (the ticket is copied from it).
+
+<!-- flow-graph -->
+
+## What each step does
+
+| Step | What it does | Artifacts |
+|---|---|---|
+| `wait-dev-complete` | Reads the ticket's Jira status. It passes when the status is one of `qa/config.json` `devCompleteStatuses` (Code Review, In QA, READY FOR UAT, In UAT, Done); otherwise it checks again every 2 hours for up to 14 days (`poll`), then asks you | outputs: `status` |
+| `round1` | Copies the round-1 run's plan, requirement snapshot and context (mounted read-only with `observe_runs`) and checks it is the same ticket | `docs/qa/phase1/`, `docs/qa/input/requirement-r1/`, `docs/qa/context.json` |
+| `requirement` | The requirement as it is now, with the same rules as round 1 | `docs/qa/input/requirement/requirement.md` |
+| `prepare` | [`lib/qa-code.yaml`](lib/qa-code.yaml): the ticket's diff (PR head against where the branch was cut, as GitHub shows it) and commits; the code QA runs with the ticket (the develop merge that brought the PR in) and the round-1 code again, as plain folders; whether QA edited the round-1 plan | `docs/qa/input/implementation/`, `code/final/`, `code/pre/` |
+| `briefs` | Renders the briefs of the five agent steps | outputs |
+| `crosscheck`, `check-crosscheck` | `qa/prompts/implementation-crosscheck.md` | `docs/qa/phase2/crosscheck/` |
+| `prosecution`, `defense` | `qa/prompts/adjudicator.md`, one role each, in parallel. Each writes only into its own `out/`, so neither can read the other while it works | step files |
+| `collect` | Checks both positions and puts them in `docs/` for the judge | `docs/qa/phase2/adjudication/{prosecution,defense}/` |
+| `judge`, `check-judge` | Decides each D-n (7 verdicts) after checking the cited code itself | `docs/qa/phase2/adjudication/verdicts.md` |
+| `feedback`, `check-feedback` | `qa/prompts/plan-feedback.md`: the round-2 plan with its write-step table (W-n, not run in this phase), bug drafts (`## BUG-n`) and the PM question table (PQ-n). The check is upstream's own parser (`write-steps.mjs`, `feedback-docs.mjs`): what it cannot read completely fails the run | `docs/qa/phase2/feedback/plan.md`, `bugs-draft.md`, `pm-questions.md`; outputs: `bug_drafts`, `pm_questions` |
+
+Every agent step runs the project's check on its own outputs before it ends and fixes the format once if needed; the check step after it runs the same check and fails the run when it still does not pass (upstream gives the session one format repair, commit 7a13b0e).
+
+## Where you step in
+
+| When | What |
+|---|---|
+| Development is not finished yet | While it waits, the step shows one question in **Waiting on you**. Reply **1** to check the status now, **2** to go on without waiting (you decide development is done), **3** to stop. Without a reply it checks again by itself every 2 hours |
+| After the run | Read `docs/qa/phase2/feedback/` in the **Docs** tab: the bug drafts to confirm, the PM questions to ask, the updated plan |
+
+## Differences from upstream
+
+- Upstream's feedback step continues the round-1 planner's session. Here it starts a new session that first reads the planner's rules, the requirement and the round-1 plan. If evals show this loses findings, a step option to continue another step's session will be added.
+- The requirement is read again at the start of round 2 (as upstream's eval does with its round-2 snapshot); the round-1 snapshot is kept beside it.
+- QA Mongo is not available; agents have Bash.
