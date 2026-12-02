@@ -14,7 +14,7 @@ Console: project, then **Test cases ②**, pick the round-1 run (the ticket is c
 
 | Step | What it does | Artifacts |
 |---|---|---|
-| `wait-dev-complete` | Reads the ticket's Jira status. It passes when the status is one of `qa/config.json` `devCompleteStatuses` (Code Review, In QA, READY FOR UAT, In UAT, Done); otherwise the run asks you (`on_failed: ask`, up to 14 days) | outputs: `status` |
+| `wait-dev-complete` | Reads the ticket's Jira status. It passes when the status is one of `qa/config.json` `devCompleteStatuses` (Code Review, In QA, READY FOR UAT, In UAT, Done); otherwise it checks again every 2 hours for up to 14 days (`poll`), then asks you | outputs: `status` |
 | `round1` | Copies the round-1 run's plan, requirement snapshot and context (mounted read-only with `observe_runs`) and checks it is the same ticket | `docs/qa/phase1/`, `docs/qa/input/requirement-r1/`, `docs/qa/context.json` |
 | `requirement` | The requirement as it is now, with the same rules as round 1 | `docs/qa/input/requirement/requirement.md` |
 | `prepare` | [`lib/qa-code.yaml`](lib/qa-code.yaml): the ticket's diff (PR head against where the branch was cut, as GitHub shows it) and commits; the code QA runs with the ticket (the develop merge that brought the PR in) and the round-1 code again, as plain folders; whether QA edited the round-1 plan | `docs/qa/input/implementation/`, `code/final/`, `code/pre/` |
@@ -31,7 +31,7 @@ Every agent step runs the project's check on its own outputs before it ends and 
 
 | When | What |
 |---|---|
-| Development is not finished yet | The run asks. Reply **1** to check the status again, **2** to go on anyway (you decide development is done), **3** to stop |
+| Development is not finished yet | While it waits, the step shows one question in **Waiting on you**. Reply **1** to check the status now, **2** to go on without waiting (you decide development is done), **3** to stop. Without a reply it checks again by itself every 2 hours |
 | After the run | Read `docs/qa/phase2/feedback/` in the **Docs** tab: the bug drafts to confirm, the PM questions to ask, the updated plan |
 
 ## Differences from upstream

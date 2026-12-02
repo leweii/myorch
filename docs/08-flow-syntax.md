@@ -123,6 +123,7 @@ At most 20 tags, each at most 64 characters. When searching, a plain number find
   knowledge: false                # knowledge sources: when not set, agent steps mount them and script steps do not. true: both mount, false: neither
   on_failed: ask                  # fail | ask | skip. When not set, the flow's on_failed is used
   limits: {timeout: 30m, retries: 1, input_timeout: 24h}
+  poll: {every: 2h, until: 14d}   # script steps: a failed attempt runs again later, see "Waiting for something outside"
   prompt: |
     Requirement: {{inputs.task}}
 ```
@@ -166,6 +167,24 @@ When the step still fails after the retries are used up, `on_failed` decides:
 - `on_failed: skip` is not allowed inside loops (including `reflect`): `until` would treat a skipped step as done.
 - A step skipped after a failure has no outputs. When later steps need its result, write `when` on one of its outputs (e.g. `steps.takeaway.outputs.items != null`), not on `steps.x.status`: skipped and succeeded are both `succeeded` in expressions.
 - When a step is skipped after a failure, the events first carry a `step_finished` with `status: failed`, then one with `skipped`. Whoever reads the events, and learn, can see the failure.
+
+### Waiting for something outside: `poll`
+
+A script step that checks something outside the run (a ticket reaching a status) can wait for it instead of failing:
+
+```yaml
+- id: wait-dev-complete
+  harness: script
+  profile: ticket-read
+  poll: {every: 2h, until: 14d}   # defaults: 1h, 7d
+  on_failed: ask
+```
+
+- When an attempt fails, the step runs again after `every`: a durable timer; nothing runs and no sandbox exists while it waits. A worker restart does not lose the wait.
+- While it waits, the step shows one question (one `question` event for the whole wait, not one per check): **1** check now, **2** go on without waiting (the step is recorded as skipped and the later steps run), **3** stop.
+- Once `until` has passed since the first failed check, `on_failed` decides as for any failure. `limits.retries` do not apply to a polling step.
+- Only for script steps (`harness: script`): an agent step would pay for a whole turn at every check.
+- Used by test-case-verify's `wait-dev-complete`.
 
 ## Approvals
 

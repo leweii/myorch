@@ -2027,7 +2027,7 @@ uv run myorch run flows/onboard.yaml --project &lt;project&gt; -i focus=&quot;da
 <tbody>
 <tr>
 <td><code>wait-dev-complete</code></td>
-<td>Reads the ticket's Jira status. It passes when the status is one of <code>qa/config.json</code> <code>devCompleteStatuses</code> (Code Review, In QA, READY FOR UAT, In UAT, Done); otherwise the run asks you (<code>on_failed: ask</code>, up to 14 days)</td>
+<td>Reads the ticket's Jira status. It passes when the status is one of <code>qa/config.json</code> <code>devCompleteStatuses</code> (Code Review, In QA, READY FOR UAT, In UAT, Done); otherwise it checks again every 2 hours for up to 14 days (<code>poll</code>), then asks you</td>
 <td>outputs: <code>status</code></td>
 </tr>
 <tr>
@@ -2089,7 +2089,7 @@ uv run myorch run flows/onboard.yaml --project &lt;project&gt; -i focus=&quot;da
 <tbody>
 <tr>
 <td>Development is not finished yet</td>
-<td>The run asks. Reply <strong>1</strong> to check the status again, <strong>2</strong> to go on anyway (you decide development is done), <strong>3</strong> to stop</td>
+<td>While it waits, the step shows one question in <strong>Waiting on you</strong>. Reply <strong>1</strong> to check the status now, <strong>2</strong> to go on without waiting (you decide development is done), <strong>3</strong> to stop. Without a reply it checks again by itself every 2 hours</td>
 </tr>
 <tr>
 <td>After the run</td>

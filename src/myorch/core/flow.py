@@ -57,6 +57,30 @@ class Limits(BaseModel):
         return parse_duration(self.input_timeout)
 
 
+class Poll(BaseModel):
+    """A script step that waits for something outside (a ticket reaching a status): when an attempt fails,
+    it runs again after `every` (a durable timer, no sandbox while it waits), until `until` has passed since
+    the first failure; then on_failed decides as for any failure. While it waits, the step asks one question
+    (published once per waiting period): check now, go on without waiting, stop. `retries` do not apply."""
+
+    every: str = "1h"
+    until: str = "7d"
+
+    @field_validator("every", "until")
+    @classmethod
+    def _duration(cls, v: str) -> str:
+        parse_duration(v)
+        return v
+
+    @property
+    def every_seconds(self) -> int:
+        return parse_duration(self.every)
+
+    @property
+    def until_seconds(self) -> int:
+        return parse_duration(self.until)
+
+
 class ApprovalChanges(BaseModel):
     """Where a change request at the gate sends the run: back into `loop`, for up to `rounds` more rounds."""
 
@@ -149,6 +173,8 @@ class Step(BaseModel):
     # for steps whose result is nice to have, e.g. development's takeaway. Host actions too.
     on_failed: Literal["fail", "ask", "skip"] | None = None
     limits: Limits = Field(default_factory=Limits)
+    # Script steps only: a failed attempt runs again later instead of failing (see Poll).
+    poll: Poll | None = None
 
     @field_validator("id")
     @classmethod
@@ -186,6 +212,8 @@ class Step(BaseModel):
                 raise ValueError(f"step {self.id!r}: a step without harness or action must have an approval")
         elif self.profile is None:
             raise ValueError(f"step {self.id!r}: profile is required when harness is set")
+        if self.poll is not None and self.harness not in ("script", "shell"):
+            raise ValueError(f"step {self.id!r}: poll is for script steps")
         return self
 
 

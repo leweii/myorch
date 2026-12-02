@@ -46,6 +46,7 @@ LOOP_OPTIONS = ["Run one more round", "Accept the current result and continue wi
 # Offered when a step with on_failed: ask has used up its retries. Any other reply is a hint.
 FAILURE_OPTIONS = ["Start over (new session)", "Skip this step and continue with the later ones", "Stop the flow"]
 FailureChoice = Literal["retry", "skip", "abort", "hint"]
+POLL_OPTIONS = ["Check again now", "Go on without waiting", "Stop the flow"]
 
 
 class Instance(BaseModel):
@@ -70,6 +71,9 @@ class Instance(BaseModel):
     # Failed, then skipped because the step says on_failed: skip (skip_after_failure). Still "skipped"
     # for scheduling; events also report the failure (core/events.py).
     skipped_after_failure: bool = False
+    # A polling step (Step.poll) that is waiting: the attempt its waiting began with. Its question is
+    # one event for the whole wait (core/events.py), not one per check.
+    poll_from: int | None = None
     question: Question | None = None
     error: str | None = None
     result: StepResult | None = None
@@ -676,6 +680,15 @@ def failure_question(run_id: str, inst: Instance, agent: bool) -> Question:
     if agent:
         text += ". Or write a hint (for example \"don't change X yet, look at Y\"), and the agent tries again in the same session, following the hint"
     return Question(question=text + ".", options=list(FAILURE_OPTIONS))
+
+
+def poll_question(inst: Instance, every: str, until: str) -> Question:
+    """What a polling step (Step.poll) asks while it waits for its next check."""
+    reason = failure_reason(inst)
+    if len(reason) > 300:
+        reason = reason[:300] + "…"
+    return Question(question=f"Step {inst.id} is waiting: {reason}\nIt checks again every {every}, for up to {until}. "
+                    "Reply with a number to check now, to go on without it, or to stop.", options=list(POLL_OPTIONS))
 
 
 def parse_failure_reply(reply: str) -> tuple[FailureChoice, str]:

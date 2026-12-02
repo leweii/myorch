@@ -128,6 +128,8 @@ def derive_events(state: RunState, finished: bool = False, detail: bool = False)
         if inst.status == "waiting_input" and inst.question is not None:
             # Attempt and turn: a later attempt (or a failure after a reply) asks anew.
             at = f"{inst.turns}" if inst.attempts <= 1 else f"{inst.attempts}.{inst.turns}"
+            if inst.poll_from is not None:  # a polling step: one question for the whole wait
+                at = f"poll{inst.poll_from}"
             out.append(RunEvent(key=f"ask:{inst.id}:{at}", kind="question", run_id=rid, step=inst.id,
                                 data={"question": inst.question.question, "options": list(inst.question.options)}))
         if inst.status == "waiting_approval":
