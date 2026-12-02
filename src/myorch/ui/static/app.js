@@ -543,7 +543,7 @@ function showPane(t) {
   for (const p of PANES) $(`#pane-${p}`).hidden = p !== kind;
   if (kind === "empty") return renderEmpty();
   if (kind === "run") { enterRunPane(t.run); if (S.detail) renderRunPane(S.detail); loadDetail(); }
-  else if (kind === "step") { S.stepKey = null; renderStep(); loadDetail(); }
+  else if (kind === "step") { S.stepKey = null; S.stepReveal = true; renderStep(); loadDetail(); }
   else if (kind === "changes") { loadChanges(); if (!S.detail) loadDetail(); }
   else if (kind === "docs") { loadDocs(); if (!S.detail) loadDetail(); }
   else if (kind === "file") { loadFileTab(t); if (!S.detail) loadDetail(); }
@@ -989,6 +989,45 @@ function stepKnowledge(run, i) {
   return c.p;
 }
 
+// What a step or loop waits on from you, answered on its own page: the same reply, approve and reject
+// as the conversation's box. The text survives a redraw and other tabs.
+const STEP_DRAFT = {};  // `${run}/${step}` -> text
+function stepAskBox(run, d, w) {
+  const approval = w.kind === "approval", k = `${run}/${w.step}`, deciders = (d.deciders || []).join(", ");
+  const head = [el("h4", { text: approval ? "Waiting for your approval" : "Waiting for your reply" }), el("div", { class: "pre", text: w.text })];
+  if (d.can_act === false) {
+    return el("div", { class: "stepask" }, head, el("p", { class: "muted small", text: `Only ${deciders || "the initiator"} can ${approval ? "approve" : "answer"} this (its initiator and the project's approvers).` }));
+  }
+  const box = el("textarea", { rows: "3", oninput: () => { STEP_DRAFT[k] = box.value; },
+    placeholder: approval ? "Approval note (optional). Recorded with the approval or rejection."
+      : w.options?.length ? "Pick an option or write your own answer. Enter sends, Shift+Enter adds a new line." : `The reply goes verbatim to ${w.step}. Enter sends, Shift+Enter adds a new line.` });
+  box.value = STEP_DRAFT[k] || "";
+  const note = el("div", { class: "err small" });
+  const act = async (action, button) => {
+    const text = box.value;
+    if (action === "reply" && !text.trim()) { note.textContent = "Write a reply first."; box.focus(); return; }
+    if (action === "reject" && !confirm(`Reject ${w.step}? The run ends after a rejection.`)) return;
+    note.textContent = ""; button.disabled = true;
+    try {
+      await api(`/api/runs/${enc(run)}/do/${action}`, { method: "POST", body: { step: w.step, text } });
+      delete STEP_DRAFT[k]; S.convKey = null;
+      await loadDetail(run); loadRuns();
+    } catch (e) { note.textContent = `Not done: ${e.message}`; button.disabled = false; }
+  };
+  const button = (text, action, cls) => { const b = el("button", { type: "button", class: cls, text, onclick: () => act(action, b) }); return b; };
+  if (approval) {
+    return el("div", { class: "stepask" }, head, box,
+      el("div", { class: "row" }, button("Approve", "approve", ""), button("Reject", "reject", "danger"),
+        el("button", { type: "button", class: "ghost small", text: "See changes and review verdict", onclick: () => openTab({ kind: "changes", run }) })), note);
+  }
+  const send = button("Send", "reply", "");
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send.click(); } });
+  const opts = (w.options || []).map((o, n) => el("button", { type: "button", class: "ghost small opt", text: `${n + 1}. ${o}`, title: "Answer with this option",
+    onclick: () => { box.value = String(n + 1); STEP_DRAFT[k] = box.value; box.focus(); } }));
+  return el("div", { class: "stepask" }, head, opts.length ? el("div", { class: "opts2" }, opts) : null, box, el("div", { class: "row" }, send), note);
+}
+const waitingOn = (d, step) => (d.waiting || []).find((w) => w.step === step) || null;
+
 function renderStep() {
   const pane = $("#pane-step"), d = S.detail, run = S.run;
   if (!d) { pane.replaceChildren(el("p", { class: "muted pad", text: "Loading…" })); return; }
@@ -1013,9 +1052,10 @@ function renderStep() {
     (i.status === "failed" || i.status === "cancelled") && (d.status === "failed" || d.status === "cancelled")
       ? btn("Re-run from this step", () => resumeRun([i.id]), "ghost small", "Re-run only this step and the later steps it blocked") : null,
     btn("Conversation", () => openTab({ kind: "run", run }), "ghost small", "Back to this run's conversation"));
-  const main = [];
+  const main = [], ask = waitingOn(d, i.id);
+  if (ask) main.push(stepAskBox(run, d, ask));
   if (i.error) main.push(el("h4", { text: "Error" }), el("pre", { class: "err", text: i.error }));
-  if (i.question) main.push(el("h4", { text: "Question" }), el("pre", { text: i.question.question + (i.question.options.length ? "\n" + i.question.options.map((o, n) => `${n + 1}. ${o}`).join("\n") : "") }));
+  if (i.question && ask?.kind !== "question") main.push(el("h4", { text: "Question" }), el("pre", { text: i.question.question + (i.question.options.length ? "\n" + i.question.options.map((o, n) => `${n + 1}. ${o}`).join("\n") : "") }));
   if (i.summary) main.push(el("h4", { text: "Summary" }), el("div", { class: "pre", text: i.summary }));
   if (i.notes) main.push(el("h4", { text: "notes" }), el("div", { class: "pre small", text: i.notes }));
   if (Object.keys(i.outputs || {}).length) main.push(el("h4", { text: "outputs" }), fileView({ path: "outputs.json", title: `${i.id} · outputs`, text: JSON.stringify(i.outputs, null, 2), html: null }));
@@ -1049,7 +1089,7 @@ function renderLoop(pane, run, t) {
   pane.replaceChildren(el("div", { class: "page" },
     el("div", { class: "ph" }, st(t.status), el("span", { class: "ic k-loop", text: "LOOP" }), el("h2", { text: t.id }), el("span", { class: "muted small", text: `round ${t.round}/${t.max_rounds}` })),
     kv([["Status", t.status], ["Round", `${t.round}/${t.max_rounds}`], ["Until", t.until], ["Error", t.error]]),
-    t.question ? [el("h4", { text: "Waiting for your decision" }), el("pre", { text: t.question.question + "\n" + t.question.options.map((o, n) => `${n + 1}. ${o}`).join("\n") }),
+    waitingOn(S.detail, t.id) ? stepAskBox(run, S.detail, waitingOn(S.detail, t.id)) : t.question ? [el("h4", { text: "Waiting for your decision" }), el("pre", { text: t.question.question + "\n" + t.question.options.map((o, n) => `${n + 1}. ${o}`).join("\n") }),
       el("button", { class: "ghost small", text: "Reply in the conversation", onclick: () => openTab({ kind: "run", run }) })] : null,
     t.rounds.length ? el("div", { class: "rtabs" }, t.rounds.map((r) => el("button", { type: "button", class: `rtab${r.round === shown ? " on" : ""}`, text: `round ${r.round}`,
       onclick: () => { S.loopRound[`${run}/${t.id}`] = r.round; renderLoop(pane, run, t); renderRunTree(); } }))) : null,
@@ -1105,12 +1145,14 @@ function setPanelMax(on) {
   renderPanelBar();
 }
 
-// A step tab opens on a running step: its output comes up in the panel, unless the user put the panel away.
+// Opening a step tab brings up its output in the panel: live while it runs, replayed once it has run.
+// Later, a step that starts running comes up too, unless the user put the panel away.
 function syncPanel(d) {
   const t = activeTab();
   if (t?.kind === "step" && t.run === d.run_id) {
-    const i = findInstanceIn(d, t.step);
-    if (i?.status === "running") panelOpen(d.run_id, i.id, { reveal: !PANEL.closedByUser });
+    const i = findInstanceIn(d, t.step), opened = S.stepReveal;
+    S.stepReveal = false;
+    if (i && (i.status === "running" || (opened && i.status !== "pending"))) panelOpen(d.run_id, i.id, { reveal: opened || !PANEL.closedByUser });
   }
   renderPanelBar();
 }

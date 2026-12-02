@@ -51,7 +51,7 @@ The run opens as a tab. You are its initiator: it shows under your name, and its
 ## 12.6 Following a run
 
 - The run's tab is its conversation: your request, what each step reports, questions, approvals and the end.
-- Click a step in the side bar to see its page: status, model, attempts, summary, files and logs. **Live output** shows a running step's output.
+- Click a step in the side bar to see its page: status, model, attempts, summary, files and logs. Its output comes up in the panel at the bottom: live while it runs, replayed once it has run. When the step waits on you, its page has the box to answer it, or to approve or reject it, the same as in the conversation.
 - **Changes** shows the diff of the run's branch and the review verdict. Look at it before you approve.
 - **Docs** shows the documents the run wrote (requirements, design, review rounds).
 
