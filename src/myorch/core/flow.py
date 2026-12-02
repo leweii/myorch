@@ -240,7 +240,7 @@ def _item_kind(v: Any) -> str:
 Item = Annotated[Annotated[Step, Tag("step")] | Annotated[Loop, Tag("loop")], Discriminator(_item_kind)]
 
 
-ROLES = ("development", "review", "postmortem", "learn", "sweep", "eval", "onboard")
+ROLES = ("development", "review", "postmortem", "learn", "sweep", "eval", "onboard", "warm")
 
 
 def role_of(name: str, declared: str | None = None) -> str | None:

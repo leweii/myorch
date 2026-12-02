@@ -107,6 +107,11 @@ say "6. Project packs"
 for p in $(cd "$KB" && ls -d */ | tr -d / | grep -v '^_'); do
   "${DC[@]}" exec -T worker myorch project sync "$p" | sed 's/^/   /'
 done
+# A new machine's shared caches are empty: warm them (flows/warm.yaml; started, not waited for).
+for p in $(cd "$KB" && ls -d */ | tr -d / | grep -v '^_'); do
+  [ -f "$KB/$p/warm.sh" ] || [ -f "$KB/_templates/$(sed -n 's/^extends: *\([A-Za-z0-9_-]*\).*/\1/p' "$KB/$p/project.yaml")/warm.sh" ] || continue
+  "${DC[@]}" exec -T worker myorch run flows/warm.yaml --project "$p" --as "$MYORCH_USER" | sed 's/^/   warm: /'
+done
 
 say "7. Smoke test (two script steps, no model, about 20 seconds)"
 "${DC[@]}" exec -T worker myorch run deploy/smoke.yaml --wait --as "$MYORCH_USER" | sed 's/^/   /'

@@ -103,6 +103,13 @@ mo() { docker compose -f deploy/compose.yaml exec worker "$@"; }
 mo myorch project sync <name>
 ```
 
+Then warm each project's shared caches once (dependency downloads; on a new machine they are empty, and every CI step would download everything itself). It takes a while the first time; run it again weekly with a schedule, because a cache goes stale as dependencies move on. See the [warm flow](../flows/warm.md):
+
+```sh
+mo myorch run flows/warm.yaml --project <name>
+mo myorch schedule add weekly-warm-<name> --flow warm --project <name> --cron '0 3 * * 0'
+```
+
 Knowledge sources do not need a manual sync: they are synced when a run starts. To sync ahead of time, use `mo myorch knowledge sync <source> --project <name>`.
 
 Then open the console: http://127.0.0.1:8800/

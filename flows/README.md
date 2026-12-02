@@ -12,3 +12,4 @@ One flow per role, shared by every project. What each flow does, its inputs, its
 | [`learn.yaml`](learn.yaml) | `learn` | [learn](https://leweii.github.io/myorch/workflows/#ch-learn) | [`learn.md`](learn.md) |
 | [`eval.yaml`](eval.yaml) | `eval` | [eval](https://leweii.github.io/myorch/workflows/#ch-eval) | [`eval.md`](eval.md) |
 | [`onboard.yaml`](onboard.yaml) | `onboard` | [onboard](https://leweii.github.io/myorch/workflows/#ch-onboard) | [`onboard.md`](onboard.md) |
+| [`warm.yaml`](warm.yaml) | `warm` | [warm](https://leweii.github.io/myorch/workflows/#ch-warm) | [`warm.md`](warm.md) |

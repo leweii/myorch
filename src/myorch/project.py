@@ -5,6 +5,7 @@
       guide/              knowledge maintained by myorch (learn / onboard edit it)
       checks.sh           the project's checks; gets the changed files, decides what to run
       setup.sh            optional: prepare the checkout (link baked deps, write build config)
+      warm.sh             optional: build the shared caches fresh (flows/warm.yaml)
       risk-rules.yaml     which paths need how many human approvals
       security.md         what the security review should focus on
       policy.yaml         optional OpenShell policy for steps that need network (e.g. registries)

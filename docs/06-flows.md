@@ -15,6 +15,7 @@ This chapter only lists the flows.
 | `learn` | Learn | Distills knowledge from past runs and writes it back to the project pack | `learn.yaml` |
 | `eval` | Eval | Replays eval cases and scores the reviewers | `eval.yaml` |
 | `onboard` | Onboard project | Analyzes the repository and proposes changes to the project pack | `onboard.yaml` |
+| `warm` | Warm caches | Builds the project's shared caches (Gradle dependencies, build cache) fresh from the base branch, so later runs do not download everything. Once on a new machine, then weekly | `warm.yaml` |
 
 - One flow per role, shared by all projects (mdm, blog and myorch alike). The fragments are in `flows/lib/`: `sync-base`, `review-loop`, `e2e`, `deliver`, `choose-proposals`.
 - The differences between projects live in the project pack. You do not choose them when you start a run. `flows.development` in `project.yaml` sets the review strength, what happens when the loop runs out of rounds, and whether there is a takeaway and an `incident` input. `prompts/<slot>.md` holds project clauses that are inserted into prompts. Whether the project has Jira or an e2e image decides the ticket input, `fetch-ticket` and the end-to-end tests. The flows use `if:` to trim themselves per project. See [7. Project packs · Project settings for the shared flows](07-projects.md#project-settings-for-the-shared-flows-flows).

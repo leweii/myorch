@@ -31,6 +31,7 @@ myorch-knowledge/
     checks.sh               the project's checks (CI)
     checks.env              optional: settings for checks.sh (core-ng's checks.sh reads it)
     setup.sh                optional: preparation after a fresh checkout (link preinstalled dependencies, configure caches)
+    warm.sh                 optional: builds the project's shared caches fresh from the base branch (the warm flow; core-ng: Gradle)
     risk-rules.yaml         changed paths → how many approvers are needed
     security.md             focus areas for the security review
     policy.yaml             optional: OpenShell network policy for steps that need network access

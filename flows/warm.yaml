@@ -1,0 +1,56 @@
+# Warm a project's shared caches: build them fresh from the latest base branch, so the steps of
+# later runs (CI, checks in develop and fix) do not download every dependency again. How to warm is
+# the project pack's warm.sh (core-ng: the Gradle dependency cache, build cache and wrapper).
+#
+#   uv run myorch run flows/warm.yaml --project mdm
+#   myorch schedule add weekly-warm-mdm --flow warm --project mdm --cron '0 3 * * 0'
+#
+# Run it once on a new machine (its shared caches start empty), and on a schedule: a cache goes
+# stale as the project's dependencies move on (correct, but more is downloaded each run), and each
+# warm replaces it with one built from the current base branch, keeping the previous one for builds
+# that are still reading it.
+#
+# Docs: https://leweii.github.io/myorch/workflows/#ch-warm
+flow: warm
+role: warm
+image: "{{project.image}}"
+
+steps:
+  - use: lib/sync-base.yaml
+    id: sync
+
+  - id: warm
+    harness: script
+    profile: dev-write            # the project's package registries (artifacts provider, its policy); no GitHub
+    needs: [sync]
+    on_failed: fail
+    outputs:
+      warmed: "Whether the pack's warm.sh replaced the caches"
+    limits: { timeout: 90m }      # a first warm downloads everything, on a small host slowly
+    prompt: |
+      set -uo pipefail
+      cd "$MYORCH_WORKSPACE/repo"
+      out="$MYORCH_WORKSPACE/docs/warm"; mkdir -p "$out"
+      if [ ! -f "$MYORCH_WORKSPACE/project/warm.sh" ]; then
+        printf '{"status":"ok","summary":"The project pack has no warm.sh: nothing to warm","outputs":{"warmed":false}}' > /sandbox/out/manifest.json
+        exit 0
+      fi
+      if [ -f "$MYORCH_WORKSPACE/project/setup.sh" ]; then bash "$MYORCH_WORKSPACE/project/setup.sh"; fi
+      start=$(date +%s)
+      WARM_OUT="$out" bash "$MYORCH_WORKSPACE/project/warm.sh" > "$out/warm.log" 2>&1; code=$?
+      secs=$(( $(date +%s) - start ))
+      python3 - "$out" "$code" "$secs" <<'PY'
+      import json, sys
+      out, code, secs = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+      try:
+          summary = json.load(open(f"{out}/result.json")).get("summary", "")
+      except (OSError, ValueError):
+          summary = ""
+      tail = open(f"{out}/warm.log", errors="replace").read().strip().splitlines()[-1:] or [""]
+      if code == 0:
+          m = {"status": "ok", "summary": f"{summary or 'caches warmed'} ({secs}s)", "outputs": {"warmed": True, "seconds": secs}}
+      else:
+          m = {"status": "failed", "summary": f"warm.sh failed (exit {code}) after {secs}s: {summary or tail[0][:300]}. Log: docs/warm/warm.log",
+               "outputs": {"warmed": False, "seconds": secs}}
+      json.dump(m, open("/sandbox/out/manifest.json", "w"), ensure_ascii=False)
+      PY

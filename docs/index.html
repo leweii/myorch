@@ -4191,6 +4191,12 @@ uv run myorch eval report [--batch &lt;B&gt;]                       # how many e
 <td>Analyzes the repository and proposes changes to the project pack</td>
 <td><code>onboard.yaml</code></td>
 </tr>
+<tr>
+<td><code>warm</code></td>
+<td>Warm caches</td>
+<td>Builds the project's shared caches (Gradle dependencies, build cache) fresh from the base branch, so later runs do not download everything. Once on a new machine, then weekly</td>
+<td><code>warm.yaml</code></td>
+</tr>
 </tbody>
 </table>
 <ul>
@@ -4295,6 +4301,7 @@ uv run myorch eval report [--batch &lt;B&gt;]                       # how many e
     checks.sh               the project's checks (CI)
     checks.env              optional: settings for checks.sh (core-ng's checks.sh reads it)
     setup.sh                optional: preparation after a fresh checkout (link preinstalled dependencies, configure caches)
+    warm.sh                 optional: builds the project's shared caches fresh from the base branch (the warm flow; core-ng: Gradle)
     risk-rules.yaml         changed paths → how many approvers are needed
     security.md             focus areas for the security review
     policy.yaml             optional: OpenShell network policy for steps that need network access

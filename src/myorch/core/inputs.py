@@ -42,6 +42,7 @@ ROLE_INFO: dict[str, dict[str, str]] = {
     "learn": {"label": "Learn", "hint": "Distil knowledge from past runs: improve guide/, record decisions people made, add deterministic checks."},
     "eval": {"label": "Eval", "hint": "Replay an eval case and score the reviewers."},
     "onboard": {"label": "Onboard project", "hint": "Onboard a new project: analyse the repository and propose changes to the project pack."},
+    "warm": {"label": "Warm caches", "hint": "Build the project's shared caches (e.g. Gradle dependencies) fresh from the base branch, so later runs do not download everything. Run once on a new machine, then weekly."},
 }
 DEFAULT_ROLE = "development"  # the task the console selects first
 
