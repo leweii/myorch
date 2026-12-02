@@ -14,9 +14,20 @@
 https://{$MYORCH_PUBLIC_HOST} {
 	tls internal
 	encode gzip
-	reverse_proxy ui:{$MYORCH_UI_PORT} {
-		# The console checks Host (DNS rebinding): it sees the address people open, as Caddy received it.
-		header_up Host {host}
-		flush_interval -1
+	# The root certificate, for people to trust once (browser) and for the Claude Code channel
+	# (MYORCH_CA_FILE). Public by nature: it is what the console's certificate chains to.
+	handle /myorch-root.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		file_server
 	}
+	handle {  # everything else: the console
+		reverse_proxy ui:{$MYORCH_UI_PORT} {
+			# The console checks Host (DNS rebinding): it sees the address people open, as Caddy received it.
+			header_up Host {host}
+			flush_interval -1
+		}
+	}
+
 }

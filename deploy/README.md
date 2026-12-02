@@ -183,7 +183,7 @@ For a machine several people use over the network (for example a server). People
    Then `docker compose -f deploy/compose.yaml up -d`. `docker compose -f deploy/compose.yaml logs ui` shows `GitHub login on: https://...`.
 5. **Trust the certificate**, once on each computer that opens the console. Copy Caddy's root certificate out of the server, then on a Mac add it to the keychain as trusted (other systems: their certificate store):
    ```sh
-   docker compose -f deploy/compose.yaml cp https:/data/caddy/pki/authorities/local/root.crt myorch-root.crt   # on the server
+   curl -fsSk https://<server>/myorch-root.crt -o myorch-root.crt   # Caddy serves its root certificate here (or: docker compose -f deploy/compose.yaml cp https:/data/caddy/pki/authorities/local/root.crt myorch-root.crt)
    sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain myorch-root.crt     # on the Mac
    ```
    Restart the browser. The root certificate lives in the `myorch_caddy-data` volume; recreating that volume makes a new one, which everyone then trusts again.
@@ -224,6 +224,9 @@ A local Claude Code session can receive myorch's results (succeeded, failed, que
 
 - Set the subscription scope with `MYORCH_SCOPE` in `.mcp.json`: `mine` (default), `session`, `all`. `MYORCH_PROJECTS=blog,cookbook` limits it to some projects.
 - To use it from other directories too, add it to the user-level configuration: `claude mcp add --scope user myorch -- uv run --quiet --project <absolute path of myorch> python -m myorch.channels.claude_code`. The start command stays the same.
+- **From another computer** (a teammate's laptop, against the shared console): the profile page has a ready prompt under Personal tokens. It amounts to cloning myorch, `uv sync`, downloading `https://<server>/myorch-root.crt`, and
+  `claude mcp add --scope user myorch -e MYORCH_URL=https://<server> -e MYORCH_TOKEN=mo_... -e MYORCH_CA_FILE=$HOME/.myorch/myorch-root.crt -- uv run --quiet --project $HOME/myorch python -m myorch.channels.claude_code`.
+  `MYORCH_CA_FILE` makes the channel trust the console's own certificate; with a token, the channel asks the console whose token it is, so `mine` means that person's runs.
 - Agents cannot approve. Approve in the console or in Slack.
 - **Channels only work with Anthropic authentication** (a claude.ai account or a Console API key), not with Vertex AI, Bedrock or Foundry: with those providers the client silently drops the notifications. Use polling instead: read `GET http://127.0.0.1:8800/channel/events.json?after=<seq>` on a timer and keep the cursor yourself. Do not use the channel and polling at the same time, or each event is handled twice.
 

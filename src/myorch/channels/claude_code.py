@@ -196,7 +196,16 @@ class Myorch:
         host = self.url.split("://", 1)[-1].split("/", 1)[0]
         # With console sign-in on, MYORCH_TOKEN (a personal token) says who; a token never approves.
         self.headers = {"Host": host, "X-Myorch-UI": "1", "X-Myorch-Via": VIA, **token_header()}
-        self.http = aiohttp.ClientSession(headers=self.headers, timeout=aiohttp.ClientTimeout(total=None, sock_read=60))
+        # A console on another machine serves HTTPS with its own certificate authority: MYORCH_CA_FILE is
+        # its root certificate (https://<console>/myorch-root.crt).
+        ca = os.environ.get("MYORCH_CA_FILE", "").strip()
+        connector = None
+        if ca:
+            import ssl
+
+            connector = aiohttp.TCPConnector(ssl=ssl.create_default_context(cafile=os.path.expanduser(ca)))
+        self.http = aiohttp.ClientSession(headers=self.headers, connector=connector,
+                                          timeout=aiohttp.ClientTimeout(total=None, sock_read=60))
 
     async def get(self, endpoint: str, /, **params: Any) -> Any:
         async with self.http.get(self.url + endpoint, params={k: str(v) for k, v in params.items() if v not in (None, "")}) as r:
@@ -519,6 +528,15 @@ def dump(x: Any) -> str:
     return json.dumps(x, ensure_ascii=False, indent=1)
 
 
+async def token_owner(api: Myorch, fallback: str) -> str:
+    """The person a personal token belongs to (the console's GET /auth/me), so scope "mine" means their runs."""
+    try:
+        return str((await api.get("/auth/me")).get("user") or fallback)
+    except Exception as e:  # the console not reachable yet: the tools say so when used
+        logging.warning("could not ask the console who the token belongs to: %s", e)
+        return fallback
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     me = os.environ.get("MYORCH_ME") or getpass.getuser()
@@ -526,9 +544,11 @@ async def main() -> None:
         from myorch.channels.model import load_config
 
         me = load_config(Path("channels.yaml")).resolve(me)
+    api = Myorch(os.environ.get("MYORCH_URL", "http://127.0.0.1:8800"))
+    if os.environ.get("MYORCH_TOKEN") and not os.environ.get("MYORCH_ME"):  # signed in with a token: its person is "me"
+        me = await token_owner(api, me)
     sub = Subscription(me, os.environ.get("MYORCH_SCOPE", "mine"), os.environ.get("MYORCH_PROJECTS", "").split(","))
     cursor = Path(os.environ.get("MYORCH_CURSOR_FILE") or Path.home() / ".cache" / "myorch" / f"claude-code-{me}.json")
-    api = Myorch(os.environ.get("MYORCH_URL", "http://127.0.0.1:8800"))
     server = ChannelServer(api, sub, cursor)
     loop = asyncio.get_running_loop()
     reader = asyncio.StreamReader(limit=16 * 1024 * 1024)

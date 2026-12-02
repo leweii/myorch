@@ -219,3 +219,49 @@ async def test_only_people_approve_through_the_channel_api(via, cmd, code):
                                    json.dumps({"step": "human-review", "text": "ok"}).encode())
     assert status == code, body
     assert relay.done == ([(cmd, via)] if code == 200 else [])
+
+
+async def test_a_console_on_another_machine_is_trusted_through_its_root_certificate(tmp_path, monkeypatch):
+    """MYORCH_CA_FILE: the channel talks HTTPS to a console whose certificate only that file vouches for, and with
+    a token it asks the console whose token it is."""
+    import shutil
+    import ssl
+    import subprocess
+
+    from aiohttp import web
+
+    from myorch.channels.claude_code import Myorch, token_owner
+
+    if not shutil.which("openssl"):
+        pytest.skip("no openssl")
+    crt, key = tmp_path / "root.crt", tmp_path / "root.key"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1",
+                    "-addext", "subjectAltName=IP:127.0.0.1", "-addext", "basicConstraints=critical,CA:TRUE",
+                    "-keyout", str(key), "-out", str(crt)], check=True, capture_output=True)
+    seen = []
+
+    async def me(request):
+        seen.append(request.headers.get("Authorization"))
+        return web.json_response({"user": "leweii"})
+
+    app = web.Application()
+    app.router.add_get("/auth/me", me)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    tls.load_cert_chain(crt, key)
+    site = web.TCPSite(runner, "127.0.0.1", 0, ssl_context=tls)
+    await site.start()
+    url = f"https://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    monkeypatch.setenv("MYORCH_TOKEN", "mo_test")
+    try:
+        monkeypatch.delenv("MYORCH_CA_FILE", raising=False)
+        plain = Myorch(url)  # the system's certificate store does not know this console
+        assert await token_owner(plain, "jakob") == "jakob"
+        await plain.close()
+        monkeypatch.setenv("MYORCH_CA_FILE", str(crt))
+        api = Myorch(url)
+        assert await token_owner(api, "jakob") == "leweii" and seen == ["Bearer mo_test"]
+        await api.close()
+    finally:
+        await runner.cleanup()

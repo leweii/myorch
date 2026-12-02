@@ -125,12 +125,44 @@ async function renderProfile() {
     ME.auth && ME.kind === "session" ? [el("h4", { text: "Personal tokens" }), tokenBox(error)] : null));
 }
 
+// A prompt for Claude Code on a colleague's computer: installs myorch's Claude Code channel (an MCP server
+// that uses this console's API with the token) and trusts the console's certificate. Tokens never approve.
+function setupPrompt(token) {
+  const url = location.origin;
+  return `Set up the myorch Claude Code channel on this computer, so Claude Code can list my myorch runs, read their logs, start runs and answer their questions (it can never approve). Do these steps in order and show me the result of the last one:
+
+1. Check that git and uv are installed; install uv if it is missing (https://docs.astral.sh/uv/getting-started/installation/).
+2. Get the code: git clone https://github.com/leweii/myorch.git ~/myorch (if ~/myorch exists: git -C ~/myorch pull), then: cd ~/myorch && uv sync
+3. Get the console's certificate: mkdir -p ~/.myorch && curl -fsSk ${url}/myorch-root.crt -o ~/.myorch/myorch-root.crt
+4. Register the channel for all my projects, replacing an older myorch entry:
+   claude mcp remove --scope user myorch 2>/dev/null; claude mcp add --scope user myorch -e MYORCH_URL=${url} -e MYORCH_TOKEN=${token} -e MYORCH_CA_FILE=$HOME/.myorch/myorch-root.crt -- uv run --quiet --project $HOME/myorch python -m myorch.channels.claude_code
+5. Check: claude mcp list shows myorch as connected. Then tell me to start a new Claude Code session and ask "list my myorch runs".
+
+The token acts as me: never commit it, print it in logs or paste it anywhere else.`;
+}
+
+function setupBlock(token, open) {
+  const text = setupPrompt(token);
+  const pre = el("pre", { class: "me-prompt", text });
+  return el("details", { class: "me-setup", open: open ? "open" : null },
+    el("summary", { text: "Use myorch from Claude Code on your computer" }),
+    el("p", { class: "muted small", text: open ? "Paste this into Claude Code on your computer. It has your new token in it: treat it like a password."
+      : "Create a token below, then paste this into Claude Code on your computer (with the token in place of <your token>). The console's own commands (myorch run, list, approve) work only on the machine that runs it." }),
+    pre,
+    el("button", { type: "button", class: "ghost small", text: "Copy", onclick: (e) => {
+      const select = () => { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); e.target.textContent = "Selected: press ⌘C"; };
+      if (!navigator.clipboard) return select();
+      navigator.clipboard.writeText(text).then(() => { e.target.textContent = "Copied"; }, select);
+    } }));
+}
+
 function tokenBox(error) {
   const box = el("div", { class: "me-tokens" });
   const draw = (fresh) => box.replaceChildren(...[  // replaceChildren would print a null as "null"
     el("p", { class: "muted small", text: "For the host CLI (myorch logs, ...), the Claude Code channel and deploy/update.sh: set MYORCH_TOKEN. A token acts as you but can never approve, reject or request changes." }),
     fresh ? el("div", { class: "me-fresh" }, el("div", { class: "small", text: `New token "${fresh.name}". Copy it now; it is not shown again:` }),
       el("code", { text: fresh.token })) : null,
+    setupBlock(fresh ? fresh.token : "<your token>", !!fresh),
     ...ME.tokens.map((t) => el("div", { class: "me-token" }, el("span", { text: t.name }),
       el("span", { class: "muted small", text: `created ${fmtTime(new Date(t.created * 1000).toISOString())}${t.used ? ` · used ${fmtTime(new Date(t.used * 1000).toISOString())}` : " · never used"}` }),
       el("button", { type: "button", class: "ghost small", text: "Revoke", onclick: async () => {

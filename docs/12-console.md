@@ -6,12 +6,13 @@ This chapter is the operations guide for people who use myorch: how to sign in, 
 
 On a shared server you sign in with GitHub. On a single-user machine there is no sign-in, and you can skip to [12.2](#122-what-you-see).
 
-1. **Trust the server's certificate, once per computer.** The console uses HTTPS with its own certificate. Ask the administrator for `myorch-root.crt` (see [13.8](13-server.md#138-https-and-sign-in)). On a Mac:
+1. **Trust the server's certificate, once per computer.** The console uses HTTPS with its own certificate. Download it from the console itself, then add it to the keychain (on a Mac; other systems: their certificate store):
    ```sh
+   curl -fsSk https://<console address>/myorch-root.crt -o myorch-root.crt
    sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain myorch-root.crt
    ```
    Then quit the browser fully and open it again. Without this step the browser warns about the certificate, and browser notifications do not work.
-2. **Open the console** at the address the administrator gives you, for example `https://192.168.11.15`.
+2. **Open the console** at the address the administrator gives you, for example `https://192.168.33.55`.
 3. **Sign in with GitHub.** The first time, GitHub asks you to authorize the app. If the page says "Not registered", an admin has not invited you yet: send them your GitHub login.
 4. **Allow notifications.** Click your name at the bottom left, then **Allow in this browser**, then **Save**. See [12.9](#129-notifications).
 
@@ -99,6 +100,7 @@ Click your picture at the bottom of the activity bar, or your name in the status
 - **Your runs**: the runs you started, with their status.
 - **Edit your profile**: display name, email, and which notifications you want.
 - **Personal tokens**: for programs that call the console for you: the host CLI, the Claude Code channel, `deploy/update.sh`. Create one, copy it (it is shown once), and set `MYORCH_TOKEN` to it. A token acts as you but can never approve, reject or request changes. Revoke a token you no longer use.
+- **Use myorch from Claude Code on your computer**: below the tokens there is a prompt to paste into Claude Code. It clones myorch, downloads the console's certificate and registers the Claude Code channel (`claude mcp add --scope user myorch` with `MYORCH_URL`, `MYORCH_TOKEN` and `MYORCH_CA_FILE`). Right after you create a token, the prompt has that token in it. Then, in any new Claude Code session, ask for example "list my myorch runs". The tools work with any Claude login; the pushed notifications (a run finished, a question) need Anthropic authentication, see [deploy/README.md](../deploy/README.md#claude-code).
 
 ## 12.11 For admins: people and projects
 
