@@ -14,7 +14,7 @@ const badgeOf = (k) => (k.skill ? "SKL" : KB_BADGE[k.kind] || k.kind);
 function kbKey(k) { return `${k.project || ""}/${k.name}`; }
 function resCur() { const t = activeTab(); return t?.kind === "res" ? t.ref : null; }
 const resIs = (t, id) => { const c = resCur(); return !!c && c.t === t && (id === undefined || c.id === id); };
-function resOpenRef(ref, preview = true) { openTab({ kind: "res", ref }, { preview }); }
+function resOpenRef(ref, pin = false) { openTab({ kind: "res", ref }, { pin }); }
 
 async function resLoad() {
   // Schedules live in Temporal: when it cannot be reached the rest of the view still loads.
@@ -63,20 +63,20 @@ function resRenderList() {
   const box = $("#resList");
   const sub = (text) => el("div", { class: "sub", title: text, text });
   const projectItem = (p) => el("div", { class: `item${resIs("project", p.name) ? " active" : ""}`, "data-q": `${p.name} ${p.repo || ""} ${p.extends || ""}`.toLowerCase(),
-    onclick: () => resOpenRef({ t: "project", id: p.name }), ondblclick: () => resOpenRef({ t: "project", id: p.name }, false) },
+    onclick: () => resOpenRef({ t: "project", id: p.name }), ondblclick: () => resOpenRef({ t: "project", id: p.name }, true) },
     el("div", { class: "line1" }, el("span", { class: "id", text: p.name }),
       p.error ? el("span", { class: "tag cond", text: "error" })
         : p.synced === false ? el("span", { class: "tag cond", title: `uv run myorch project sync ${p.name}`, text: "not synced" })
         : p.extends ? el("span", { class: "tag ghost", text: p.extends }) : null),
     sub(p.error || p.repo));
   const kbItem = (k) => el("div", { class: `item${resIs("kb", kbKey(k)) ? " active" : ""}`, "data-q": `${k.name} ${k.project || ""}`.toLowerCase(),
-    onclick: () => resOpenRef({ t: "kb", id: kbKey(k) }), ondblclick: () => resOpenRef({ t: "kb", id: kbKey(k) }, false) },
+    onclick: () => resOpenRef({ t: "kb", id: kbKey(k) }), ondblclick: () => resOpenRef({ t: "kb", id: kbKey(k) }, true) },
     el("div", { class: "line1" }, el("span", { class: "ic k-script", text: badgeOf(k) }), el("span", { class: "id", text: k.name }),
       k.problems.length ? el("span", { class: "tag cond", text: "problems" })
         : el("span", { class: "tag ghost", text: k.project || (k.level === "template" ? "template" : "global") })),
     sub(k.kind === "mcp" ? "live queries" : k.skill && k.latest ? `skills, synced ${fmtTime(k.latest.synced_at)}` : k.latest ? `synced ${fmtTime(k.latest.synced_at)}` : "not synced yet (it syncs when a run starts)"));
   const schedItem = (c) => el("div", { class: `item${resIs("schedule", c.name) ? " active" : ""}`, "data-q": `${c.name} ${c.flow} ${c.project || ""}`.toLowerCase(),
-    onclick: () => resOpenRef({ t: "schedule", id: c.name }), ondblclick: () => resOpenRef({ t: "schedule", id: c.name }, false) },
+    onclick: () => resOpenRef({ t: "schedule", id: c.name }), ondblclick: () => resOpenRef({ t: "schedule", id: c.name }, true) },
     el("div", { class: "line1" }, el("span", { class: "id", text: c.name }),
       c.paused ? el("span", { class: "tag cond", text: "paused" }) : el("span", { class: "tag ghost", text: c.project || c.flow })),
     sub(`${c.when} · ${c.paused ? "does not fire" : c.next[0] ? `next ${fmtTime(c.next[0])}` : "no next time"}`));
@@ -142,15 +142,15 @@ function projectView(p) {
       ["Pack in the volume", p.synced === null ? "unknown (Docker is not reachable)" : p.synced ? "synced" : `not synced: uv run myorch project sync ${p.name}`]]),
     el("h4", { text: "Knowledge mounted by default" }),
     el("div", { class: "chips2" }, (p.knowledge || []).length ? p.knowledge.map((n) => row(n)
-      ? el("button", { class: "ghost small", text: n, onclick: () => resOpenRef({ t: "kb", id: kbKey(row(n)) }, false) }) : el("span", { class: "tag cond", title: "not registered", text: n }))
+      ? el("button", { class: "ghost small", text: n, onclick: () => resOpenRef({ t: "kb", id: kbKey(row(n)) }) }) : el("span", { class: "tag cond", title: "not registered", text: n }))
       : el("span", { class: "muted small", text: "none" })),
     el("h4", { text: "Skills installed by default" }),
     el("div", { class: "chips2" }, (p.skills || []).length ? p.skills.map((n) => row(n)
-      ? el("button", { class: "ghost small", text: n, onclick: () => resOpenRef({ t: "kb", id: kbKey(row(n)) }, false) }) : el("span", { class: "tag cond", title: "not registered", text: n }))
+      ? el("button", { class: "ghost small", text: n, onclick: () => resOpenRef({ t: "kb", id: kbKey(row(n)) }) }) : el("span", { class: "tag cond", title: "not registered", text: n }))
       : el("span", { class: "muted small", text: "none" })),
     el("h4", { text: "Schedules" }),
     el("div", { class: "chips2" }, RS.schedules.filter((c) => c.project === p.name).map((c) =>
-      el("button", { class: "ghost small", title: c.when, text: c.paused ? `${c.name} (paused)` : c.name, onclick: () => resOpenRef({ t: "schedule", id: c.name }, false) }))
+      el("button", { class: "ghost small", title: c.when, text: c.paused ? `${c.name} (paused)` : c.name, onclick: () => resOpenRef({ t: "schedule", id: c.name }) }))
       .concat(RS.schedules.some((c) => c.project === p.name) ? [] : [el("span", { class: "muted small", text: "none" })])),
     el("div", { class: "evbar" }, el("button", { text: "New run on this project", onclick: () => openNewRun({ project: p.name }) }))]  // newrun.js
     : [el("p", { class: p ? "warn" : "muted", text: p ? `This project's pack has an error: ${p.error}` : "This project no longer exists." })]);
@@ -222,7 +222,7 @@ const blankKbForm = (kind, skill = false) => ({ edit: false, name: "", project: 
 function kbOpenForm(k, kind = "dir", skill = false) {
   RS.form = k ? { edit: true, name: k.name, project: k.project || "", kind: k.kind, skill: !!k.skill, fields: { ...(k.fields || {}) } } : blankKbForm(kind, skill);
   RS.check = null;
-  if (resIs("kbform")) resRender(); else resOpenRef({ t: "kbform" }, false);
+  if (resIs("kbform")) resRender(); else resOpenRef({ t: "kbform" });
 }
 
 async function kbRemove(k) {
@@ -283,7 +283,7 @@ function kbFormView(f) {
       if (op === "register") {
         await resLoad(); RS.form = null;
         close();
-        resOpenRef({ t: "kb", id: `${b.project || ""}/${b.name}` }, false);
+        resOpenRef({ t: "kb", id: `${b.project || ""}/${b.name}` });
         return;
       }
     } catch (e) { RS.check = { error: e.message }; }

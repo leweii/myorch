@@ -195,7 +195,7 @@ function runRow(r) {
   const status = S.inboxRuns?.has(r.run_id) ? "waiting_input" : r.status;
   return el("div", { class: `tr trun${sel ? " sel" : ""}`, role: "treeitem", style: "--d:1",
     title: [r.run_id, r.labels?.join(" "), r.initiator, fmtTime(r.requested_at)].filter(Boolean).join("\n"),
-    onclick: () => openTab({ kind: "run", run: r.run_id }) },
+    onclick: () => openTab({ kind: "run", run: r.run_id }), ondblclick: () => openTab({ kind: "run", run: r.run_id }, { pin: true }) },
     el("span", { class: "caret", text: open ? "▾" : "▸", title: open ? "Collapse steps" : "Expand steps",
       onclick: (e) => { e.stopPropagation(); toggleExpand(r.run_id); } }),
     st(status), el("span", { class: "nm", text: r.labels?.[0] || r.run_id }),
@@ -212,11 +212,11 @@ function stepRows(run) {
   const selId = at?.kind === "step" && at.run === run ? at.step : null;
   const rows = [];
   const row = (depth, o) => el("div", { class: `tr tstep${o.sel ? " sel" : ""}${o.idle ? " idle" : ""}`, role: "treeitem", style: `--d:${depth}`,
-    title: o.title || "", onclick: o.click },
+    title: o.title || "", onclick: o.click, ondblclick: () => { const t = activeTab(); if (o.click && t && !t.pinned) togglePin(t.key); } },
     el("span", { class: "par", text: o.par ? "∥" : "" }), st(o.status),
     o.exec ? el("span", { class: `ic k-${o.exec}`, text: (EXEC[o.exec] || ["·"])[0] }) : null,
     el("span", { class: "nm", text: o.name }), o.meta ? el("span", { class: "meta", text: o.meta }) : null);
-  const open = (step) => () => openTab({ kind: "step", run, step }, { preview: true });
+  const open = (step) => () => openTab({ kind: "step", run, step });
   const instRows = (depth, meta, insts, par) => {
     const status = aggStatus(insts), one = insts.length === 1 ? insts[0] : null;
     const id = one ? one.id : insts[0]?.id || meta.id;
@@ -272,8 +272,9 @@ function selectRun(runId, step = null) {
 }
 
 // ---- tabs ------------------------------------------------------------------------------------------
-// A tab is {kind, run?, step?, path?, log?, ref?}. Opening a step or a file from the tree makes a
-// preview tab (italic): the next one replaces it, a double click keeps it. Tabs survive a reload.
+// A tab is {kind, run?, step?, path?, log?, ref?, pinned?}. There is at most one unpinned tab (italic):
+// opening anything that has no tab yet replaces it. Pin a tab (its ◇, a double click, Alt+P) to keep it.
+// Tabs survive a reload.
 
 const TABS = { list: [], active: null };
 const BOOT = { picked: false };
@@ -291,17 +292,19 @@ function tabKey(t) {
 }
 function activeTab() { return TABS.list.find((t) => t.key === TABS.active) || null; }
 
+// opts.pin: open it pinned (or pin it if it is already open).
 function openTab(spec, opts = {}) {
-  const t = { ...spec, key: tabKey(spec), preview: !!opts.preview };
-  let have = TABS.list.find((x) => x.key === t.key);
-  if (have) { if (!opts.preview) have.preview = false; }
+  const key = tabKey(spec);
+  let have = TABS.list.find((x) => x.key === key);
+  if (have) { if (opts.pin) have.pinned = true; }
   else {
-    const prev = opts.preview ? TABS.list.findIndex((x) => x.preview && x.key !== TABS.active) : -1;
-    const cur = TABS.list.find((x) => x.key === TABS.active);
-    if (opts.preview && cur?.preview) TABS.list.splice(TABS.list.indexOf(cur), 1, t);  // replace the preview being looked at
-    else if (prev >= 0) TABS.list.splice(prev, 1, t);
-    else TABS.list.splice(cur ? TABS.list.indexOf(cur) + 1 : TABS.list.length, 0, t);
-    have = t;
+    const cur = activeTab();
+    if (cur && !cur.pinned) leavePane(cur);
+    for (const x of TABS.list) if (!x.pinned && x.kind !== "new") { const { key: k, ...s } = x; CLOSED.push(s); }
+    CLOSED.splice(0, Math.max(0, CLOSED.length - 20));
+    const { preview, ...clean } = spec;
+    have = { ...clean, key, pinned: !!opts.pin };
+    TABS.list = [...TABS.list.filter((x) => x.pinned), have];
   }
   normalizePins();
   activate(have.key);
@@ -363,7 +366,6 @@ function togglePin(key) {
   const t = TABS.list.find((x) => x.key === key);
   if (!t) return;
   t.pinned = !t.pinned;
-  if (t.pinned) t.preview = false;
   normalizePins(); renderTabbar(); saveTabs();
 }
 
@@ -375,8 +377,11 @@ function restoreTabs() {
   if (!s?.list) return;
   // Knowledge pages were flow tabs before the Resources view existed.
   const moved = (t) => (t.kind === "flow" && ["kb", "kbform"].includes(t.ref?.t) ? { ...t, kind: "res" } : t);
-  TABS.list = s.list.filter((t) => t.kind && t.kind !== "new").map(moved).map((t) => ({ ...t, key: tabKey(t) }));
+  const list = s.list.filter((t) => t.kind && t.kind !== "new").map(moved).map(({ preview, ...t }) => ({ ...t, key: tabKey(t) }));
   s.active = s.active?.replace(/^flow:(kb|kbform):/, "res:$1:");
+  // Saved before tabs replaced each other there could be several unpinned: keep the shown one, else the last.
+  const loose = list.filter((t) => !t.pinned), keep = loose.find((t) => t.key === s.active) || loose[loose.length - 1];
+  TABS.list = list.filter((t) => t.pinned || t === keep);
   normalizePins();
   const a = TABS.list.find((t) => t.key === s.active) || TABS.list[TABS.list.length - 1];
   if (a) activate(a.key);
@@ -430,8 +435,7 @@ function tabMenu(t, x, y) {
     { label: "Close tabs of finished runs", disabled: !finished.length, run: () => closeTabs(finished, t.key) },
     { label: "Close all", disabled: !list.some((o) => !o.pinned), run: () => closeTabs(list.filter((o) => !o.pinned).map((o) => o.key)) },
     "-",
-    ...(t.preview ? [{ label: "Keep open", hint: "double click", run: () => { t.preview = false; renderTabbar(); saveTabs(); } }] : []),
-    { label: t.pinned ? "Unpin" : "Pin", hint: keyLabel("Alt+P"), run: () => togglePin(t.key) },
+    { label: t.pinned ? "Unpin" : "Pin (keep open)", hint: keyLabel("Alt+P"), run: () => togglePin(t.key) },
     ...(link || t.run ? ["-"] : []),
     ...(link ? [{ label: "Copy link", run: () => copy(`${location.origin}${location.pathname}${link}`) }] : []),
     ...(t.run ? [{ label: "Copy run id", run: () => copy(t.run) }] : []),
@@ -465,10 +469,11 @@ function renderTabbar() {
   const bar = $("#tabbar");
   bar.replaceChildren(...TABS.list.map((t) => {
     const info = tabInfo(t);
-    const tab = el("div", { class: `etab${t.key === TABS.active ? " on" : ""}${t.preview ? " preview" : ""}${t.pinned ? " pinned" : ""}`, role: "tab", title: info.tip,
+    const tab = el("div", { class: `etab${t.key === TABS.active ? " on" : ""}${t.pinned ? " pinned" : " preview"}`, role: "tab",
+      title: t.pinned ? info.tip : `${info.tip}\nThe next thing you open replaces this tab: pin it (◇ or double click) to keep it.`,
       "aria-selected": String(t.key === TABS.active), draggable: "true",
       onclick: () => { if (t.key !== TABS.active) activate(t.key); },
-      ondblclick: () => { t.preview = false; renderTabbar(); saveTabs(); },
+      ondblclick: () => { if (!t.pinned) togglePin(t.key); },
       onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); if (!t.pinned) closeTab(t.key); } },
       oncontextmenu: (e) => { e.preventDefault(); tabMenu(t, e.clientX, e.clientY); },
       ondragstart: (e) => { e.dataTransfer.setData(TAB_DRAG, t.key); e.dataTransfer.effectAllowed = "move"; tab.classList.add("dragging"); },
@@ -487,8 +492,9 @@ function renderTabbar() {
         moveTab(key, t.key, dropSide(e, tab));
       } },
       info.icon, el("span", { class: "tt", text: info.title }), info.sub ? el("span", { class: "ts", text: info.sub }) : null,
-      t.pinned ? el("button", { type: "button", class: "pin", title: "Pinned: click to unpin", text: "◆", onclick: (e) => { e.stopPropagation(); togglePin(t.key); } })
-        : el("button", { type: "button", class: "tx", title: "Close (middle click works too)", text: "×", onclick: (e) => { e.stopPropagation(); closeTab(t.key); } }));
+      el("button", { type: "button", class: `pin${t.pinned ? "" : " off"}`, title: t.pinned ? "Pinned: click to unpin" : "Pin: keep this tab open",
+        text: t.pinned ? "◆" : "◇", onclick: (e) => { e.stopPropagation(); togglePin(t.key); }, ondblclick: (e) => e.stopPropagation() }),
+      t.pinned ? null : el("button", { type: "button", class: "tx", title: "Close (middle click works too)", text: "×", onclick: (e) => { e.stopPropagation(); closeTab(t.key); } }));
     return tab;
   }), el("button", { type: "button", class: "tnew", title: "New run", text: "+", onclick: () => openNewRun() }));
   bar.querySelector(".etab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -724,7 +730,7 @@ function renderItem(it) {
     const insts = it.instances;
     const status = aggStatus(insts);
     const name = `${it.step}${it.round ? ` · round ${it.round}` : ""}`;
-    return el("div", { class: `event s-${status}`, title: "Open this step", onclick: () => openTab({ kind: "step", run: S.run, step: insts[0].id }, { preview: true }) },
+    return el("div", { class: `event s-${status}`, title: "Open this step", onclick: () => openTab({ kind: "step", run: S.run, step: insts[0].id }) },
       el("div", { class: "eh" }, st(status), el("span", { class: `ic k-${it.exec}`, text: icon }), el("b", { text: name }),
         insts[0].model ? el("span", { class: "tag", text: insts[0].model.replace("claude-", "") }) : null,
         insts.length > 1 ? el("span", { class: "muted small", text: ` ×${insts.length} parallel` }) : null,
@@ -1028,8 +1034,8 @@ function renderStep() {
   stepFiles(run, i).then((f) => {
     if (!still()) return;
     files.replaceChildren(
-      el("div", { class: "f", title: "The full log of the last turn", onclick: () => openTab({ kind: "file", run, step: i.id, log: true }, { preview: true }) }, el("span", { class: "fi", text: "≡" }), "Log (last turn)"),
-      ...f.outputs.map((p) => el("div", { class: "f", title: p, onclick: () => openTab({ kind: "file", run, path: `${f.out_dir}/${p}` }, { preview: true }) }, el("span", { class: "fi", text: "▢" }), p)));
+      el("div", { class: "f", title: "The full log of the last turn", onclick: () => openTab({ kind: "file", run, step: i.id, log: true }) }, el("span", { class: "fi", text: "≡" }), "Log (last turn)"),
+      ...f.outputs.map((p) => el("div", { class: "f", title: p, onclick: () => openTab({ kind: "file", run, path: `${f.out_dir}/${p}` }) }, el("span", { class: "fi", text: "▢" }), p)));
   }).catch((e) => { if (still()) files.replaceChildren(el("div", { class: "muted small", text: e.message })); });
   if (kbox && typeof renderKnowledgeUse === "function") {  // knowledge.js
     stepKnowledge(run, i).then((u) => { if (still()) renderKnowledgeUse(kbox, u); })
@@ -1049,7 +1055,7 @@ function renderLoop(pane, run, t) {
       onclick: () => { S.loopRound[`${run}/${t.id}`] = r.round; renderLoop(pane, run, t); renderRunTree(); } }))) : null,
     el("div", { class: "filelist" }, t.steps.map((s) => {
       const si = insts.filter((i) => i.step === s.id);
-      return el("div", { class: "f", onclick: () => openTab({ kind: "step", run, step: si[0]?.id || s.id }, { preview: true }) },
+      return el("div", { class: "f", onclick: () => openTab({ kind: "step", run, step: si[0]?.id || s.id }) },
         st(aggStatus(si)), ` ${s.id}`, si[0]?.summary ? el("span", { class: "muted", text: ` · ${si[0].summary.slice(0, 120)}` }) : null);
     }))));
 }
@@ -1518,7 +1524,7 @@ $("#input").addEventListener("keydown", (e) => {
   if (e.isComposing || e.key !== "Enter" || e.shiftKey) return;
   e.preventDefault(); $("#composer").requestSubmit();
 });
-$("#input").addEventListener("input", (e) => { if (S.run) DRAFT[S.run] = e.target.value; const t = activeTab(); if (t?.preview) { t.preview = false; renderTabbar(); saveTabs(); } });
+$("#input").addEventListener("input", (e) => { if (S.run) DRAFT[S.run] = e.target.value; });
 $("#approveBtn").addEventListener("click", () => decideApproval("approve"));
 $("#rejectBtn").addEventListener("click", () => decideApproval("reject"));
 $("#changesBtn").addEventListener("click", () => {

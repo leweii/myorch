@@ -785,6 +785,9 @@ button.add:hover { background: var(--hover); color: var(--accent); }
 /* ---- tab menu, pinned and dragged tabs (app.js tabMenu, moveTab) ------------------------------------------ */
 .etab .pin { flex: none; width: 20px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 7px; line-height: 1; }
 .etab .pin:hover { background: var(--hover); }
+.etab .pin.off { color: var(--text-ghost); font-size: 10px; visibility: hidden; }
+.etab:hover .pin.off, .etab.on .pin.off { visibility: visible; }
+.etab .pin.off:hover { color: var(--accent); }
 .etab.pinned { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
 .etab.dragging { opacity: .45; }
 .etab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
