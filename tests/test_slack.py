@@ -33,7 +33,11 @@ class FakeWeb:
 class FakeRelay:
     def __init__(self):
         self.cfg = ChannelsConfig(identities={"jakobhe": {"github": "leweii", "slack": ME}})
+        self.hidden: set[str] = set()  # projects the person does not see (channels/people.py)
         self.done = []
+
+    def sees_project(self, person, project):
+        return project not in self.hidden
 
     async def read_file(self, run_id, rel):
         return "# Risk\n\n## Verdict\nMedium risk, 1 approver.\n\n## Impact\nOnly docs change.\n" if rel == "docs/risk.md" else None

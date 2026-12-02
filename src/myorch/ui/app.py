@@ -19,12 +19,13 @@ import base64
 import getpass
 
 import json
+import os
 import posixpath
 import re
 from html import escape, unescape
 from pathlib import Path
 from typing import Callable
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import markdown
 from starlette.applications import Starlette
@@ -47,6 +48,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
 
+RUN_ROUTE = re.compile(r"^/api/runs/([^/]+)")  # a run's own routes; /api/runs itself lists and starts
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+\.)\s")
 
 
@@ -110,7 +112,7 @@ def run_md(text: str, rid: str, path: str) -> str:
 
 
 def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, port: int,
-               relay=None, watchdog=None) -> Starlette:
+               relay=None, watchdog=None, directory=None) -> Starlette:
     """The console: the web adapter of the channel layer. `myorch serve` passes its relay and its
     watchdog; the console reads and writes runs only through the relay."""
     if relay is None:  # standalone (tests): a relay of its own
@@ -119,7 +121,13 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
 
         relay = Relay(client, store, EventLog(data_root / "events.db"), config, kb_root)
     # The person of each request comes from channels/auth.py (svc.user); without login, the host's user.
-    svc = Service(relay, config, kb_root, getpass.getuser(), log_dir=data_root / "ui" / "runs")
+    svc = Service(relay, config, kb_root, getpass.getuser(), log_dir=data_root / "ui" / "runs", directory=directory)
+
+    def admin_only() -> JSONResponse | None:
+        """None for an admin at a browser (channels/people.py); a 403 for anyone else, and for tokens."""
+        if svc.is_admin() and acting_kind() != "token":
+            return None
+        return err("Only an admin can do this.", 403)
 
     def err(msg: str, code: int = 400) -> JSONResponse:
         return JSONResponse({"error": msg}, status_code=code)
@@ -144,7 +152,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
             seq = await asyncio.to_thread(relay.events_log.last_seq)
         except Exception:  # no event log yet
             seq = 0
-        return JSONResponse({"user": svc.user, "auth": acting_kind() != "local", "data": str(data_root), "seq": seq})
+        return JSONResponse({"user": svc.user, "auth": acting_kind() != "local", "admin": svc.is_admin(),
+                             "data": str(data_root), "seq": seq})
 
     async def runs(req: Request) -> Response:
         if req.method == "POST":  # start: the first message is the request, saved verbatim
@@ -159,6 +168,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                 kn = b.get("knowledge")  # names to mount; absent: the project's defaults
                 run_id = await svc.start(flow, project, inputs, str(b.get("message") or ""),
                                          [str(x) for x in kn] if isinstance(kn, list) else None, labels_of(b), images)
+            except NotAllowed as e:  # not one of this person's projects
+                return err(str(e), 403)
             except (ValueError, FileNotFoundError) as e:
                 return err(str(e))
             return JSONResponse({"run_id": run_id})
@@ -245,6 +256,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
             return err(str(e))
 
     async def knowledge(req: Request) -> Response:
+        if req.query_params.get("project") and not svc.sees(req.query_params["project"]):
+            return err("No such project.", 404)
         try:
             if req.query_params.get("all"):
                 return JSONResponse(await svc.knowledge_all())
@@ -254,6 +267,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
 
     async def knowledge_edit(req: Request) -> Response:
         """POST /api/knowledge/{op}: check | register | remove, body {name, project, data, replace}."""
+        if (denied := admin_only()) is not None:
+            return denied
         b = await body_of(req)
         try:
             return JSONResponse(await svc.knowledge_edit(req.path_params["op"], str(b.get("name") or ""),
@@ -262,6 +277,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
             return err(str(e))
 
     async def schedules(_: Request) -> Response:
+        if (denied := admin_only()) is not None:
+            return denied
         try:
             return JSONResponse(await svc.schedules())
         except Exception as e:  # Temporal unreachable: the console shows why instead of failing the view
@@ -269,6 +286,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
 
     async def schedule_action(req: Request) -> Response:
         """POST /api/schedules/{name}/{op}: pause | resume | trigger."""
+        if (denied := admin_only()) is not None:
+            return denied
         try:
             await svc.schedule_action(req.path_params["name"], req.path_params["op"])
             return JSONResponse({"ok": True})
@@ -285,6 +304,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         """Reviewer-eval cases (myorch/evals.py): candidates and their findings; POST keeps the real ones."""
         from myorch import evals
 
+        if (denied := admin_only()) is not None:  # cases hold every project's code and findings
+            return denied
         if req.method == "POST":
             b = await body_of(req)
             try:
@@ -356,6 +377,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
 
     async def projects(req: Request) -> Response:
         if req.method == "POST":
+            if (denied := admin_only()) is not None:
+                return denied
             try:
                 return JSONResponse(await svc.create_project(await body_of(req)))
             except (ValueError, RuntimeError, FileNotFoundError) as e:
@@ -363,7 +386,59 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         return JSONResponse(svc.projects())
 
     async def templates(_: Request) -> Response:
+        if (denied := admin_only()) is not None:
+            return denied
         return JSONResponse(svc.templates())
+
+    # ---- the admin page (channels/people.py): people, their projects and roles -----------------
+
+    def project_names() -> list[str]:
+        from myorch import project as projects
+
+        return projects.list_projects(kb_root)
+
+    async def admin_people(req: Request) -> Response:
+        if (denied := admin_only()) is not None:
+            return denied
+        if directory is None:
+            return err("The admin page needs myorch serve.", 404)
+        from myorch.channels.people import PeopleError
+
+        names = project_names()
+        if req.method == "POST":  # invite
+            b = await body_of(req)
+            try:
+                directory.invite(svc.user, str(b.get("person") or ""), str(b.get("github") or ""), str(b.get("slack") or ""),
+                                 {str(k): str(v) for k, v in (b.get("projects") or {}).items() if v}, bool(b.get("admin")), names)
+            except PeopleError as e:
+                return err(str(e))
+        return JSONResponse({"people": directory.people(names), "projects": names, "you": svc.user,
+                             "managed": directory.managed, "url": os.environ.get("MYORCH_PUBLIC_URL", "")})
+
+    async def admin_person(req: Request) -> Response:
+        """POST /api/admin/people/{person}: change accounts, admin, projects; .../remove: remove them."""
+        if (denied := admin_only()) is not None:
+            return denied
+        if directory is None:
+            return err("The admin page needs myorch serve.", 404)
+        from myorch.channels.people import PeopleError
+
+        person, op = req.path_params["person"], req.path_params.get("op", "")
+        b = await body_of(req)
+        try:
+            if op == "remove":
+                directory.remove(svc.user, person)
+            elif op == "":
+                projects = b.get("projects")
+                directory.update(svc.user, person, b.get("github"), b.get("slack"),
+                                 {str(k): str(v) for k, v in projects.items() if v} if isinstance(projects, dict) else None,
+                                 b.get("admin") if isinstance(b.get("admin"), bool) else None, project_names())
+            else:
+                return err("Unknown action.", 404)
+        except PeopleError as e:
+            return err(str(e))
+        return JSONResponse({"people": directory.people(project_names()), "projects": project_names(), "you": svc.user,
+                             "managed": directory.managed, "url": os.environ.get("MYORCH_PUBLIC_URL", "")})
 
     flowdefs = FlowDefs(config, kb_root)  # flow definitions, read live from flows/ (ui/flowgraph.py)
 
@@ -403,6 +478,9 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         Route("/api/flowdefs", flowdefs_overview),
         Route("/api/flowdefs/version", flowdefs_version),
         Route("/api/flowdefs/{flow}", flowdefs_graph),
+        Route("/api/admin/people", admin_people, methods=["GET", "POST"]),
+        Route("/api/admin/people/{person}", admin_person, methods=["POST"]),
+        Route("/api/admin/people/{person}/{op:str}", admin_person, methods=["POST"]),
         Mount("/static", app=StaticFiles(directory=STATIC)),
     ]
     app = Starlette(routes=routes)
@@ -421,6 +499,11 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                 return await PlainTextResponse("bad host", 403)(scope, receive, send_)
             if method not in ("GET", "HEAD") and headers.get("x-myorch-ui") != "1":
                 return await PlainTextResponse("missing X-Myorch-UI header", 403)(scope, receive, send_)
+            # A run's pages and actions (/api/runs/<id>...): only for someone who sees the run's project
+            # (channels/people.py). Not "no access": the run does not exist for them.
+            m = RUN_ROUTE.match(path)
+            if m and not await relay.sees_run(unquote(m.group(1)), relay.person("web", svc.user)):
+                return await JSONResponse({"error": "The run does not exist or has not started yet."}, status_code=404)(scope, receive, send_)
 
             async def send_with_headers(message):
                 if message["type"] == "http.response.start":

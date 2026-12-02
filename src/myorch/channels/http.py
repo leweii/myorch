@@ -31,6 +31,8 @@ import asyncio
 import getpass
 import json
 import os
+import re
+from urllib.parse import unquote
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -49,6 +51,7 @@ def allowed_hosts(port: int) -> set[str]:
     return {f"127.0.0.1:{port}", f"localhost:{port}"} | extra
 
 
+RUN_PATH = re.compile(r"^/runs/([^/]+)/")  # a run's own routes; /runs itself lists and starts
 KEEPALIVE = 15.0  # seconds: an SSE comment line keeps proxies and the browser from closing the stream
 
 
@@ -78,6 +81,16 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
 
     def err(msg: str, code: int = 400) -> JSONResponse:
         return JSONResponse({"error": msg}, status_code=code)
+
+    def who() -> str:
+        """The person of this request (channels/auth.py), for what they may see (channels/people.py)."""
+        return relay.person("web", acting_user(default_account))
+
+    async def visible_only(source, person: str):
+        """Only the events of runs the person sees: other projects' runs are not theirs to see."""
+        async for e in source:
+            if await relay.sees_run(e.run_id, person):
+                yield e
 
     async def body_of(req: Request) -> dict:
         try:
@@ -120,7 +133,10 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
             relay.events(after, run, limit=1)  # check the run id before the stream starts
         except ValueError as e:
             return err(str(e))
-        return sse(relay.follow(after, run), lambda e: e.kind)
+        person = who()
+        if run and not await relay.sees_run(run, person):
+            return err("No such run.", 404)
+        return sse(visible_only(relay.follow(after, run), person), lambda e: e.kind)
 
     async def output_stream(req: Request) -> Response:
         q = req.query_params
@@ -129,6 +145,8 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
             relay.output(run, step, limit=1)  # check the run id before the stream starts
         except ValueError as e:
             return err(str(e))
+        if not await relay.sees_run(run, who()):
+            return err("No such run.", 404)
         return sse(relay.follow_output(run, step, after_of(req)), lambda _c: "output")
 
     async def events_json(req: Request) -> Response:
@@ -137,7 +155,8 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
             evs = await asyncio.to_thread(relay.events, after_of(req), req.query_params.get("run") or None, limit)
         except ValueError as e:
             return err(str(e))
-        return JSONResponse([e.model_dump() for e in evs])
+        person = who()
+        return JSONResponse([e.model_dump() for e in evs if await relay.sees_run(e.run_id, person)])
 
     async def runs(req: Request) -> Response:
         if req.method == "POST":
@@ -148,11 +167,15 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
                                            dict(b.get("inputs") or {}), str(b.get("message") or ""),
                                            via=via, account=acting_user(default_account), source="console" if via == "web" else via,
                                            labels=labels_of(b))
+            except NotAllowed as e:  # not one of their projects
+                return err(str(e), 403)
             except (ValueError, FileNotFoundError) as e:
                 return err(str(e))
             return JSONResponse({"run_id": run_id})
         q = req.query_params
-        return JSONResponse(await relay.runs(limit=min(500, int(q.get("limit", "60"))), label=q.get("label") or q.get("q")))
+        person = who()
+        rows = await relay.runs(limit=min(500, int(q.get("limit", "60"))), label=q.get("label") or q.get("q"))
+        return JSONResponse([r for r in rows if relay.sees_project(person, r.get("project"))])
 
     async def command(req: Request) -> Response:
         rid, cmd = req.path_params["rid"], req.path_params["cmd"]
@@ -240,6 +263,12 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
                 return await PlainTextResponse("bad host", 403)(scope, receive, send)
             if scope.get("method", "GET") not in ("GET", "HEAD") and headers.get("x-myorch-ui") != "1":
                 return await PlainTextResponse("missing X-Myorch-UI header", 403)(scope, receive, send)
+            # A run's routes (/runs/<id>/...): only for someone who sees the run (channels/people.py).
+            path = scope.get("path", "")
+            root = scope.get("root_path", "")
+            m = RUN_PATH.match(path[len(root):] if root and path.startswith(root) else path)
+            if m and not await relay.sees_run(unquote(m.group(1)), who()):
+                return await JSONResponse({"error": "No such run."}, status_code=404)(scope, receive, send)
         return await app(scope, receive, send)
 
     return guarded

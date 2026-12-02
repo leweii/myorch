@@ -163,7 +163,7 @@ If a forward is not practical, the console can be published on a LAN address ins
 
 For a machine several people use over the network (for example a server). People sign in with GitHub; only a run's initiator and its project's approvers can act on it; each person gets their own notifications. Without this the console has no login and acts as `MYORCH_USER`, which is right for a single-user machine reached through an SSH forward. Design: [docs/notes/2026-12-01-console-login.md](../docs/notes/2026-12-01-console-login.md).
 
-1. **People.** Everyone who may sign in is a person in `channels.yaml` with their GitHub login: `alice: {github: alice-gh, slack: U...}`. A GitHub account not listed there is refused. In each project pack, `approvers:` names the people (as in `channels.yaml`) who may approve that project's runs besides the initiator. Removing someone from `channels.yaml` signs them out and deletes their tokens at the next start of `ui`.
+1. **People.** List the admins in `channels.yaml` with their GitHub login (`jakobhe: {github: leweii, slack: U...}`) and in `deploy/.env` (`MYORCH_ADMINS=jakobhe`). Admins invite everyone else on the console's admin page and give them projects as member or approver; a person sees only their projects. A GitHub account nobody invited is refused. See [docs/notes/2026-12-02-admin-and-projects.md](../docs/notes/2026-12-02-admin-and-projects.md).
 2. **GitHub OAuth app.** On GitHub: Settings → Developer settings → OAuth Apps → New OAuth App. Homepage URL `https://<address>/`, Authorization callback URL `https://<address>/auth/callback` (the address people open, e.g. `https://192.168.11.15`). Generate a client secret.
 3. **Credentials** (a channel credential: only the `ui` service reads the file):
    ```sh

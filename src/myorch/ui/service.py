@@ -79,8 +79,9 @@ def _now() -> str:
 
 
 class Service:
-    def __init__(self, relay, config: Path, kb_root: Path, user: str, log_dir: Path | None = None) -> None:
+    def __init__(self, relay, config: Path, kb_root: Path, user: str, log_dir: Path | None = None, directory=None) -> None:
         self.relay = relay
+        self.directory = directory  # channels/people.py: who sees which project; None: everyone sees all
         self.config = config
         self.kb_root = kb_root
         self.default_user = user  # without login (channels/auth.py) every request acts as this person
@@ -99,6 +100,13 @@ class Service:
     def user(self) -> str:
         """Who the current request acts as: the signed-in person (channels/auth.py), else the host's user."""
         return acting_user(self.default_user)
+
+    def sees(self, project: str | None) -> bool:
+        """Whether the person of this request sees the project's runs (no project: admins only)."""
+        return self.directory is None or self.directory.visible(self.user, project or None)
+
+    def is_admin(self) -> bool:
+        return self.directory is None or self.directory.is_admin(self.user)
 
     @staticmethod
     def deciders(view: dict[str, Any]) -> set[str] | None:
@@ -160,8 +168,9 @@ class Service:
         """Recent runs, plus everything that waits for the user across running runs.
         `label`: a search (relay.runs): every run with that label or whose id contains it, not only recent
         ones. The inbox stays that of the recent runs: a search does not hide what waits for the user."""
-        recent = await self._rows(await self.engine_runs(), project, limit)
-        rows = await self._rows(await self.relay.runs(SEARCH_LIMIT, label=label), project, limit) if label else recent
+        recent = [r for r in await self._rows(await self.engine_runs(), project, limit) if self.sees(r.get("project"))]
+        rows = ([r for r in await self._rows(await self.relay.runs(SEARCH_LIMIT, label=label), project, limit) if self.sees(r.get("project"))]
+                if label else recent)
         running = list(dict.fromkeys(r["run_id"] for r in recent + rows if r["status"] == "RUNNING"))
         views = await asyncio.gather(*(self.run_detail(rid) for rid in running))
         inbox, prog = [], {}
@@ -359,7 +368,8 @@ class Service:
                 except Exception:  # a broken pack is reported by the project list
                     continue
             return out
-        return await asyncio.to_thread(rows)
+        # Shared sources are for everyone; a project's own only for those who see the project.
+        return [r for r in await asyncio.to_thread(rows) if not r.get("project") or self.sees(r["project"])]
 
     async def knowledge_edit(self, op: str, name: str, project: str | None, data: dict[str, Any] | None = None,
                              replace: bool = False) -> dict[str, Any]:
@@ -545,6 +555,8 @@ class Service:
             synced = None
         out = []
         for name in projects.list_projects(self.kb_root):
+            if not self.sees(name):  # not one of this person's projects
+                continue
             try:
                 p = projects.load_project(self.kb_root, name)
             except Exception as e:  # a broken pack should not hide the others

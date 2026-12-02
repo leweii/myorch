@@ -4,7 +4,7 @@ This chapter is the operations guide for people who use myorch: how to sign in, 
 
 ## 12.1 Before you start
 
-On a shared server you sign in with GitHub. On a single-user machine there is no sign-in, and you can skip to [12.2](#122-the-screen).
+On a shared server you sign in with GitHub. On a single-user machine there is no sign-in, and you can skip to [12.2](#122-what-you-see).
 
 1. **Trust the server's certificate, once per computer.** The console uses HTTPS with its own certificate. Ask the administrator for `myorch-root.crt` (see [13.8](13-server.md#138-https-and-sign-in)). On a Mac:
    ```sh
@@ -12,16 +12,20 @@ On a shared server you sign in with GitHub. On a single-user machine there is no
    ```
    Then quit the browser fully and open it again. Without this step the browser warns about the certificate, and browser notifications do not work.
 2. **Open the console** at the address the administrator gives you, for example `https://192.168.11.15`.
-3. **Sign in with GitHub.** The first time, GitHub asks you to authorize the app. If the page says "Not registered", your GitHub login is not in myorch yet: send your GitHub login to the administrator.
-4. **Allow notifications.** Click your name at the bottom left, then **Allow in this browser**, then **Save**. See [12.8](#128-notifications).
+3. **Sign in with GitHub.** The first time, GitHub asks you to authorize the app. If the page says "Not registered", an admin has not invited you yet: send them your GitHub login.
+4. **Allow notifications.** Click your name at the bottom left, then **Allow in this browser**, then **Save**. See [12.9](#129-notifications).
 
 A session lasts 30 days. Sign out on your profile page.
 
-## 12.2 The screen
+## 12.2 What you see
+
+On a shared server you see the projects an admin gave you, and only their runs: in the run list, in **Waiting on you**, in **Resources**, and when you start a run. For each project you are a **member** (see its runs, start runs, act on your own runs) or an **approver** (also approve others' runs). Your profile lists your projects. Ask an admin for another project or role. Admins see every project and the runs without a project.
+
+## 12.3 The screen
 
 | Area | Where | What it shows |
 |---|---|---|
-| Activity bar | Far left | The side bar views: **Runs**, **Waiting on you**, **Flow definitions**, **Resources**, **Docs**. At the bottom: your picture (your profile) and the theme |
+| Activity bar | Far left | The side bar views: **Runs**, **Waiting on you**, **Flow definitions**, **Resources**, **Docs**. At the bottom: **Admin** (admins only), your picture (your profile) and the theme |
 | Side bar | Left | The view you picked. **Runs** lists runs by project; click the arrow to see a run's steps |
 | Tabs | Top | Runs, steps, changes, files and your profile open as tabs. A tab opened with a single click is a preview and is replaced by the next one; double-click to keep it |
 | Live output | Bottom | The output of running steps, as it is written. **Alt+J** shows or hides it |
@@ -29,11 +33,11 @@ A session lasts 30 days. Sign out on your profile page.
 
 Every tab has its own address, so you can send a link to a run or a step. Press **?** to see all keyboard shortcuts.
 
-## 12.3 Finding documentation
+## 12.4 Finding documentation
 
 Click **Docs** in the activity bar (**Alt+Shift+5**). Type a few words, for example `approve`, `checks.sh` or `warm`: the list shows the matching chapters and sections of this manual and of the Flow manual. Click one to open it at that section. A run's page also links to the manual of its flow.
 
-## 12.4 Starting a run
+## 12.5 Starting a run
 
 1. Click **New run** (**Alt+N**).
 2. Pick the **Project**, then the **Task**. The task is the flow, for example **Development** or **Warm caches**. The right side shows the steps the run will take.
@@ -43,16 +47,16 @@ Click **Docs** in the activity bar (**Alt+Shift+5**). Type a few words, for exam
 
 The run opens as a tab. You are its initiator: it shows under your name, and its questions and approvals wait on you.
 
-## 12.5 Following a run
+## 12.6 Following a run
 
 - The run's tab is its conversation: your request, what each step reports, questions, approvals and the end.
 - Click a step in the side bar to see its page: status, model, attempts, summary, files and logs. **Live output** shows a running step's output.
 - **Changes** shows the diff of the run's branch and the review verdict. Look at it before you approve.
 - **Docs** shows the documents the run wrote (requirements, design, review rounds).
 
-A run can take a long time. You do not need to watch it: when it needs you, it waits and tells you ([12.8](#128-notifications)).
+A run can take a long time. You do not need to watch it: when it needs you, it waits and tells you ([12.9](#129-notifications)).
 
-## 12.6 When a run needs you
+## 12.7 When a run needs you
 
 Everything that waits on you is in **Waiting on you** (**Alt+Shift+2**) and counted in the status bar.
 
@@ -66,9 +70,9 @@ Everything that waits on you is in **Waiting on you** (**Alt+Shift+2**) and coun
 - **Reject** ends the run.
 - Some changes need more than one approver. The gate says how many are still missing.
 
-**Who may act on a run.** Only the run's initiator and the people listed as the project's `approvers` may answer its questions, approve, reject, request changes, cancel it or re-run it. Everyone else sees the run read-only, with a line saying who can act. Ask the administrator to add you to a project's approvers if you should approve its changes.
+**Who may act on a run.** Only the run's initiator and the project's approvers may answer its questions, approve, reject, request changes, cancel it or re-run it. Everyone else who sees the run sees it read-only, with a line saying who can act. Ask an admin to make you an approver of the project if you should approve its changes. A run's approvers are fixed when it starts.
 
-## 12.7 When a run fails
+## 12.8 When a run fails
 
 - **Re-run failed steps** runs the failed steps again, and the steps they blocked. Steps that succeeded keep their results.
 - **Continue on this branch** starts a new development run that works on the same branch, when the run ended but the work is not done.
@@ -76,7 +80,7 @@ Everything that waits on you is in **Waiting on you** (**Alt+Shift+2**) and coun
 
 The step's page says why it failed, and its log has the details. If a step keeps timing out while downloading dependencies, the project's caches may be empty: run the **Warm caches** task ([warm flow](../flows/warm.md)).
 
-## 12.8 Notifications
+## 12.9 Notifications
 
 myorch tells you when something needs you. It does not message you when all is well.
 
@@ -87,21 +91,33 @@ myorch tells you when something needs you. It does not message you when all is w
 
 Choose which ones you want on your profile page. Browsers allow notifications only over HTTPS (or on `localhost`), and only after you click **Allow in this browser**. If you blocked them once, allow them again in the browser's site settings.
 
-## 12.9 Your profile
+## 12.10 Your profile
 
 Click your picture at the bottom of the activity bar, or your name in the status bar.
 
-- **Basic information**: your name, GitHub and Slack accounts, email, how and since when you are signed in, and the projects you approve. Accounts are set by the administrator in `channels.yaml`.
+- **Basic information**: your name, role, projects (with member or approver), GitHub and Slack accounts, email, and how and since when you are signed in. Accounts and projects are set by an admin.
 - **Your runs**: the runs you started, with their status.
 - **Edit your profile**: display name, email, and which notifications you want.
 - **Personal tokens**: for programs that call the console for you: the host CLI, the Claude Code channel, `deploy/update.sh`. Create one, copy it (it is shown once), and set `MYORCH_TOKEN` to it. A token acts as you but can never approve, reject or request changes. Revoke a token you no longer use.
 
-## 12.10 Common problems
+## 12.11 For admins: people and projects
+
+Click **Admin** in the activity bar (the shield; admins only).
+
+- **Invite a person**: their name (lowercase, e.g. `alice` or `li.wei`), their GitHub login, optionally their Slack member id, and a role per project. Click **Invite**, then copy the message the page shows and send it to them. They can sign in at once.
+- **Edit** a person: their accounts, admin, and their role per project (none, member, approver).
+- **Remove** a person: they are signed out at once and lose their projects and tokens.
+- **Projects** lists each project's approvers and members.
+
+Admins are set in `deploy/.env` (`MYORCH_ADMINS`) and on this page. An admin cannot remove themselves or take away their own admin rights; admins from `.env` and people from `channels.yaml` are changed in those files. A change of approvers counts for runs started afterwards.
+
+## 12.12 Common problems
 
 | What you see | What to do |
 |---|---|
 | The browser warns that the connection is not private | Trust the certificate ([12.1](#121-before-you-start)) |
-| "Not registered" after signing in | Send your GitHub login to the administrator |
+| "Not registered" after signing in | Send your GitHub login to an admin, who invites you |
+| A project or run is missing | It is not one of your projects: ask an admin |
 | No Approve button, and "waits for …" names other people | You are not the initiator or an approver of this project |
 | "This browser blocks notifications here" | Open the console over HTTPS, or allow notifications in the browser's site settings |
 | A step "timed out after 15m" while downloading | Run **Warm caches** for the project, then **Re-run failed steps** |

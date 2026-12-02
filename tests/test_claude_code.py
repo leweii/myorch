@@ -174,6 +174,15 @@ class FakeRelay:
     def __init__(self):
         self.done = []
 
+    def person(self, via, account):  # no people directory here: everyone sees every run
+        return account
+
+    async def sees_run(self, run_id, person):
+        return True
+
+    def sees_project(self, person, project):
+        return True
+
     async def approve(self, run_id, step, *, via, account):
         self.done.append(("approve", via))
 

@@ -565,15 +565,15 @@ class SlackAdapter:
             project = a["selected_option"]["value"].removeprefix("p:")
             try:
                 await self.web.views_update(view_id=p["view"]["id"], hash=p["view"].get("hash"),
-                                            view=start_view(self._choices(), None, [], project=project))
+                                            view=start_view(self._choices(user), None, [], project=project))
             except Exception as ex:  # the form was submitted or closed meanwhile; on_submit handles it
                 log.info("slack: start form not updated (%s)", getattr(getattr(ex, "response", None), "data", ex))
         elif aid == "pick":  # the start form: the chosen flow decides the fields
             chosen = self._choice(a["selected_option"]["value"])
-            runs = await self._runs()
+            runs = await self._runs(user)
             try:
                 await self.web.views_update(view_id=p["view"]["id"], hash=p["view"].get("hash"),
-                                            view=start_view(self._choices(), chosen, runs))
+                                            view=start_view(self._choices(user), chosen, runs))
             except Exception as ex:  # the form was submitted or closed meanwhile; on_submit handles it
                 log.info("slack: start form not updated (%s)", getattr(getattr(ex, "response", None), "data", ex))
 
@@ -595,7 +595,7 @@ class SlackAdapter:
             if drawn != pick and any(sp.get("type") != "hidden" for sp in chosen["specs"].values()):
                 # Submitted before the form showed this flow's fields: show them instead of starting.
                 return {"response_action": "update",
-                        "view": start_view(self._choices(), chosen, await self._runs(), error="Fill in this task's fields, then click Start.")}
+                        "view": start_view(self._choices(user), chosen, await self._runs(user), error="Fill in this task's fields, then click Start.")}
             message_name = next((n for n, s in chosen["specs"].items() if s.get("type") == "message"), None)
             message = inputs.pop(message_name, "") if message_name else ""
             try:
@@ -612,20 +612,25 @@ class SlackAdapter:
         if not self.person_of(user):
             await self._refuse(user)
             return
-        await self.web.views_open(trigger_id=trigger_id, view=start_view(self._choices(), None, []))
+        await self.web.views_open(trigger_id=trigger_id, view=start_view(self._choices(user), None, []))
 
-    def _choices(self) -> list[dict[str, Any]]:
-        return catalog(self.config_dir, self.kb_root)
+    def _choices(self, user: str | None = None) -> list[dict[str, Any]]:
+        """The project and flow pairs the start form offers: only the Slack user's projects (channels/people.py)."""
+        person = self.person_of(user) if user else None
+        return [c for c in catalog(self.config_dir, self.kb_root)
+                if person is None or self.relay.sees_project(person, c.get("project"))]
 
     def _choice(self, value: str) -> dict[str, Any] | None:
         project, _, file = value.partition("|")
-        return next((c for c in self._choices() if c["project"] == project and c["file"] == file), None)
+        return next((c for c in self._choices() if c["project"] == project and c["file"] == file), None)  # start checks access
 
-    async def _runs(self) -> list[dict[str, Any]]:
+    async def _runs(self, user: str | None = None) -> list[dict[str, Any]]:
+        person = self.person_of(user) if user else None
         try:
-            return await self.relay.runs(limit=60)
+            rows = await self.relay.runs(limit=60)
         except Exception:
             return []
+        return [r for r in rows if person is None or self.relay.sees_project(person, r.get("project"))]
 
 
 def tokens_from_env() -> tuple[str, str] | None:

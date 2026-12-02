@@ -24,6 +24,7 @@ from starlette.routing import Mount
 from myorch.channels.auth import AuthGate, AuthSettings, AuthStore
 from myorch.channels.http import allowed_hosts, create_channel_app
 from myorch.channels.model import load_config
+from myorch.channels.people import Directory
 from myorch.channels.relay import Relay
 from myorch.channels.slack import SlackAdapter, tokens_from_env
 from myorch.watchdog import Watchdog, WatchdogConfig
@@ -38,11 +39,20 @@ def create_serve_app(*, client, store, config: Path, kb_root: Path, data_root: P
     cfg = load_config(config / "channels.yaml")
     settings = AuthSettings.from_env()  # GitHub login when configured (channels/auth.py); raises on half a config
     auth = AuthStore(data_root / "auth.db")
+    # People, admins and their projects (channels/people.py). The admin page decides only with sign-in on.
+    admins = {a.strip() for a in os.environ.get("MYORCH_ADMINS", "").split(",") if a.strip()}
+    directory = Directory(auth, cfg, admins, managed=settings.enabled)
+    if settings.enabled:
+        if not admins:
+            log.warning("MYORCH_ADMINS is empty: nobody can open the admin page")
+        seeded = directory.seed_approvers(_pack_approvers(kb_root))
+        if seeded:
+            log.info("approvers taken over from project.yaml: %s", ", ".join(seeded))
     events = EventLog(data_root / "events.db")
-    relay = Relay(client, store, events, config, kb_root, cfg)
+    relay = Relay(client, store, events, config, kb_root, cfg, directory=directory)
     watchdog = Watchdog(relay, store, data_root / "watchdog.json", WatchdogConfig(**cfg.watchdog))
     console = create_console_app(client=client, store=store, config=config, kb_root=kb_root,
-                                 data_root=data_root, port=port, relay=relay, watchdog=watchdog)
+                                 data_root=data_root, port=port, relay=relay, watchdog=watchdog, directory=directory)
 
     slack = None
     tokens = tokens_from_env()
@@ -67,5 +77,19 @@ def create_serve_app(*, client, store, config: Path, kb_root: Path, data_root: P
     if settings.enabled:
         log.info("GitHub login on: %s", settings.public_url)
     # Always wrapped: without login it only serves /auth/me (profile, notification settings) for the host's user.
-    return AuthGate(app, settings=settings, store=auth, cfg=cfg, default_user=os.environ.get("MYORCH_USER") or getpass.getuser(),
+    return AuthGate(app, settings=settings, store=auth, directory=directory,
+                    default_user=os.environ.get("MYORCH_USER") or getpass.getuser(),
                     allowed_hosts=allowed_hosts(port))  # type: ignore[return-value]
+
+
+def _pack_approvers(kb_root: Path) -> dict[str, list[str]]:
+    """Each project's approvers as its project.yaml lists them (for Directory.seed_approvers)."""
+    from myorch import project as projects
+
+    out = {}
+    for name in projects.list_projects(kb_root):
+        try:
+            out[name] = list(projects.load_project(kb_root, name).approvers)
+        except Exception:  # a broken pack: the project list reports it
+            continue
+    return out

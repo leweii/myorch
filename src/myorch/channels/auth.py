@@ -194,6 +194,11 @@ class AuthStore:
         if raw:
             self._q("DELETE FROM sessions WHERE hash = ?", (_hash(raw),))
 
+    def end_sessions_of(self, person: str) -> None:
+        """Sign a person out everywhere and delete their tokens (removed by an admin)."""
+        self._q("DELETE FROM sessions WHERE person = ?", (person,))
+        self._q("DELETE FROM tokens WHERE person = ?", (person,))
+
     def end_sessions_of_unknown(self, people: set[str]) -> int:
         """Sign out people no longer in identities (run at start: removing someone takes effect)."""
         rows = self._q("SELECT DISTINCT person FROM sessions")
@@ -360,17 +365,24 @@ class AuthGate:
 
     PUBLIC_PREFIXES = ("/static/",)
 
-    def __init__(self, app, *, settings: AuthSettings, store: AuthStore, cfg: ChannelsConfig,
-                 default_user: str, allowed_hosts: set[str], github: GitHub | None = None) -> None:
-        self.app, self.s, self.store, self.cfg = app, settings, store, cfg
+    def __init__(self, app, *, settings: AuthSettings, store: AuthStore, cfg: ChannelsConfig | None = None,
+                 default_user: str, allowed_hosts: set[str], github: GitHub | None = None, directory=None) -> None:
+        # `directory` (channels/people.py): channels.yaml and the admin page's people, read live, so an
+        # invite or a removal takes effect at once. `cfg`: a fixed set of people (tests, no admin page).
+        self.app, self.s, self.store, self._cfg, self.directory = app, settings, store, cfg, directory
         self.default_user, self.allowed_hosts = default_user, allowed_hosts
         self.github = github or GitHub(settings)
+        cfg = self.cfg
         if settings.enabled:
             n = store.end_sessions_of_unknown(set(cfg.identities))
             if n:
                 log.info("signed out %d person(s) no longer in channels.yaml identities", n)
             if not any((a or {}).get("github") for a in cfg.identities.values()):
                 log.warning("GitHub login is on but no identity in channels.yaml has a github: login; nobody can sign in")
+
+    @property
+    def cfg(self) -> ChannelsConfig:
+        return self.directory.config() if self.directory is not None else (self._cfg or ChannelsConfig())
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "websocket" and self.s.enabled:  # no websocket routes; none unauthenticated either
@@ -486,6 +498,8 @@ class AuthGate:
             return await self._json(send, 200, {
                 "user": person, "auth": self.s.enabled, "kind": kind, "profile": self.store.profile(person),
                 "accounts": self.cfg.identities.get(person, {}), "tokens": self.store.tokens(person),
+                "admin": self.directory.is_admin(person) if self.directory is not None else not self.s.enabled,
+                "projects": self.directory.memberships(person) if self.directory is not None else {},
                 "github": {**gh, "avatar": "/auth/me/avatar" if gh["avatar"] else None} if gh else None,
                 "session": session})
         if method == "GET" and path == "/auth/me/avatar":

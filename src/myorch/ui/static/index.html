@@ -22,6 +22,9 @@
   <button type="button" data-view="docs" title="Docs: the manual and the flow manual, searchable (Alt+Shift+5)">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9a3 3 0 013 3v13H9a3 3 0 01-3-3z"/><path d="M6 17a3 3 0 013-3h9"/><path d="M10 8h4"/></svg></button>
   <span class="spacer"></span>
+  <!-- admins only (admin.js): people, their projects and roles -->
+  <button type="button" id="adminBtn" class="admin-btn" title="Admin: people and their projects" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 15.5c.8-1.6 2-2.4 3.5-2.4s2.7.8 3.5 2.4"/></svg></button>
   <!-- who is signed in (me.js): their GitHub picture or initials; opens their profile -->
   <button type="button" id="meBtn" class="me-btn" title="Your profile"><span class="avatar" id="meAvatar"></span></button>
   <div class="pick">
@@ -103,6 +106,7 @@
     <div id="pane-flow" class="pane-x flowpane" hidden></div>
     <div id="pane-res" class="pane-x flowpane" hidden></div>
     <div id="pane-profile" class="pane-x scroll" hidden></div>
+    <div id="pane-admin" class="pane-x scroll" hidden></div>
 
     <!-- a new run (newrun.js): the project, the task, its fields and the first message; the steps it will run on the right -->
     <div id="pane-new" class="pane-x newpane" hidden>
@@ -181,6 +185,7 @@
 <script src="/static/app.js"></script>
 <script src="/static/me.js"></script>
 <script src="/static/docs.js"></script>
+<script src="/static/admin.js"></script>
 <script src="/static/newrun.js"></script>
 <script src="/static/flows.js"></script>
 <script src="/static/resources.js"></script>

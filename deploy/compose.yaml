@@ -27,6 +27,8 @@ x-myorch: &myorch
     MYORCH_UI_ALLOWED_HOSTS: ${MYORCH_UI_ALLOWED_HOSTS:-}
     # The address people open (e.g. https://192.168.11.15): GitHub sign-in's callback and links in Slack.
     MYORCH_PUBLIC_URL: ${MYORCH_PUBLIC_URL:-}
+    # Admins (comma-separated people): open the admin page, invite people and give them projects.
+    MYORCH_ADMINS: ${MYORCH_ADMINS:-}
     # Who the console and the CLI act as (getpass.getuser() reads USER / LOGNAME): the host's user,
     # as in channels.yaml identities, not root. Set MYORCH_USER when compose runs without a login shell.
     USER: ${MYORCH_USER:-${USER:-}}

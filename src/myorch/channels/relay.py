@@ -65,13 +65,54 @@ def request_file(message: str, person: str, via: str) -> str:
 
 class Relay:
     def __init__(self, client, store, events: EventLog, config_dir: Path, kb_root: Path,
-                 cfg: ChannelsConfig | None = None) -> None:
+                 cfg: ChannelsConfig | None = None, directory=None) -> None:
         self.client = client
         self.store = store
         self.events_log = events
         self.config_dir = config_dir
         self.kb_root = kb_root
-        self.cfg = cfg or load_config(config_dir / "channels.yaml")
+        self._cfg = cfg or load_config(config_dir / "channels.yaml")
+        # channels/people.py: the admin page's people and their projects (myorch serve); None: everyone
+        # in channels.yaml sees everything (tests, a relay without sign-in).
+        self.directory = directory
+        self._projects: dict[str, str] = {}  # run id -> its project ("" none); a run's project never changes
+
+    @property
+    def cfg(self) -> ChannelsConfig:
+        return self.directory.config() if self.directory is not None else self._cfg
+
+    @cfg.setter
+    def cfg(self, value: ChannelsConfig) -> None:
+        self._cfg = value
+
+    # ---- what a person sees (channels/people.py) ------------------------------------------
+
+    async def project_of(self, run_id: str) -> str | None:
+        """The run's project ("" for none); None when the run is not known (yet)."""
+        if run_id in self._projects:
+            return self._projects[run_id]
+        started = await asyncio.to_thread(started_lookup(self.events_log), check_run_id(run_id))
+        project = (started or {}).get("project")
+        if started is None:  # just started, run_started not written yet: the engine knows
+            try:
+                state = await tc.get_status(self.client, run_id)
+            except Exception:  # no such run
+                return None
+            if state is None:
+                return None
+            project = (state.project or {}).get("name")
+        self._projects[run_id] = project or ""
+        return self._projects[run_id]
+
+    def sees_project(self, person: str, project: str | None) -> bool:
+        return self.directory is None or self.directory.visible(person, project or None)
+
+    async def sees_run(self, run_id: str, person: str) -> bool:
+        """Whether the person may see the run at all: its project is one of theirs (admins: every run)."""
+        if self.directory is None:
+            return True
+        project = await self.project_of(run_id)
+        return project is not None and self.directory.visible(person, project or None)
 
     # ---- who ---------------------------------------------------------------------------
 
@@ -200,6 +241,9 @@ class Relay:
         from myorch.flowfile import flow_meta, read_flow_file
 
         person = self.person(via, account)
+        if not self.sees_project(person, project):
+            raise NotAllowed(f"{person} cannot start runs in {project or 'no project'}: "
+                             + ("it is not one of their projects." if project else "only admins start runs without a project."))
         path = self.flow_path(flow)
         meta = flow_meta(path)
         if meta["projects"] and project not in meta["projects"]:
@@ -214,7 +258,10 @@ class Relay:
             await asyncio.to_thread(_continue_from, self.events_log, inputs, project, declared)
         fi.check(declared, inputs, _flow_doc(path).get("require_one_of"))
         pub = _load_project(self.kb_root, project, inputs, path)
-        if pub and pub.get("approvers"):  # people, as in channels.yaml: a pack may name their GitHub accounts
+        page = self.directory.approvers_of(project) if self.directory is not None and project else None
+        if pub and page is not None:  # the admin page decides who approves the project's runs
+            pub = {**pub, "approvers": page}
+        elif pub and pub.get("approvers"):  # people, as in channels.yaml: a pack may name their GitHub accounts
             pub = {**pub, "approvers": sorted({self.person("github", str(a)) for a in pub["approvers"]})}
         flow_yaml = read_flow_file(path, inputs, pub)
         files = {REQUEST_FILE: request_file(text, person, via)} if text else {}
@@ -253,6 +300,8 @@ class Relay:
         """The person behind the account, if they may act on the run (answer, approve, reject, send back,
         cancel, re-run); else NotAllowed. The engine checks approvals again (workflow signals)."""
         person = self.person(via, account)
+        if not await self.sees_run(check_run_id(run_id), person):
+            raise NotAllowed(f"{person} may not act on this run: it is not in one of their projects.")
         try:
             state = await tc.get_status(self.client, check_run_id(run_id))
         except ValueError:

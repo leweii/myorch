@@ -51,6 +51,7 @@ Write `/opt/mo/myorch/deploy/.env`:
 
 ```sh
 MYORCH_USER=jakobhe                     # who the CLI acts as inside the containers; a person in channels.yaml
+MYORCH_ADMINS=jakobhe                   # admins (comma-separated): the admin page, inviting people, projects
 MYORCH_KB_ROOT=/opt/mo/kb               # folders for knowledge sources of kind dir
 MYORCH_GATEWAY_BIND=172.17.0.1          # Linux: the docker0 address (ip -4 addr show docker0), see below
 MYORCH_VERTEX_PROJECT=<gcp project>     # Claude on Vertex AI; leave out for api.anthropic.com
@@ -68,15 +69,14 @@ Why the gateway setting: sandboxes call the OpenShell gateway back through `host
 
 ## 13.5 People
 
-`/opt/mo/myorch/channels.yaml` lists everyone who may sign in, with their GitHub login (and Slack member id, if they use Slack):
+`/opt/mo/myorch/channels.yaml` lists the first people, at least the admins, with their GitHub login (and Slack member id, if they use Slack):
 
 ```yaml
 identities:
   jakobhe: {github: leweii, slack: U0123ABC}
-  alice: {github: alice-gh}
 ```
 
-In each project pack, `approvers:` in `project.yaml` names the people (as in `channels.yaml`) who may approve that project's runs besides the initiator. myorch refuses to start when an account is listed for two people or is another person's name. After editing `channels.yaml`: `docker compose -f deploy/compose.yaml up -d --force-recreate ui worker`.
+Everyone else is invited on the console's admin page once it runs ([12.11](12-console.md#1211-for-admins-people-and-projects)): name, GitHub login, and a role per project, member or approver. A person sees only their projects; admins (`MYORCH_ADMINS`) see everything. On the first start, each project takes its `project.yaml` `approvers:` as approvers on the page, once; after that the page decides, and `project.yaml` only caps how many approvals a gate asks for. myorch refuses an account that belongs to two people or is another person's name. After editing `channels.yaml`: `docker compose -f deploy/compose.yaml up -d --force-recreate ui worker`.
 
 ## 13.6 Images
 
@@ -178,7 +178,8 @@ deploy/update.sh
 | Smoke test | Both steps succeeded |
 | `docker compose -f deploy/compose.yaml exec worker openshell provider list` | Every provider of the projects |
 | A development run | Steps start, CI gets past downloading dependencies within its limit |
-| A person not in `channels.yaml` signs in | "Not registered" |
+| A person nobody invited signs in | "Not registered" |
+| A member signs in | Only their projects' runs; no Admin button |
 
 ## 13.13 Pitfalls met on the first server
 
