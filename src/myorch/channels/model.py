@@ -38,6 +38,16 @@ class ChannelsConfig(BaseModel):
                 return person
         return account
 
+    def resolve(self, name: str) -> str:
+        """The person a name stands for: the person of that name, or the one whose `former:` it is (a
+        renamed person: runs, schedules and the CLI's --as keep the old name). Else the name itself."""
+        if name in self.identities:
+            return name
+        for person, accounts in self.identities.items():
+            if name and (accounts or {}).get("former", "").lower() == name.lower():
+                return person
+        return name
+
     def aliases(self, person: str) -> list[str]:
         """Every account of a person, for the Mandate (approvals from any of them count as theirs)."""
         return sorted({a for a in self.identities.get(person, {}).values() if a and a != person})

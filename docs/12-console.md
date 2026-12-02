@@ -104,7 +104,7 @@ Click your picture at the bottom of the activity bar, or your name in the status
 
 Click **Admin** in the activity bar (the shield; admins only).
 
-- **Invite a person**: their name (lowercase, e.g. `alice` or `li.wei`), their GitHub login, optionally their Slack member id, and a role per project. Click **Invite**, then copy the message the page shows and send it to them. They can sign in at once.
+- **Invite a person**: their GitHub login, optionally a name (by default their GitHub login, lowercased) and their Slack member id, and a role per project. The page checks the account on GitHub and ties the person to it, so only that account signs in as them, even after renaming its login. Click **Invite**, then copy the message the page shows and send it to them. They can sign in at once.
 - **Edit** a person: their accounts, admin, and their role per project (none, member, approver).
 - **Remove** a person: they are signed out at once and lose their projects and tokens.
 - **Projects** lists each project's approvers and members.

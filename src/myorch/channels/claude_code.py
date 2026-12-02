@@ -522,6 +522,10 @@ def dump(x: Any) -> str:
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     me = os.environ.get("MYORCH_ME") or getpass.getuser()
+    if Path("channels.yaml").is_file():  # started in myorch/: a former name (channels.yaml former:) is its person
+        from myorch.channels.model import load_config
+
+        me = load_config(Path("channels.yaml")).resolve(me)
     sub = Subscription(me, os.environ.get("MYORCH_SCOPE", "mine"), os.environ.get("MYORCH_PROJECTS", "").split(","))
     cursor = Path(os.environ.get("MYORCH_CURSOR_FILE") or Path.home() / ".cache" / "myorch" / f"claude-code-{me}.json")
     api = Myorch(os.environ.get("MYORCH_URL", "http://127.0.0.1:8800"))

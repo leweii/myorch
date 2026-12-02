@@ -25,7 +25,7 @@ import re
 from html import escape, unescape
 from pathlib import Path
 from typing import Callable
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 import markdown
 from starlette.applications import Starlette
@@ -234,7 +234,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                     return err("Write your change requests.")
                 await svc.request_changes(rid, step, text)
             elif action == "dismiss":  # a watchdog alert, seen by the user
-                if watchdog is None or not watchdog.dismiss(text, svc.user):
+                if watchdog is None or not any(a["id"] == text for a in watchdog.alerts(rid)) or not watchdog.dismiss(text, svc.user):
                     return err("No such alert, or it was already handled.", 404)
             else:
                 return err("Unknown action.", 404)
@@ -405,14 +405,17 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         from myorch.channels.people import PeopleError
 
         names = project_names()
+        note = ""
         if req.method == "POST":  # invite
             b = await body_of(req)
             try:
-                directory.invite(svc.user, str(b.get("person") or ""), str(b.get("github") or ""), str(b.get("slack") or ""),
-                                 {str(k): str(v) for k, v in (b.get("projects") or {}).items() if v}, bool(b.get("admin")), names)
+                fields = admin_fields(b, invite=True)
+                github, github_id, note = await lookup_github(fields["github"])
+                fields["person"] = directory.invite(svc.user, fields["person"], github, fields["slack"], fields["projects"],
+                                                    fields["admin"], names, github_id=github_id)
             except PeopleError as e:
                 return err(str(e))
-        return JSONResponse({"people": directory.people(names), "projects": names, "you": svc.user,
+        return JSONResponse({"people": directory.people(names), "projects": names, "you": svc.user, "note": note,
                              "managed": directory.managed, "url": os.environ.get("MYORCH_PUBLIC_URL", "")})
 
     async def admin_person(req: Request) -> Response:
@@ -425,20 +428,60 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
 
         person, op = req.path_params["person"], req.path_params.get("op", "")
         b = await body_of(req)
+        note = ""
         try:
             if op == "remove":
                 directory.remove(svc.user, person)
             elif op == "":
-                projects = b.get("projects")
-                directory.update(svc.user, person, b.get("github"), b.get("slack"),
-                                 {str(k): str(v) for k, v in projects.items() if v} if isinstance(projects, dict) else None,
-                                 b.get("admin") if isinstance(b.get("admin"), bool) else None, project_names())
+                fields = admin_fields(b, invite=False)
+                github, github_id = fields["github"], None
+                current = (directory.config().identities.get(person) or {}).get("github", "")
+                if github is not None and github.lower() != current.lower():  # a new account: pin it too
+                    github, github_id, note = await lookup_github(github)
+                directory.update(svc.user, person, github, fields["slack"], fields["projects"], fields["admin"], project_names())
+                if github_id:
+                    directory.store.pin_github(person, github, github_id)
             else:
                 return err("Unknown action.", 404)
         except PeopleError as e:
             return err(str(e))
         return JSONResponse({"people": directory.people(project_names()), "projects": project_names(), "you": svc.user,
-                             "managed": directory.managed, "url": os.environ.get("MYORCH_PUBLIC_URL", "")})
+                             "note": note, "managed": directory.managed, "url": os.environ.get("MYORCH_PUBLIC_URL", "")})
+
+    def admin_fields(b: dict, invite: bool) -> dict:
+        """The admin page's fields, typed: strings, a dict of project roles, admin only when exactly true."""
+        from myorch.channels.people import PeopleError
+
+        def text(k: str) -> str | None:
+            v = b.get(k)
+            if v is None:
+                return "" if invite else None
+            if not isinstance(v, str):
+                raise PeopleError(f"{k} must be text")
+            return v.strip()
+
+        projects = b.get("projects")
+        if projects is not None and not isinstance(projects, dict):
+            raise PeopleError("projects must map project names to roles")
+        admin = b.get("admin")
+        return {"person": text("person") or "", "github": text("github"), "slack": text("slack"),
+                "projects": {str(k): str(v) for k, v in projects.items() if v} if isinstance(projects, dict) else ({} if invite else None),
+                "admin": admin is True if (invite or admin is not None) else None}
+
+    async def lookup_github(login: str | None) -> tuple[str, int | None, str]:
+        """The account's canonical login and numeric id (pinned, so only that account signs in as the person)."""
+        from myorch.channels.auth import github_account
+        from myorch.channels.people import PeopleError
+
+        if not login:
+            return login or "", None, ""
+        try:
+            canonical, uid = await github_account(login)
+        except ValueError as e:
+            raise PeopleError(str(e)) from e
+        except RuntimeError as e:  # GitHub not reachable: pinned at the first sign-in instead
+            return login, None, f"Could not check {login} on GitHub ({e}); the account is pinned when they first sign in."
+        return canonical, uid, ""
 
     flowdefs = FlowDefs(config, kb_root)  # flow definitions, read live from flows/ (ui/flowgraph.py)
 
@@ -450,6 +493,8 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
 
     async def flowdefs_graph(req: Request) -> Response:
         q = req.query_params
+        if q.get("project") and not svc.sees(q["project"]):  # not expanded with another project's settings
+            return err("No such project.", 404)
         inputs = {k[2:]: v for k, v in q.items() if k.startswith("i.")}
         return JSONResponse(await asyncio.to_thread(flowdefs.graph, req.path_params["flow"], q.get("project"), inputs))
 
@@ -501,9 +546,14 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                 return await PlainTextResponse("missing X-Myorch-UI header", 403)(scope, receive, send_)
             # A run's pages and actions (/api/runs/<id>...): only for someone who sees the run's project
             # (channels/people.py). Not "no access": the run does not exist for them.
-            m = RUN_ROUTE.match(path)
-            if m and not await relay.sees_run(unquote(m.group(1)), relay.person("web", svc.user)):
-                return await JSONResponse({"error": "The run does not exist or has not started yet."}, status_code=404)(scope, receive, send_)
+            m = RUN_ROUTE.match(path)  # the path is already decoded: the id checked is the id the route gets
+            if m:
+                try:
+                    seen = await relay.sees_run(m.group(1), relay.person("web", svc.user))
+                except ValueError:  # not a run id at all
+                    seen = False
+                if not seen:
+                    return await JSONResponse({"error": "The run does not exist or has not started yet."}, status_code=404)(scope, receive, send_)
 
             async def send_with_headers(message):
                 if message["type"] == "http.response.start":

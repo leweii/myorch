@@ -25,6 +25,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -115,6 +116,29 @@ class AuthSettings:
             raise RuntimeError("GitHub login needs MYORCH_GITHUB_CLIENT_ID, MYORCH_GITHUB_CLIENT_SECRET (deploy/secrets/github-oauth.env) "
                                "and MYORCH_PUBLIC_URL together; with MYORCH_PUBLIC_URL set, the other two are missing")
         return s
+
+
+async def github_account(login: str) -> tuple[str, int]:
+    """A GitHub account's canonical login and numeric id, from GitHub's public API (no token; inviting
+    someone pins their account before they first sign in). ValueError: no such account; RuntimeError:
+    GitHub could not be asked (the invite then pins at first sign-in)."""
+    import aiohttp
+
+    if not re.match(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$", login or ""):
+        raise ValueError(f"{login!r} is not a GitHub login")
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as http:
+            async with http.get(f"{GITHUB_API}/users/{login}", headers={"Accept": "application/vnd.github+json"}) as r:
+                if r.status == 404:
+                    raise ValueError(f"There is no GitHub account {login!r}")
+                if r.status != 200:
+                    raise RuntimeError(f"GitHub answered {r.status}")
+                data = await r.json(content_type=None) or {}
+    except aiohttp.ClientError as e:
+        raise RuntimeError(f"cannot reach GitHub: {e}") from e
+    if not data.get("login") or not data.get("id"):
+        raise RuntimeError("GitHub's answer has no login or id")
+    return str(data["login"]), int(data["id"])
 
 
 def person_for_github(cfg: ChannelsConfig, login: str) -> str | None:
@@ -246,6 +270,11 @@ class AuthStore:
         self._q("INSERT INTO github (person, login, id) VALUES (?, ?, ?) "
                 "ON CONFLICT(person) DO UPDATE SET login = excluded.login, id = excluded.id", (person, login, uid))
         return True
+
+    def person_of_github_id(self, uid: int) -> str | None:
+        """The person pinned to this GitHub account (its numeric id never changes, its login can)."""
+        rows = self._q("SELECT person FROM github WHERE id = ?", (uid,))
+        return rows[0][0] if rows else None
 
     def save_github(self, person: str, user: GitHubUser) -> None:
         """The account's display name and avatar, as of this sign-in (after pin_github accepted it)."""
@@ -470,7 +499,14 @@ class AuthGate:
             log.warning("GitHub sign-in failed: %s", e)
             return await self._respond(send, *_page("Sign-in failed", f"<h1>Sign-in failed</h1><p>{escape(str(e))}</p>"
                                                       + again, 502, [clear_state]))
-        person = person_for_github(self.cfg, login)
+        # The account's numeric id first: pinned at the first sign-in or when an admin invited it, it stays
+        # right when the login is renamed (and a login someone else registers later does not match it).
+        person = self.store.person_of_github_id(uid)
+        if person is not None and person in self.cfg.identities:
+            if self.directory is not None:
+                self.directory.github_renamed(person, login)
+        else:
+            person = person_for_github(self.cfg, login)
         if person is None:
             log.info("GitHub login %s is not in channels.yaml identities: refused", login)
             return await self._respond(send, *_page("Not registered", f"<h1>Not registered</h1><p>The GitHub account "

@@ -602,6 +602,20 @@
 "x":"uv run myorch eval collect # finds candidate cases in the round-1 review findings of past runs uv run myorch eval list # cases, and whether they are confirmed uv run myorch eval run [--depth quick --depth standard] [--case <id> ...] [--as <name>] uv run myorch eval report [--batch <B>] # how many each configuration caught, missed and over-reported collect finds candidate cases. In the console under Flows → Eval set, tick the findings that really hold to confirm a case. run starts one replay run for each confirmed case and each --depth (quick, standard, deep; default standard). --case runs only the given cases. Prints the batch number. report summarizes. --batch shows only that batch; it can also be the ID of a postmortem run, to show only its two replays. report reads the event log; on the host, start the console first. For the steps of the eval flow, see the Flow manual."
 },
 {
+"t":"People",
+"u":"https://leweii.github.io/myorch/#05-cli--people",
+"c":"05. CLI reference",
+"g":"Use",
+"x":""
+},
+{
+"t":"person rename",
+"u":"https://leweii.github.io/myorch/#05-cli--person-rename",
+"c":"05. CLI reference",
+"g":"Use",
+"x":"docker compose -f deploy/compose.yaml exec worker myorch person rename <old> <new> Renames a person in the console's sign-in database (myorch-data/auth.db): sessions, tokens, profile, GitHub pin, and their row and project roles on the admin page. It refuses when the new name already has its own rows. Then edit by hand: in channels.yaml the person's key becomes the new name with former: <old> (so runs, schedules and --as that still say the old name resolve to the person), MYORCH_USER and MYORCH_ADMINS in deploy/.env, and approvers: in the project packs; then docker compose -f deploy/compose.yaml up -d --force-recreate ui worker. Runs keep the old name in their records. Wherever --as is given, a former name is resolved to its person."
+},
+{
 "t":"Other common commands",
 "u":"https://leweii.github.io/myorch/#05-cli--other-common-commands",
 "c":"05. CLI reference",
@@ -991,7 +1005,7 @@
 "u":"https://leweii.github.io/myorch/#12-console--1211-for-admins-people-and-projects",
 "c":"12. Using the console",
 "g":"Use",
-"x":"Click Admin in the activity bar (the shield; admins only). Invite a person: their name (lowercase, e.g. alice or li.wei), their GitHub login, optionally their Slack member id, and a role per project. Click Invite, then copy the message the page shows and send it to them. They can sign in at once. Edit a person: their accounts, admin, and their role per project (none, member, approver). Remove a person: they are signed out at once and lose their projects and tokens. Projects lists each project's approvers and members. Admins are set in deploy/.env (MYORCH_ADMINS) and on this page. An admin cannot remove themselves or take away their own admin rights; admins from .env and people from channels.yaml are changed in those files. A change of approvers counts for runs started afterwards."
+"x":"Click Admin in the activity bar (the shield; admins only). Invite a person: their GitHub login, optionally a name (by default their GitHub login, lowercased) and their Slack member id, and a role per project. The page checks the account on GitHub and ties the person to it, so only that account signs in as them, even after renaming its login. Click Invite, then copy the message the page shows and send it to them. They can sign in at once. Edit a person: their accounts, admin, and their role per project (none, member, approver). Remove a person: they are signed out at once and lose their projects and tokens. Projects lists each project's approvers and members. Admins are set in deploy/.env (MYORCH_ADMINS) and on this page. An admin cannot remove themselves or take away their own admin rights; admins from .env and people from channels.yaml are changed in those files. A change of approvers counts for runs started afterwards."
 },
 {
 "t":"12.12 Common problems",
@@ -1040,7 +1054,7 @@
 "u":"https://leweii.github.io/myorch/#13-server--135-people",
 "c":"13. Setting up a shared server",
 "g":"Use",
-"x":"/opt/mo/myorch/channels.yaml lists the first people, at least the admins, with their GitHub login (and Slack member id, if they use Slack): identities: jakobhe: {github: leweii, slack: U0123ABC} Everyone else is invited on the console's admin page once it runs (12.11): name, GitHub login, and a role per project, member or approver. A person sees only their projects; admins (MYORCH_ADMINS) see everything. On the first start, each project takes its project.yaml approvers: as approvers on the page, once; after that the page decides, and project.yaml only caps how many approvals a gate asks for. myorch refuses an account that belongs to two people or is another person's name. After editing channels.yaml: docker compose -f deploy/compose.yaml up -d --force-recreate ui worker."
+"x":"/opt/mo/myorch/channels.yaml lists the first people, at least the admins, with their GitHub login (and Slack member id, if they use Slack): identities: jakobhe: {github: leweii, slack: U0123ABC} To rename a person later (for example to their GitHub login), see myorch person rename. Everyone else is invited on the console's admin page once it runs (12.11): name, GitHub login, and a role per project, member or approver. A person sees only their projects; admins (MYORCH_ADMINS) see everything. On the first start, each project takes its project.yaml approvers: as approvers on the page, once; after that the page decides, and project.yaml only caps how many approvals a gate asks for. myorch refuses an account that belongs to two people or is another person's name. After editing channels.yaml: docker compose -f deploy/compose.yaml up -d --force-recreate ui worker."
 },
 {
 "t":"13.6 Images",

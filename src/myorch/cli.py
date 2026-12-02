@@ -474,6 +474,22 @@ async def _main(args: argparse.Namespace) -> int:
     config = Path(args.config).resolve()
     kb_root = Path(args.knowledge).expanduser().resolve() if args.knowledge else config.parent / "myorch-knowledge"
     data_root = Path(args.data).expanduser().resolve() if args.data else config.parent / "myorch-data"
+    if getattr(args, "as_user", None):  # a former name (a renamed person, channels.yaml former:) is its person
+        from myorch.channels.model import load_config
+
+        args.as_user = load_config(config / "channels.yaml").resolve(args.as_user)
+
+    if args.cmd == "person":  # rename someone in auth.db (channels/people.py Directory.rename)
+        from myorch.channels.auth import AuthStore
+        from myorch.channels.model import load_config
+        from myorch.channels.people import Directory
+
+        d = Directory(AuthStore(data_root / "auth.db"), load_config(config / "channels.yaml"), managed=True)
+        changed = d.rename(args.old, args.new)
+        print(f"renamed {args.old} -> {args.new} in auth.db: " + (", ".join(f"{k} {n}" for k, n in changed.items()) or "nothing to rename"))
+        print(f"Now: channels.yaml `{args.new}: {{..., former: {args.old}}}`, MYORCH_USER / MYORCH_ADMINS in deploy/.env, "
+              "approvers in project.yaml; then recreate ui and worker.")
+        return
 
     if args.cmd == "init":
         store.ensure_volume()
@@ -847,6 +863,11 @@ def main() -> None:
     ep = ev_sub.add_parser("report", help="caught / missed / extra per variant")
     ep.add_argument("--batch", help="only the runs of this `eval run` batch, or of this postmortem run")
 
+    pe = sub.add_parser("person", help="people of the console's sign-in (channels/people.py)")
+    pes = pe.add_subparsers(dest="person_cmd", required=True)
+    pr = pes.add_parser("rename", help="rename a person in auth.db (sessions, tokens, profile, GitHub pin, projects)")
+    pr.add_argument("old")
+    pr.add_argument("new")
     sc = sub.add_parser("schedule", help="start a flow on a cron or interval (Temporal Schedules)")
     sc_sub = sc.add_subparsers(dest="schedule_cmd", required=True)
     a = sc_sub.add_parser("add", help="create a schedule")

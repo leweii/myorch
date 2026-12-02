@@ -511,6 +511,16 @@ uv run myorch eval report [--batch <B>]                       # how many each co
 
 ---
 
+## People
+
+### `person rename`
+
+```sh
+docker compose -f deploy/compose.yaml exec worker myorch person rename <old> <new>
+```
+
+Renames a person in the console's sign-in database (`myorch-data/auth.db`): sessions, tokens, profile, GitHub pin, and their row and project roles on the admin page. It refuses when the new name already has its own rows. Then edit by hand: in `channels.yaml` the person's key becomes the new name with `former: <old>` (so runs, schedules and `--as` that still say the old name resolve to the person), `MYORCH_USER` and `MYORCH_ADMINS` in `deploy/.env`, and `approvers:` in the project packs; then `docker compose -f deploy/compose.yaml up -d --force-recreate ui worker`. Runs keep the old name in their records. Wherever `--as` is given, a former name is resolved to its person.
+
 ## Other common commands
 
 Run `openshell` in the container (`dc exec worker openshell ...`). `openshell` on the host connects to the brew gateway, which is stopped.

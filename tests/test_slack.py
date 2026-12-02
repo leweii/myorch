@@ -39,6 +39,9 @@ class FakeRelay:
     def sees_project(self, person, project):
         return project not in self.hidden
 
+    async def sees_run(self, run_id, person):
+        return True
+
     async def read_file(self, run_id, rel):
         return "# Risk\n\n## Verdict\nMedium risk, 1 approver.\n\n## Impact\nOnly docs change.\n" if rel == "docs/risk.md" else None
 

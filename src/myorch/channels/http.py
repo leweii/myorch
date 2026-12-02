@@ -32,7 +32,6 @@ import getpass
 import json
 import os
 import re
-from urllib.parse import unquote
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -92,6 +91,19 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
             if await relay.sees_run(e.run_id, person):
                 yield e
 
+    async def still_allowed(source, run: str, person: str, every: float = 5.0):
+        """A stream that ends when the person loses the run (taken off its project, removed): checked
+        every few seconds while it streams, not only when it opened."""
+        import time
+
+        checked = time.monotonic()
+        async for chunk in source:
+            if time.monotonic() - checked > every:
+                if not await relay.sees_run(run, person) or (relay.directory is not None and not relay.directory.exists(person)):
+                    return
+                checked = time.monotonic()
+            yield chunk
+
     async def body_of(req: Request) -> dict:
         try:
             b = await req.json()
@@ -145,9 +157,10 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
             relay.output(run, step, limit=1)  # check the run id before the stream starts
         except ValueError as e:
             return err(str(e))
-        if not await relay.sees_run(run, who()):
+        person = who()
+        if not await relay.sees_run(run, person):
             return err("No such run.", 404)
-        return sse(relay.follow_output(run, step, after_of(req)), lambda _c: "output")
+        return sse(still_allowed(relay.follow_output(run, step, after_of(req)), run, person), lambda _c: "output")
 
     async def events_json(req: Request) -> Response:
         try:
@@ -174,8 +187,9 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
             return JSONResponse({"run_id": run_id})
         q = req.query_params
         person = who()
-        rows = await relay.runs(limit=min(500, int(q.get("limit", "60"))), label=q.get("label") or q.get("q"))
-        return JSONResponse([r for r in rows if relay.sees_project(person, r.get("project"))])
+        limit = min(500, int(q.get("limit", "60")))
+        rows = await relay.runs(limit=500 if relay.directory is not None else limit, label=q.get("label") or q.get("q"))
+        return JSONResponse([r for r in rows if relay.sees_project(person, r.get("project"))][:limit])  # filter, then cut
 
     async def command(req: Request) -> Response:
         rid, cmd = req.path_params["rid"], req.path_params["cmd"]
@@ -266,9 +280,14 @@ def create_channel_app(relay: Relay, port: int, user: str | None = None):
             # A run's routes (/runs/<id>/...): only for someone who sees the run (channels/people.py).
             path = scope.get("path", "")
             root = scope.get("root_path", "")
-            m = RUN_PATH.match(path[len(root):] if root and path.startswith(root) else path)
-            if m and not await relay.sees_run(unquote(m.group(1)), who()):
-                return await JSONResponse({"error": "No such run."}, status_code=404)(scope, receive, send)
+            m = RUN_PATH.match(path[len(root):] if root and path.startswith(root) else path)  # already decoded
+            if m:
+                try:
+                    seen = await relay.sees_run(m.group(1), who())
+                except ValueError:  # not a run id at all
+                    seen = False
+                if not seen:
+                    return await JSONResponse({"error": "No such run."}, status_code=404)(scope, receive, send)
         return await app(scope, receive, send)
 
     return guarded

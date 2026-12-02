@@ -306,6 +306,20 @@ class StepRunner:
         self.openshell = openshell or OpenShellCLI()
         self.poll_interval = poll_interval
 
+    def _same_project(self, run_id: str, project: str | None) -> bool:
+        """Whether an observed run belongs to the observing run's project (its mandate on the volume)."""
+        if not project:
+            return True
+        import json
+
+        read = getattr(self.store, "read_file", None)
+        try:
+            raw = read(f"runs/{run_id}/.myorch/mandate.json") if read else None
+            mandate = json.loads(raw) if raw else {}
+        except (ValueError, RuntimeError):
+            mandate = {}
+        return (mandate.get("project") or {}).get("name") == project
+
     def mounts_for(self, req: StepRequest, profile: Profile, knowledge: list[KnowledgeRef] = (),
                    project_src: MountSource | None = None) -> list[Mount]:
         run, iid = req.key.run_id, req.key.step_id
@@ -336,6 +350,11 @@ class StepRunner:
         for up in req.upstream:
             mounts.append(Mount(source=self.store.out_source(run, up), target=f"{IN_DIR}/{up}", read_only=True))
         for other in observed_runs(req):
+            if not self._same_project(other, req.project):
+                # Another project's run (an agent's choice, or an input): not this run's to read. Runs without
+                # a project are started by admins only, and may observe any.
+                log.warning("step %s: not mounting observed run %s, which is not in project %s", req.step.id, other, req.project)
+                continue
             mounts.append(Mount(source=self.store.workspace_source(other), target=f"{WORKSPACE}/observed/{other}",
                                 read_only=True))
         for k in knowledge:  # snapshots, read-only; mcp sources are reached over the network instead

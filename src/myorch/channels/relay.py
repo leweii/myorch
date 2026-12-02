@@ -34,6 +34,9 @@ class NotAllowed(ValueError):
     """The person may not act on this run (RunState.deciders: its initiator and the project's approvers)."""
 
 
+# Words in an input value that could name a run (every run id has a dash: <flow>-<id>); each one that is
+# a known run is checked (check_run_refs), whatever the id's exact shape.
+RUN_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._]*-[A-Za-z0-9._-]*[A-Za-z0-9]")
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 log = logging.getLogger(__name__)
 REQUEST_FILE = "docs/external/request.md"
@@ -109,7 +112,7 @@ class Relay:
 
     async def sees_run(self, run_id: str, person: str) -> bool:
         """Whether the person may see the run at all: its project is one of theirs (admins: every run)."""
-        if self.directory is None:
+        if self.directory is None or self.directory.visible_projects(person) is None:
             return True
         project = await self.project_of(run_id)
         return project is not None and self.directory.visible(person, project or None)
@@ -120,7 +123,8 @@ class Relay:
         """The person behind an account on a platform (channels.yaml identities; else the account)."""
         if account in self.cfg.identities:
             return account
-        return self.cfg.person(via, account)
+        person = self.cfg.person(via, account)
+        return person if person in self.cfg.identities else self.cfg.resolve(account)  # a former name
 
     # ---- events: myorch -> adapters ---------------------------------------------------
 
@@ -222,6 +226,24 @@ class Relay:
             raise ValueError(f"unknown flow {flow!r}")
         return p
 
+    async def check_run_refs(self, values: dict[str, Any], project: str | None, person: str) -> None:
+        """Runs named in a start's inputs (learn's and postmortem's runs, eval's case, from_run, ...) get
+        mounted or read into the new run: each must be visible to the person and in the run's project
+        (a run without a project, which only admins start, may name any). Unknown ids are left to the
+        flow's own checks; refused ones read as unknown, so nothing tells another project's runs exist."""
+        if self.directory is None:
+            return
+        for value in values.values():
+            for rid in dict.fromkeys(RUN_REF.findall(str(value or ""))):
+                try:
+                    owner = await self.project_of(rid)
+                except ValueError:  # not a run id
+                    continue
+                if owner is None:  # not a known run
+                    continue
+                if not await self.sees_run(rid, person) or (project and owner != project):
+                    raise NotAllowed(f"No such run: {rid}")
+
     async def start(self, flow: str, project: str | None, inputs: dict[str, Any], message: str, *,
                     via: str, account: str, source: str = "", knowledge: list[str] | None = None,
                     labels: list[str] | None = None, attachments: dict[str, bytes] | None = None) -> str:
@@ -246,6 +268,9 @@ class Relay:
                              + ("it is not one of their projects." if project else "only admins start runs without a project."))
         path = self.flow_path(flow)
         meta = flow_meta(path)
+        if self.directory is not None and meta.get("role") == "eval" and self.directory.visible_projects(person) is not None:
+            raise NotAllowed("Only admins run evals: eval cases span projects.")
+        await self.check_run_refs(inputs, project, person)
         if meta["projects"] and project not in meta["projects"]:
             raise ValueError(f"Flow {meta['flow']} is only for projects {', '.join(meta['projects'])}")
         inputs = {str(k): str(v) for k, v in (inputs or {}).items() if str(v).strip()}
@@ -258,6 +283,8 @@ class Relay:
             await asyncio.to_thread(_continue_from, self.events_log, inputs, project, declared)
         fi.check(declared, inputs, _flow_doc(path).get("require_one_of"))
         pub = _load_project(self.kb_root, project, inputs, path)
+        if self.directory is not None and project and pub is not None:  # a project the page has not seen yet
+            self.directory.seed_approvers({project: list(pub.get("approvers") or [])})
         page = self.directory.approvers_of(project) if self.directory is not None and project else None
         if pub and page is not None:  # the admin page decides who approves the project's runs
             pub = {**pub, "approvers": page}
@@ -274,6 +301,7 @@ class Relay:
         for note in await asyncio.to_thread(kb.refresh, self.store, self.kb_root, project, knowledge):
             log.info("%s", note)  # a git source that could not be refreshed runs on its last snapshot
         refs = await asyncio.to_thread(kb.resolve, self.store, self.kb_root, project, knowledge)
+        await self.check_run_refs(inputs, project, person)  # again: inputs filled in meanwhile (continue, auto runs)
         labels = [*(labels or []), *await asyncio.to_thread(inherited_labels, self.events_log, inputs,
                                                              flow_inputs_of(self.config_dir / "flows", self.kb_root))]
         run_id = f"{meta['flow']}-{secrets.token_hex(4)}" if attachments else None

@@ -134,6 +134,14 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(relay_mod.tc, "list_runs", list_runs)
     monkeypatch.setattr(relay_mod.tc, "get_status", get_status)
     monkeypatch.setenv("MYORCH_UI_ALLOWED_HOSTS", HOST)
+
+    async def github_account(login):  # GitHub's public API, stubbed: ids from the login; "ghost" does not exist
+        if login.lower() == "ghost":
+            raise ValueError("There is no GitHub account 'ghost'")
+        return login, 1000 + len(login)
+
+    import myorch.channels.auth as auth_mod
+    monkeypatch.setattr(auth_mod, "github_account", github_account)
     d = directory(tmp_path)
     d.invite("boss", "alice", "alice-gh", projects={"mdm": "member"}, known=KNOWN)
     relay = Relay(object(), object(), log, tmp_path, tmp_path / "kb", FILE, directory=d)
@@ -270,3 +278,151 @@ async def test_a_run_takes_its_approvers_from_the_admin_page(world, monkeypatch)
     d.update("boss", "alice", projects={"mdm": "member"}, known=KNOWN)
     await relay.start("ask", "mdm", {}, "Again", via="web", account="alice")
     assert started["project"]["approvers"] == []  # the page decides, even when it names nobody
+
+
+
+# ---- review findings (2026-12-02) and GitHub identity ------------------------------------------------
+
+
+async def test_an_admins_token_sees_only_their_projects(world):
+    tmp_path, d, relay = world
+    app = AuthGate(create_channel_app(relay, 8800), settings=ON, store=d.store, directory=d, default_user="x", allowed_hosts={HOST})
+    d.update("boss", "boss", projects={"mdm": "approver"}, admin=True, known=KNOWN)
+    tok = {"Authorization": f"Bearer {d.store.new_token('boss', 'agent')['token']}"}
+    assert [r["run_id"] for r in (await call(app, "GET", "/runs", headers=tok))["json"]] == ["mdm-run"]
+    assert (await call(app, "GET", "/runs/smoke-run/files", headers=tok))["status"] == 404
+    boss = {SESSION_COOKIE: d.store.new_session("boss")}
+    assert len((await call(app, "GET", "/runs", cookies=boss))["json"]) == 3  # at a browser: everything
+
+
+async def test_runs_named_in_inputs_must_be_in_the_project(world):
+    _, d, relay = world
+    with pytest.raises(NotAllowed, match="No such run: blog-run"):
+        await relay.check_run_refs({"runs": "mdm-run, blog-run"}, "mdm", "alice")
+    with pytest.raises(NotAllowed, match="No such run: blog-run"):  # even an admin: not into another project's run
+        await relay.check_run_refs({"from_run": "blog-run"}, "mdm", "boss")
+    await relay.check_run_refs({"runs": "mdm-run"}, "mdm", "alice")
+    await relay.check_run_refs({"runs": "blog-run"}, None, "boss")  # a run without a project (admins) may name any
+    await relay.check_run_refs({"task": "fix development-00000000"}, "mdm", "alice")  # unknown ids: the flow decides
+
+
+def test_file_people_and_env_admins_are_changed_in_their_files(tmp_path):
+    store = AuthStore(tmp_path / "auth.db")
+    d = Directory(store, FILE, admins={"boss"})
+    d.update("boss", "old", projects={"mdm": "member"}, admin=True, known=KNOWN)
+    d.update("boss", "boss", projects={"mdm": "approver"}, admin=True, known=KNOWN)  # the page sends admin for .env admins
+    gone = Directory(store, ChannelsConfig(identities={"boss": {"github": "boss-gh"}}), admins=set())  # both taken out of the files
+    assert not gone.exists("old") and not gone.is_admin("old") and not gone.visible("old", "mdm")
+    assert not gone.is_admin("boss")  # out of MYORCH_ADMINS: no longer admin, whatever the page did
+    assert d.config().identities["old"] == {"github": "old-gh"}  # nothing duplicated from the file
+
+
+def test_a_clashing_row_does_not_lock_everyone_out(tmp_path):
+    store = AuthStore(tmp_path / "auth.db")
+    Directory(store, FILE, admins={"boss"}).invite("boss", "zed", "zed-gh", known=KNOWN)
+    later = Directory(store, ChannelsConfig(identities={**FILE.identities, "zoe": {"github": "zed-gh"}}), admins={"boss"})
+    cfg = later.config()  # channels.yaml gained zed's account for someone else
+    assert "zoe" in cfg.identities and "zed" not in cfg.identities and "boss" in cfg.identities
+
+
+def test_removing_clears_the_github_pin_and_profile(tmp_path):
+    d = directory(tmp_path)
+    d.invite("boss", "", "Hal-GH", known=KNOWN, github_id=42)
+    assert d.exists("hal-gh") and d.store.person_of_github_id(42) == "hal-gh"  # the name defaults to the login
+    d.store.save_profile("hal-gh", {"email": "h@x"})
+    d.remove("boss", "hal-gh")
+    assert d.store.person_of_github_id(42) is None and d.store.profile("hal-gh")["email"] == ""
+
+
+def test_former_names_resolve_and_rename_moves_everything(tmp_path):
+    cfg = ChannelsConfig(identities={"leweii": {"github": "leweii", "former": "jakobhe"}})
+    assert cfg.resolve("jakobhe") == "leweii" and cfg.resolve("leweii") == "leweii" and cfg.resolve("x") == "x"
+    assert "jakobhe" in cfg.aliases("leweii")  # new runs record the old name as the initiator's alias
+    store = AuthStore(tmp_path / "auth.db")
+    d = Directory(store, ChannelsConfig(identities={"jakobhe": {"github": "leweii"}}), admins={"jakobhe"})
+    raw = store.new_session("jakobhe")
+    store.save_profile("jakobhe", {"display_name": "Jakob He"})
+    store.pin_github("jakobhe", "leweii", 7)
+    d.update("jakobhe", "jakobhe", projects={"mdm": "approver"}, admin=True, known=KNOWN)
+    moved = d.rename("jakobhe", "leweii")
+    assert moved["sessions.person"] == 1 and moved["memberships.person"] == 1
+    assert store.session_person(raw) == "leweii" and store.profile("leweii")["display_name"] == "Jakob He"
+    assert store.person_of_github_id(7) == "leweii"
+    after = Directory(store, cfg, admins={"leweii"})
+    assert after.memberships("leweii") == {"mdm": "approver"} and after.is_admin("leweii")
+
+
+async def test_relay_maps_a_former_name_to_its_person(tmp_path):
+    cfg = ChannelsConfig(identities={"leweii": {"github": "leweii", "former": "jakobhe"}})
+    relay = Relay(object(), object(), EventLog(tmp_path / "e.db"), tmp_path, tmp_path, cfg)
+    assert relay.person("schedule", "jakobhe") == "leweii" and relay.person("github", "leweii") == "leweii"
+
+
+async def test_sign_in_matches_the_numeric_github_id(tmp_path):
+    """An invite pins the account's numeric id: the same account signs in after renaming its login; a
+    stranger who registers the old login does not."""
+    from myorch.channels.auth import STATE_COOKIE, GitHubUser
+
+    class GH:
+        def __init__(self):
+            self.user = None
+
+        def authorize_url(self, state):
+            return f"https://github.example/?state={state}"
+
+        async def login_of(self, code):
+            return self.user
+
+    gh = GH()
+    d = directory(tmp_path)
+    d.invite("boss", "ivy", "ivy-gh", known=KNOWN, github_id=555)
+    gate = AuthGate(lambda *a: None, settings=ON, store=d.store, directory=d, default_user="x", allowed_hosts={HOST}, github=gh)
+
+    async def callback(user):
+        gh.user = user
+        st = await raw(gate, "GET", "/auth/github")
+        state = next(v.split(";")[0].split("=", 1)[1] for k, v in st if k == "set-cookie" and v.startswith(STATE_COOKIE))
+        res = await raw(gate, "GET", "/auth/callback", query=f"code=c&state={state}", cookie=f"{STATE_COOKIE}={state}")
+        return dict(res).get(":status"), [v for k, v in res if k == "set-cookie" and v.startswith(SESSION_COOKIE + "=") and len(v.split(";")[0]) > len(SESSION_COOKIE) + 1]
+
+    assert (await callback(GitHubUser("ivy-renamed", 555)))[0] == 303  # renamed login, same account
+    assert d.config().identities["ivy"]["github"] == "ivy-renamed"
+    status, cookies = await callback(GitHubUser("ivy-gh", 999))  # a stranger registered the old login
+    assert status == 403 and not cookies
+
+
+async def raw(app, method, path, query="", cookie=""):
+    """One request; the response as (name, value) pairs, with ":status"."""
+    out, sent = [], False
+
+    async def receive():
+        nonlocal sent
+        sent = True
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(msg):
+        if msg["type"] == "http.response.start":
+            out.append((":status", msg["status"]))
+            out.extend((k.decode(), v.decode()) for k, v in msg.get("headers", []))
+
+    hdrs = [(b"host", HOST.encode())] + ([(b"cookie", cookie.encode())] if cookie else [])
+    await app({"type": "http", "method": method, "path": path, "raw_path": path.encode(), "root_path": "",
+               "query_string": query.encode(), "headers": hdrs, "scheme": "http"}, receive, send)
+    return out
+
+
+def test_a_step_mounts_only_its_projects_observed_runs():
+    """Defense in depth: postmortem's observed runs come from an agent's output; another project's run is
+    not mounted even if named (runner.StepRunner._same_project)."""
+    from myorch.runner.runner import StepRunner
+
+    class Store:
+        def read_file(self, rel):
+            return {"runs/mdm-run/.myorch/mandate.json": json.dumps({"project": {"name": "mdm"}}),
+                    "runs/blog-run/.myorch/mandate.json": json.dumps({"project": {"name": "blog"}})}.get(rel)
+
+    runner = StepRunner.__new__(StepRunner)
+    runner.store = Store()
+    assert runner._same_project("mdm-run", "mdm") and not runner._same_project("blog-run", "mdm")
+    assert not runner._same_project("nope-run", "mdm")  # unknown: not mounted
+    assert runner._same_project("blog-run", None)  # a run without a project (admins only) observes any

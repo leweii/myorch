@@ -330,7 +330,8 @@ class SlackAdapter:
     # ---- who ----------------------------------------------------------------------------
 
     def slack_user(self, person: str) -> str | None:
-        return (self.relay.cfg.identities.get(person) or {}).get("slack")
+        cfg = self.relay.cfg
+        return (cfg.identities.get(cfg.resolve(person)) or {}).get("slack")  # an old run's initiator may be a former name
 
     def person_of(self, user_id: str) -> str | None:
         """The registered person behind a Slack user, or None: unknown users may not act."""
@@ -393,6 +394,9 @@ class SlackAdapter:
         r = self.state.run(rid)
         if r is None:
             return
+        person = self.person_of(r.get("user", ""))
+        if person is None or not await self.relay.sees_run(rid, person):
+            return  # they lost the run's project, or were removed: no more messages about it
         if kind == "step_started":
             r["steps"][e["step"]] = {"status": "running", "summary": ""}
             await self._progress(rid)
@@ -617,6 +621,8 @@ class SlackAdapter:
     def _choices(self, user: str | None = None) -> list[dict[str, Any]]:
         """The project and flow pairs the start form offers: only the Slack user's projects (channels/people.py)."""
         person = self.person_of(user) if user else None
+        if user and person is None:  # not a registered person: nothing to offer
+            return []
         return [c for c in catalog(self.config_dir, self.kb_root)
                 if person is None or self.relay.sees_project(person, c.get("project"))]
 
@@ -626,11 +632,13 @@ class SlackAdapter:
 
     async def _runs(self, user: str | None = None) -> list[dict[str, Any]]:
         person = self.person_of(user) if user else None
+        if user and person is None:
+            return []
         try:
-            rows = await self.relay.runs(limit=60)
+            rows = await self.relay.runs(limit=300)
         except Exception:
             return []
-        return [r for r in rows if person is None or self.relay.sees_project(person, r.get("project"))]
+        return [r for r in rows if person is None or self.relay.sees_project(person, r.get("project"))][:60]
 
 
 def tokens_from_env() -> tuple[str, str] | None:

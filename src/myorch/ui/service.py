@@ -108,6 +108,36 @@ class Service:
     def is_admin(self) -> bool:
         return self.directory is None or self.directory.is_admin(self.user)
 
+    def visible_projects(self) -> set[str] | None:
+        """The projects this request's person sees; None: all."""
+        return None if self.directory is None else self.directory.visible_projects(self.user)
+
+    def visible_knowledge(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Knowledge sources a person may know of: global ones (unless limited to others' projects), their
+        projects' templates' and their projects' own; lists of projects trimmed to theirs."""
+        seen = self.visible_projects()
+        if seen is None:
+            return rows
+        from myorch import project as projects
+
+        templates = set()
+        for p in seen:
+            try:
+                templates.add(projects.load_project(self.kb_root, p).extends or "")
+            except Exception:  # a broken pack
+                continue
+        out = []
+        for r in rows:
+            if r.get("project") and r["project"] not in seen:
+                continue
+            if r.get("projects") and not set(r["projects"]) & seen:
+                continue
+            if r.get("level") == "template" and not any(t and f"_templates/{t}/" in str(r.get("file") or "") for t in templates):
+                continue
+            out.append({**r, **({"projects": [p for p in r["projects"] if p in seen]} if r.get("projects") else {}),
+                        "default_in": [p for p in r.get("default_in") or [] if p in seen]})
+        return out
+
     @staticmethod
     def deciders(view: dict[str, Any]) -> set[str] | None:
         """Who may act on a run (RunState.deciders), as its run_started recorded. None: anyone (a run
@@ -168,9 +198,8 @@ class Service:
         """Recent runs, plus everything that waits for the user across running runs.
         `label`: a search (relay.runs): every run with that label or whose id contains it, not only recent
         ones. The inbox stays that of the recent runs: a search does not hide what waits for the user."""
-        recent = [r for r in await self._rows(await self.engine_runs(), project, limit) if self.sees(r.get("project"))]
-        rows = ([r for r in await self._rows(await self.relay.runs(SEARCH_LIMIT, label=label), project, limit) if self.sees(r.get("project"))]
-                if label else recent)
+        recent = await self._rows(await self.engine_runs(), project, limit)
+        rows = await self._rows(await self.relay.runs(SEARCH_LIMIT, label=label), project, limit) if label else recent
         running = list(dict.fromkeys(r["run_id"] for r in recent + rows if r["status"] == "RUNNING"))
         views = await asyncio.gather(*(self.run_detail(rid) for rid in running))
         inbox, prog = [], {}
@@ -196,7 +225,7 @@ class Service:
                         if not r.get(k):
                             r[k] = getattr(rec, k)
         rows = [{**r, "flow": r.get("flow") or r["run_id"].rsplit("-", 1)[0]} for r in rows
-                if not project or r.get("project") == project][:limit]
+                if (not project or r.get("project") == project) and self.sees(r.get("project"))][:limit]  # filter, then cut
         return [{**r, "role": role_of(r["flow"], r.get("role"))} for r in rows]
 
     async def run_labels(self, run_id: str) -> list[str]:
@@ -348,7 +377,7 @@ class Service:
         if time.monotonic() - at > 20:
             rows = await asyncio.to_thread(kb.catalog, self.relay.store, self.kb_root, project)
             self._catalog[key] = (time.monotonic(), rows)
-        return rows
+        return self.visible_knowledge(rows)
 
     async def knowledge_all(self) -> list[dict[str, Any]]:
         """Every registered source, shared and per project, for the Flows sheet. A project-level row
@@ -369,7 +398,7 @@ class Service:
                     continue
             return out
         # Shared sources are for everyone; a project's own only for those who see the project.
-        return [r for r in await asyncio.to_thread(rows) if not r.get("project") or self.sees(r["project"])]
+        return self.visible_knowledge(await asyncio.to_thread(rows))
 
     async def knowledge_edit(self, op: str, name: str, project: str | None, data: dict[str, Any] | None = None,
                              replace: bool = False) -> dict[str, Any]:
@@ -512,6 +541,8 @@ class Service:
 
         public: dict[str, dict[str, Any]] = {}
         for name in projects.list_projects(self.kb_root):
+            if not self.sees(name):  # others' projects: not their inputs, not even their names
+                continue
             try:
                 public[name] = projects.load_project(self.kb_root, name).public()
             except Exception:  # noqa: BLE001 - a broken pack is reported by projects()

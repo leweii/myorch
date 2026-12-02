@@ -23,7 +23,20 @@ A shared server is used by people who work on different projects. Until now ever
 - **Live.** Sign-in, the relay and Slack read people from the directory on every request: an invite or a removal takes effect at once; a removed person is signed out and loses their tokens.
 - **Without sign-in** (one person) the directory is not managed: everyone is an admin, sees everything, and `project.yaml` approvers apply.
 
+## GitHub identity and renames (same day)
+
+- **Sign-in matches the numeric GitHub id.** Inviting someone looks up their account on GitHub's public API and pins its numeric id at once (when GitHub cannot be reached, at their first sign-in). A pinned account signs in after renaming its login (the record follows); a stranger who registers an old login does not get in.
+- **A person's name in myorch defaults to their GitHub login**, lowercased. The name stays the key runs and approvals record (readable, one person across GitHub, Slack and the local user); the GitHub id proves who signs in.
+- **Former names.** `former: <old>` in a person's `channels.yaml` entry makes the old name resolve to them: runs started under it, schedules created with it, `--as`, the Claude Code channel's "mine", Slack threads of older runs. `myorch person rename <old> <new>` moves the sign-in database's rows. The owner was renamed from `jakobhe` (the Mac's login name, the default before sign-in) to `leweii` this way.
+
+## Fixes from review (same day)
+
+- Runs named in a start's inputs (learn's and postmortem's `runs`, eval's case, `from_run`) must be in the same project and visible to the starter; the runner also mounts only the run's own project's observed runs (postmortem's agent picks some). Evals are for admins.
+- A personal token never sees as an admin: only the person's projects (an agent may hold an admin's token).
+- People from `channels.yaml` edited on the page keep only the page's overrides, and count only while the file lists them; `.env` admins' admin flag is never stored. Removing someone from either file works as documented.
+- Live output streams end when access ends. Run lists are filtered before they are cut to length. Flow inputs, flow graphs and knowledge sources of other projects are hidden. A page row that clashes with `channels.yaml` is left out and logged instead of failing every request. Removal clears the GitHub pin and profile. Approvers are taken over from `project.yaml` once per project, at the first start or the project's first run.
+
 ## Not done
 
-- Per-project admins (an admin is an admin of everything).
 - Invite links for people whose GitHub login is unknown.
+- Admins of one project only (an admin is an admin of everything).

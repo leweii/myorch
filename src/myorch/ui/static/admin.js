@@ -40,13 +40,17 @@ function drawAdmin() {
     ev.preventDefault(); error.textContent = "";
     const body = { person: $("#admName").value, github: $("#admGithub").value, slack: $("#admSlack").value,
       admin: $("#admAdmin").checked, projects: readRoles("admNew") };
-    try { await admSend("/api/admin/people", body); ADM.sent = { person: body.person.trim().toLowerCase(), github: body.github.trim() }; drawAdmin(); }
+    try {
+      const r = await admSend("/api/admin/people", body);
+      ADM.sent = { person: (body.person.trim() || body.github.trim()).toLowerCase(), github: body.github.trim(), note: r.note };
+      drawAdmin();
+    }
     catch (e) { error.textContent = e.message; }
   } },
     el("h4", { text: "Invite a person" }),
     el("div", { class: "pj-grid" },
-      el("label", { for: "admName", text: "Name" }), el("input", { id: "admName", placeholder: "lowercase, e.g. alice or li.wei", required: "required" }),
       el("label", { for: "admGithub", text: "GitHub login" }), el("input", { id: "admGithub", placeholder: "how they sign in", required: "required" }),
+      el("label", { for: "admName", text: "Name" }), el("input", { id: "admName", placeholder: "optional: their GitHub login, lowercased" }),
       el("label", { for: "admSlack", text: "Slack" }), el("input", { id: "admSlack", placeholder: "optional: member id U…" }),
       el("span"), el("label", { class: "pj-check" }, el("input", { type: "checkbox", id: "admAdmin" }), " Admin: sees every project, manages people")),
     el("div", { class: "muted small adm-hint", text: "Projects: member sees the project's runs, starts runs and acts on their own; approver also approves others' runs." }),
@@ -55,6 +59,7 @@ function drawAdmin() {
 
   const sent = ADM.sent ? el("div", { class: "adm-sent" },
     el("div", { text: `${ADM.sent.person} can sign in now. Send them this:` }),
+    ADM.sent.note ? el("div", { class: "warn small", text: ADM.sent.note }) : null,
     el("pre", { text: inviteMessage(ADM.sent) }),
     el("button", { type: "button", class: "ghost small", text: "Copy", onclick: (e) => {
       navigator.clipboard?.writeText(inviteMessage(ADM.sent)).then(() => { e.target.textContent = "Copied"; }, () => {});

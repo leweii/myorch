@@ -58,7 +58,9 @@ async function renderProfile() {
   const [runs, projects] = await Promise.all([api("/api/runs?limit=200").catch(() => ({ runs: [], inbox: [] })), api("/api/projects").catch(() => [])]);
   if (activeTab()?.kind !== "profile") return;  // another tab was opened meanwhile
   const p = ME.profile || { notify: {} }, gh = ME.github, acc = ME.accounts || {};
-  const mine = (runs.runs || []).filter((r) => r.initiator === ME.user);
+  // Runs record who started them by name: yours under this name, or a former one (channels.yaml former:).
+  const names = new Set([ME.user, ...Object.values(ME.accounts || {})]);
+  const mine = (runs.runs || []).filter((r) => names.has(r.initiator));
   // Projects and roles from the admin page (channels/people.py); without it, project.yaml's approvers.
   const roles = Object.entries(ME.projects || {}).map(([p, r]) => `${p} (${r})`);
   const approves = (projects || []).filter((x) => (x.approvers || []).includes(ME.user)).map((x) => x.name);
@@ -73,10 +75,12 @@ async function renderProfile() {
       try { const r = await api("/auth/logout", { method: "POST" }); location.href = r.login || "/auth/login"; } catch (e) { error.textContent = e.message; }
     } }) : null);
 
-  const ghLink = gh ? el("a", { href: `https://github.com/${encodeURIComponent(gh.login)}`, target: "_blank", rel: "noopener", text: `${gh.login}${gh.name ? ` (${gh.name})` : ""}` }) : acc.github || "";
+  const ghLink = gh ? el("span", {}, el("a", { href: `https://github.com/${encodeURIComponent(gh.login)}`, target: "_blank", rel: "noopener",
+    text: `${gh.login}${gh.name ? ` (${gh.name})` : ""}` }), el("span", { class: "muted", text: ` · id ${gh.id}` })) : acc.github || "";
+  const nameNote = el("span", {}, ME.user, el("span", { class: "muted", text: ` · how runs and approvals record you${gh ? `; you sign in as GitHub ${gh.login}` : ""}${acc.former ? `; formerly ${acc.former}` : ""}` }));
   const info = kv([
     ["Name", meName()],
-    ["Person", `${ME.user} (channels.yaml)`],
+    ["Name in myorch", nameNote],
     ["GitHub", ghLink || "not registered"],
     ["Slack", acc.slack ? `member ${acc.slack}` : "not registered (ask the administrator to add your member id)"],
     ["Email", p.email || "not set"],
