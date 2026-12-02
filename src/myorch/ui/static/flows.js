@@ -134,7 +134,7 @@ function flLive() {
 // What the active tab shows, when it is a flow tab.
 function flCur() { const t = activeTab(); return t?.kind === "flow" ? t.ref : null; }
 const refIs = (t, id) => { const c = flCur(); return !!c && c.t === t && (id === undefined || c.id === id); };
-function flOpenRef(ref, preview = true) { openTab({ kind: "flow", ref }, { preview }); }
+function flOpenRef(ref, pin = false) { openTab({ kind: "flow", ref }, { pin }); }
 
 // The side bar is shown (app.js showView).
 async function flOpenView() {
@@ -171,7 +171,7 @@ function flRenderList() {
   const box = $("#flowList");
   // One compact line per flow: name and role; the description is the tooltip and in the main pane.
   const flowItem = (f) => el("div", { class: `item fl${refIs("flow", f.flow) ? " active" : ""}`,
-    title: f.description || "", "data-q": `${f.flow} ${f.role || ""} ${f.label || ""}`.toLowerCase(), onclick: () => flOpenRef({ t: "flow", id: f.flow }), ondblclick: () => flOpenRef({ t: "flow", id: f.flow }, false) },
+    title: f.description || "", "data-q": `${f.flow} ${f.role || ""} ${f.label || ""}`.toLowerCase(), onclick: () => flOpenRef({ t: "flow", id: f.flow }), ondblclick: () => flOpenRef({ t: "flow", id: f.flow }, true) },
     el("div", { class: "line1" }, el("span", { class: "id", text: f.flow }), f.error ? el("span", { class: "tag cond", text: "error" }) : null,
       el("span", { class: "role", text: f.label || f.role || "" })));
   const fragItem = (g) => el("div", { class: `item fl${refIs("frag", g.name) ? " active" : ""}`, "data-q": g.name.toLowerCase(),
@@ -214,7 +214,7 @@ function flRenderMain() {
       g.error ? el("div", { class: "warn", text: g.error }) : null,
       el("div", { class: "desc", text: g.description || "(no description)" }),
       el("h4", { text: "Parameters" }), el("div", { class: "chips2" }, (g.params || []).map((p) => el("span", { class: "tag", text: p }))),
-      el("h4", { text: "Flows that use it" }), el("div", { class: "chips2" }, g.used_by.length ? g.used_by.map((f) => el("button", { class: "ghost small", text: f, onclick: () => flOpenRef({ t: "flow", id: f }, false) })) : el("span", { class: "muted small", text: "none" })),
+      el("h4", { text: "Flows that use it" }), el("div", { class: "chips2" }, g.used_by.length ? g.used_by.map((f) => el("button", { class: "ghost small", text: f, onclick: () => flOpenRef({ t: "flow", id: f }) })) : el("span", { class: "muted small", text: "none" })),
       el("p", { class: "muted small", text: "A fragment expands only together with its parameters. Click a flow above to see it inside the flow." })] : el("p", { class: "muted", text: "The fragment no longer exists." }));
     side = el("aside", { class: "fd-side" }, el("p", { class: "muted small", text: "Flows reference fragments with use:." }));
   } else {
@@ -300,7 +300,7 @@ async function flRefreshGraph() {
 async function openFlows(flow) {
   try { await flEnsure(); } catch (e) { alert(`Could not read the flows: ${e.message}`); return; }
   const id = flow || FL.flow || FL.overview.flows[0]?.flow;
-  if (id) flOpenRef({ t: "flow", id }, false);
+  if (id) flOpenRef({ t: "flow", id });
 }
 
 // ---- an eval case: the person keeps the findings that are real problems ----------------------------
