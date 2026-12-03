@@ -244,13 +244,13 @@ def shared_dirs(req: StepRequest) -> list[str]:
     return list(dict.fromkeys([*req.step.shared, *((req.context.get("project") or {}).get("shared") or [])]))
 
 
-OPTIONAL_ROLES: dict[str, str | None] = {"artifacts": None, "jira": None}  # used only when the project maps them
+OPTIONAL_ROLES: dict[str, str | None] = {"artifacts": None, "jira": None, "jira-write": None}  # used only when the project maps them
 
 
 def resolve_providers(roles: list[str], project: Mapping[str, Any] | None) -> list[str]:
     """Profiles name provider *roles* (github, artifacts, jira, claude); a project maps them to instances.
 
-    A role mapped to null is not used by that project. Optional roles (artifacts, jira) are dropped
+    A role mapped to null is not used by that project. Optional roles (artifacts, jira, jira-write) are dropped
     unless the project maps them; any other unmapped role is taken as the instance name.
     """
     mapping = {**OPTIONAL_ROLES, **((project or {}).get("providers") or {})}
@@ -399,6 +399,11 @@ class StepRunner:
                 error=f"harness {adapter.name!r} does not support continuing a session",
             )
         profile = load_profile(self.config_dir, step.profile or "")
+        if profile.scripts_only and adapter.model_providers():
+            return StepResult(
+                step_id=key.step_id, ok=False, exit_code=None, sandbox=name, stopped="harness",
+                error=f"profile {profile.name!r} is for script steps only; harness {adapter.name!r} runs a model",
+            )
         repo_writable = profile.repo == "rw"
         # Script harnesses have no model; for agents: step > profile > flow > harness default.
         model = (step.model or profile.model or req.default_model) if adapter.model_providers() else None

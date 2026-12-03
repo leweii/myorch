@@ -1,0 +1,8 @@
+# Writes to the project's tickets through the project's `jira-write` provider: only deterministic script steps
+# (test-case-verify's jira-write-description and jira-create-bugs). A provider's rules see methods and paths, not
+# request bodies, so no model may ever hold this provider: scripts_only makes the runner refuse an agent step.
+# No GitHub, no write access to the repository.
+providers: [jira-write]
+policy: project
+repo: ro
+scripts_only: true

@@ -683,7 +683,7 @@ Docker volume myorch-artifacts   ④ Runtime files: workspaces, snapshots, cache
 </tr>
 <tr>
 <td><a class="code" href="https://github.com/leweii/myorch/tree/main/profiles"><code>profiles/</code></a></td>
-<td>Permission configuration: <code>dev-git</code>, <code>dev-write</code>, <code>dev-read</code>, <code>ticket-read</code></td>
+<td>Permission configuration: <code>dev-git</code>, <code>dev-write</code>, <code>dev-read</code>, <code>ticket-read</code>, <code>ticket-write</code></td>
 </tr>
 <tr>
 <td><a class="code" href="https://github.com/leweii/myorch/tree/main/images/claude-code"><code>images/claude-code/</code></a></td>
@@ -2301,7 +2301,7 @@ Docker volume myorch-artifacts   ④ Runtime files: workspaces, snapshots, cache
     <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/claude_code.py">claude_code.py</a>       Claude Code channel: local MCP server, pushes events, provides tools (a separate process)
 
 <a class="code" href="https://github.com/leweii/myorch/tree/main/flows">flows/</a>                   Flows (flows/lib/ holds fragments). Described in the Flow manual docs/workflows/
-<a class="code" href="https://github.com/leweii/myorch/tree/main/profiles">profiles/</a>                Sandbox profiles: dev-git, dev-write, dev-read, ticket-read
+<a class="code" href="https://github.com/leweii/myorch/tree/main/profiles">profiles/</a>                Sandbox profiles: dev-git, dev-write, dev-read, ticket-read, ticket-write
 <a class="code" href="https://github.com/leweii/myorch/tree/main/tools">tools/</a>                   Helper commands in the sandbox (myorch init installs them into the volume)
 <a class="code" href="https://github.com/leweii/myorch/tree/main/images/claude-code">images/claude-code/</a>      Default image for agent steps
 <a class="code" href="https://github.com/leweii/myorch/tree/main/openshell/providers">openshell/providers/</a>     Provider profiles
@@ -4401,7 +4401,7 @@ uv run myorch run flows/onboard.yaml --project &lt;name&gt;  # analyses the repo
 <tr>
 <td><code>providers</code></td>
 <td></td>
-<td>Role → provider name in the gateway. The roles are <code>github</code> (used by dev-git), <code>artifacts</code> (private dependency feed, used by dev-git and dev-write) and <code>jira</code> (reads tickets, used by ticket-read). <code>null</code> means not used. Leaving out <code>artifacts</code> or <code>jira</code> equals <code>null</code>. If <code>github</code> is left out, the provider named <code>github</code> is used</td>
+<td>Role → provider name in the gateway. The roles are <code>github</code> (used by dev-git), <code>artifacts</code> (private dependency feed, used by dev-git and dev-write), <code>jira</code> (reads tickets, used by ticket-read) and <code>jira-write</code> (writes tickets, used by ticket-write). <code>null</code> means not used. Leaving out <code>artifacts</code>, <code>jira</code> or <code>jira-write</code> equals <code>null</code>. If <code>github</code> is left out, the provider named <code>github</code> is used</td>
 </tr>
 <tr>
 <td><code>image</code></td>
@@ -4446,7 +4446,7 @@ uv run myorch run flows/onboard.yaml --project &lt;name&gt;  # analyses the repo
 <tr>
 <td><code>jira.write</code></td>
 <td></td>
-<td><code>false</code> (default): nothing is ever written to Jira. <code>true</code>: test-case-verify adds its Jira write-back and bug filing after round 2 (see <a href="workflows/index.html#ch-test-case-verify">test-case-verify</a>); their two write steps use the profile <code>ticket-write</code>, which needs a <code>jira-write</code> provider. No project sets it yet: the write provider and profile wait for the operator's approval</td>
+<td><code>false</code> (default): nothing is ever written to Jira. <code>true</code>: test-case-verify adds its Jira write-back and bug filing after round 2 (see <a href="workflows/index.html#ch-test-case-verify">test-case-verify</a>); their two write steps use the profile <code>ticket-write</code>, which needs a <code>jira-write</code> provider (see <a class="code" href="https://github.com/leweii/myorch/blob/main/openshell/providers/jira-write.yaml"><code>openshell/providers/jira-write.yaml</code></a>)</td>
 </tr>
 <tr>
 <td><code>branch</code></td>
@@ -5996,7 +5996,7 @@ steps:
 </tbody>
 </table>
 <h2 id="08-flow-syntax--profile">Profile</h2>
-<p>Profiles are in <code>profiles/&lt;name&gt;.yaml</code>, with the fields <code>image</code>, <code>policy</code>, <code>providers</code>, <code>repo</code> (<code>rw</code> or <code>ro</code>), <code>model</code> (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/runner/profiles.py"><code>runner/profiles.py</code></a>). <code>providers</code> lists roles. The project's <code>providers</code> maps the roles to providers in the gateway. <code>policy: project</code> uses the project pack's <code>policy</code>.</p>
+<p>Profiles are in <code>profiles/&lt;name&gt;.yaml</code>, with the fields <code>image</code>, <code>policy</code>, <code>providers</code>, <code>repo</code> (<code>rw</code> or <code>ro</code>), <code>model</code>, <code>scripts_only</code> (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/runner/profiles.py"><code>runner/profiles.py</code></a>). A <code>scripts_only</code> profile is refused to agent steps: the step fails before a sandbox is created. <code>providers</code> lists roles. The project's <code>providers</code> maps the roles to providers in the gateway. <code>policy: project</code> uses the project pack's <code>policy</code>.</p>
 <table>
 <thead>
 <tr>
@@ -6035,6 +6035,13 @@ steps:
 <td><code>jira</code></td>
 <td>the project's</td>
 <td>reading Jira tickets (development's <code>fetch-ticket</code>)</td>
+</tr>
+<tr>
+<td><code>ticket-write</code></td>
+<td>read-only</td>
+<td><code>jira-write</code></td>
+<td>the project's</td>
+<td>script steps only (<code>scripts_only</code>): writing to Jira (test-case-verify's <code>jira-write-description</code>, <code>jira-create-bugs</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -6098,7 +6105,7 @@ steps:
 <tr>
 <td>Tabs</td>
 <td>Top</td>
-<td>Runs, steps, changes, files and your profile open as tabs. A tab opened with a single click is a preview and is replaced by the next one; double-click to keep it</td>
+<td>Runs, steps, changes, files, flows, resources, your profile and admin open as tabs. There is only one unpinned tab (in italics): whatever you open next replaces it. To keep a tab, pin it with its ◇ button, a double click, or Alt+P. Pinned tabs sit first and stay until you close them</td>
 </tr>
 <tr>
 <td>Live output</td>
@@ -6127,7 +6134,7 @@ steps:
 <h2 id="12-console--126-following-a-run">12.6 Following a run</h2>
 <ul>
 <li>The run's tab is its conversation: your request, what each step reports, questions, approvals and the end.</li>
-<li>Click a step in the side bar to see its page: status, model, attempts, summary, files and logs. <strong>Live output</strong> shows a running step's output.</li>
+<li>Click a step in the side bar to see its page: status, model, attempts, summary, files and logs. Its output comes up in the panel at the bottom: live while it runs, replayed once it has run. When the step waits on you, its page has the box to answer it, or to approve or reject it, the same as in the conversation.</li>
 <li><strong>Changes</strong> shows the diff of the run's branch and the review verdict. Look at it before you approve.</li>
 <li><strong>Docs</strong> shows the documents the run wrote (requirements, design, review rounds).</li>
 </ul>
@@ -6543,7 +6550,7 @@ deploy/update.sh
 <h2 id="09-principles--2-keep-credentials-and-code-execution-apart">2. Keep credentials and code execution apart</h2>
 <p>A step that can reach GitHub does not run code from the repository. A step that runs code has no GitHub credentials.</p>
 <p>Repository code (build scripts, tests, git hooks) may be malicious. If it sits in the same sandbox as a credential, it can do anything with that credential.</p>
-<p>Every step that uses <code>dev-git</code> runs our own scripts, e.g. clone, create a branch, push, read a PR. <code>dev-write</code> runs builds and tests and has no GitHub credentials. The review flow's <code>fetch-pr</code> has credentials, only reads the PR, and does not run the PR's code. <code>ticket-read</code> only reads Jira tickets and has read-only access to the code. Each project's GitHub provider lets through only that project's repository.</p>
+<p>Every step that uses <code>dev-git</code> runs our own scripts, e.g. clone, create a branch, push, read a PR. <code>dev-write</code> runs builds and tests and has no GitHub credentials. The review flow's <code>fetch-pr</code> has credentials, only reads the PR, and does not run the PR's code. <code>ticket-read</code> only reads Jira tickets and has read-only access to the code. <code>ticket-write</code> writes to Jira and is for script steps only: a provider's rules see methods and paths, not request bodies, so no model holds it. Each project's GitHub provider lets through only that project's repository.</p>
 <h2 id="09-principles--3-one-sandbox-per-step">3. One sandbox per step</h2>
 <p>Each step instance runs in a new sandbox, which is deleted when it ends. After an agent asks a question, the follow-up turn also uses a new sandbox and continues the same session. An automatic retry after a platform interruption also uses a new sandbox and continues the interrupted session.</p>
 <p>An OpenShell policy is locked once the sandbox is created, and different steps need different permissions. Sandboxes are not reused, so processes or state left by one step cannot affect the next.</p>

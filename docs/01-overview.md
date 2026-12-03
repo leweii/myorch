@@ -52,7 +52,7 @@ Two rules:
 | `src/myorch/` | Python code, see [3. Architecture](03-architecture.md#code-map) |
 | `flows/` | Flows. One per role, shared by all projects: `development`, `review`, `learn`, `postmortem`, `eval`, `sweep`, `onboard`. The differences between projects are in the project packs. For the list of flows see [6. Flows](06-flows.md). `flows/<flow>.md` is the source text of the Flow manual |
 | `flows/lib/` | Fragments: `sync-base`, `review-loop`, `e2e`, `deliver`, `choose-proposals` |
-| `profiles/` | Permission configuration: `dev-git`, `dev-write`, `dev-read`, `ticket-read` |
+| `profiles/` | Permission configuration: `dev-git`, `dev-write`, `dev-read`, `ticket-read`, `ticket-write` |
 | `images/claude-code/` | The default sandbox image (with the claude CLI installed) |
 | `openshell/providers/` | Provider profiles imported into the OpenShell gateway (access rules for Claude, GitHub, Jira, Atlassian MCP) |
 | `tools/` | Helper commands installed into ④ and mounted into every sandbox: `myorch-ask` (ask a question), `myorch-checks` (run the project's checks), `myorch-stream` (turn the agent's output into a readable log), `myorch-mcp` (connect the agent to MCP knowledge sources, allowing only registered tools), `myorch-steps` (read in parts the manifests and logs of earlier steps in this run) |

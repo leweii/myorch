@@ -46,7 +46,7 @@ A step that can reach GitHub does not run code from the repository. A step that 
 
 Repository code (build scripts, tests, git hooks) may be malicious. If it sits in the same sandbox as a credential, it can do anything with that credential.
 
-Every step that uses `dev-git` runs our own scripts, e.g. clone, create a branch, push, read a PR. `dev-write` runs builds and tests and has no GitHub credentials. The review flow's `fetch-pr` has credentials, only reads the PR, and does not run the PR's code. `ticket-read` only reads Jira tickets and has read-only access to the code. Each project's GitHub provider lets through only that project's repository.
+Every step that uses `dev-git` runs our own scripts, e.g. clone, create a branch, push, read a PR. `dev-write` runs builds and tests and has no GitHub credentials. The review flow's `fetch-pr` has credentials, only reads the PR, and does not run the PR's code. `ticket-read` only reads Jira tickets and has read-only access to the code. `ticket-write` writes to Jira and is for script steps only: a provider's rules see methods and paths, not request bodies, so no model holds it. Each project's GitHub provider lets through only that project's repository.
 
 ## 3. One sandbox per step
 

@@ -2,7 +2,7 @@
 
 Test cases, round 2. Once development is finished, it checks a [test-case-plan](test-case-plan.md) run's plan against the implementation, the way qa-platform's round 2 does: a cross-check lists every inconsistency (D-n) between the plan, the requirement and the code; prosecution (the plan's side) and defense (the implementation's side) argue each one in parallel without seeing each other; a judge decides; feedback updates the plan, drafts bugs and writes questions for the PM. Every run ends with its outcome in the project's ledger. Role `qa`. No tests are run (that comes later).
 
-**Writing to Jira is off.** Only for a project with `jira.write: true` the flow goes on after round 2: the PM's answers are drafted into the ticket's description and the approved bug drafts are filed as Jira sub-tasks, each after a person approves. No project sets it: the two write steps need the profile `ticket-write` and a Jira write provider, which wait for the operator's approval. Until then the flow is round 2 plus `outcome`, and nothing leaves the run but the ledger line.
+**Writing to Jira is per project.** Only for a project with `jira.write: true` the flow goes on after round 2: the PM's answers are drafted into the ticket's description and the approved bug drafts are filed as Jira sub-tasks, each after a person approves. The two write steps are scripts with the profile `ticket-write`, which carries the project's `jira-write` provider and is `scripts_only` (the runner refuses it to an agent step), so no model is in a write path. For any other project the flow is round 2 plus `outcome`, and nothing leaves the run but the ledger line.
 
 ```sh
 uv run myorch run flows/test-case-verify.yaml --project cookbook -i ticket=18862 -i plan_run=test-case-plan-1a2b3c4d

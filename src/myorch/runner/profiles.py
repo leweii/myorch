@@ -16,6 +16,7 @@ class Profile(BaseModel):
     providers: list[str] = Field(default_factory=list)
     repo: Literal["rw", "ro"] = "rw"  # ro overlays the run's repo/ read-only (reviewers)
     model: str | None = None  # default model for agent steps using this profile
+    scripts_only: bool = False  # only script steps may use it (e.g. credentials whose rules cannot see request bodies)
 
 
 def load_profile(config_dir: Path, name: str) -> Profile:

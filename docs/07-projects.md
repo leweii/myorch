@@ -76,7 +76,7 @@ The final authority for the fields is the `Project` model in `src/myorch/project
 | `identity.account` | ✓ | The GitHub account to act as (used when generating the GitHub provider profile) |
 | `identity.git_name` / `git_email` | ✓ | Author of commits. In the sandbox these are `MYORCH_GIT_NAME` and `MYORCH_GIT_EMAIL` |
 | `identity.self_is_operator`, `identity.trigger` | | Reserved fields (how myorch was summoned in the days of the GitHub channel). No code uses them now |
-| `providers` | | Role → provider name in the gateway. The roles are `github` (used by dev-git), `artifacts` (private dependency feed, used by dev-git and dev-write) and `jira` (reads tickets, used by ticket-read). `null` means not used. Leaving out `artifacts` or `jira` equals `null`. If `github` is left out, the provider named `github` is used |
+| `providers` | | Role → provider name in the gateway. The roles are `github` (used by dev-git), `artifacts` (private dependency feed, used by dev-git and dev-write), `jira` (reads tickets, used by ticket-read) and `jira-write` (writes tickets, used by ticket-write). `null` means not used. Leaving out `artifacts`, `jira` or `jira-write` equals `null`. If `github` is left out, the provider named `github` is used |
 | `image` | ✓ | Development image, e.g. `myorch-dev-blog:latest` |
 | `e2e.image` | | Image that holds the end-to-end test tools, e.g. `myorch-e2e-blog:latest`. Empty (default): no end-to-end tests. See "e2e/ convention" |
 | `e2e.profile` | | Permissions of the end-to-end test steps, default `dev-read` (repository read-only, no credentials, no internet) |
@@ -85,7 +85,7 @@ The final authority for the fields is the `Project` model in `src/myorch/project
 | `jira.key` | | Prefix added when a ticket is given as a number only, e.g. `MD`: `18700` → `MD-18700` |
 | `jira.auth` | | `basic` (default, Atlassian Cloud: email plus API token) or `bearer` (personal access token on Data Center) |
 | `jira.email` | | With `basic`: the email of the account that owns the token |
-| `jira.write` | | `false` (default): nothing is ever written to Jira. `true`: test-case-verify adds its Jira write-back and bug filing after round 2 (see [test-case-verify](../flows/test-case-verify.md)); their two write steps use the profile `ticket-write`, which needs a `jira-write` provider. No project sets it yet: the write provider and profile wait for the operator's approval |
+| `jira.write` | | `false` (default): nothing is ever written to Jira. `true`: test-case-verify adds its Jira write-back and bug filing after round 2 (see [test-case-verify](../flows/test-case-verify.md)); their two write steps use the profile `ticket-write`, which needs a `jira-write` provider (see `openshell/providers/jira-write.yaml`) |
 | `branch` | | Branch name template, default `myorch/{{run.id}}`, rendered at run time. Can use `{{inputs.x}}`. If rendering fails (e.g. the flow has no such input), it falls back to `myorch/<run_id>`. When you continue (`from_run`), the original run's ID is used, so the branch is the same as the original run's |
 | `conventions` | | Conventions for commits and PRs, written into the prompt of every agent step |
 | `pr_template` | | Path of the PR template in the repository. deliver puts the template's content in its output `delivery.pr_template`, for whoever opens the PR |

@@ -1,7 +1,7 @@
 # Test cases, round 2: once development is finished, check the round-1 plan (a test-case-plan run) against the
 # implementation: cross-check, prosecution and defense argue each inconsistency without seeing each other, a judge
 # decides, and feedback updates the plan and drafts bugs and questions for the PM. Then, only for a project with
-# jira.write (none yet: writing waits for an approved Jira write provider), the PM's answers go into the ticket's
+# jira.write (and a jira-write provider for the profile ticket-write), the PM's answers go into the ticket's
 # description and the approved bug drafts become Jira sub-tasks. Every run ends with its outcome in the project's
 # ledger. No tests are run.
 #
@@ -295,10 +295,10 @@ steps:
         files: [], outputs: {bug_drafts: c.bug_drafts, pm_questions: c.pm_questions}}))'
 
   # ---- After round 2: Jira write-back and bug filing ----
-  # Off until a Jira write provider is approved: every step from here to `outcome` exists only for a project with
-  # jira.write set (none has it), so for every project today the flow is round 2 plus `outcome`. The two steps that
-  # write (jira-write-description, jira-create-bugs) are deterministic scripts with the profile ticket-write (the
-  # project's jira-write provider; neither exists yet): no model is in a write path. A replay never writes.
+  # Every step from here to `outcome` exists only for a project with jira.write set; for any other project the flow is
+  # round 2 plus `outcome`. The two steps that write (jira-write-description, jira-create-bugs) are deterministic
+  # scripts with the profile ticket-write (the project's jira-write provider; scripts_only, so the runner refuses it to
+  # an agent step): no model is in a write path. A replay never writes.
 
   # The PM's answers to round 2's questions (PQ-n), from anyone with access to the project.
   - id: pm-answers
@@ -400,19 +400,16 @@ steps:
     until: "true"
     on_exhausted: accept
     steps:
-      # The prompt is not in the project pack (it cites a real evaluation bug, and the pack is mounted in replay runs):
-      # it is read from the shared dir qa-prompts, which only this script step mounts.
+      # upstream's prompt, from the project pack (qa/prompts/jira-bug-translate.md)
       - id: bugs-brief
         harness: script
         profile: dev-read
-        shared: [qa-prompts]
         limits: { timeout: 5m }
         outputs:
           prompt: "The translation brief"
         prompt: |
           set -euo pipefail
-          node "$MYORCH_WORKSPACE/project/qa/bin/bugs.mjs" brief "$MYORCH_WORKSPACE" "$MYORCH_ROUND" \
-            "$MYORCH_WORKSPACE/shared/qa-prompts/jira-bug-translate.md" > /tmp/brief.json
+          node "$MYORCH_WORKSPACE/project/qa/bin/bugs.mjs" brief "$MYORCH_WORKSPACE" "$MYORCH_ROUND" > /tmp/brief.json
           node -e 'const b = require("/tmp/brief.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
             summary: `translation brief for ${b.drafts} draft(s)`, files: [], outputs: {prompt: b.prompt}}))'
 

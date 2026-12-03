@@ -31,7 +31,6 @@ def test_without_jira_write_the_flow_is_round_two_and_the_outcome():
     assert ids[-2:] == ["check-feedback", "outcome"]
     assert item(f, "outcome").needs == ["check-feedback"]  # inherits the needs of the removed write steps
     assert "ticket-write" not in {getattr(i, "profile", None) for i in f.steps}
-    assert "qa-prompts" not in read_flow_file(VERIFY, INPUTS, PROJECT)
 
 
 def test_with_jira_write_the_write_steps_come_after_round_two():
@@ -47,7 +46,7 @@ def test_with_jira_write_the_write_steps_come_after_round_two():
     assert isinstance(loop, Loop) and [s.id for s in loop.steps] == ["bugs-brief", "bugs-translate", "bugs-preview"]
     agents = [item(f, "writeback-draft"), loop.steps[1]]
     assert all(a.harness == "claude-code" and a.tools == ["Write"] and a.knowledge is False for a in agents)
-    assert loop.steps[0].shared == ["qa-prompts"] and item(f, "outcome").shared == ["qa"]
+    assert not loop.steps[0].shared and item(f, "outcome").shared == ["qa"]
     # the approvals: the bugs' sends change requests back into the translation loop; each write is for its subject
     assert item(f, "bugs-approval").approval.changes.loop == "bug-translate"
     assert item(f, "writeback-approval").approval.changes is None

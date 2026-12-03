@@ -95,6 +95,8 @@ def test_provider_roles():
     assert resolve_providers(["github", "artifacts", "claude"], project) == ["github-mdm", "claude"]
     assert resolve_providers(["github"], None) == ["github"]  # no project: role is the instance name
     assert resolve_providers(["github", "artifacts"], {"providers": {"github": "github-bot"}}) == ["github-bot"]
+    assert resolve_providers(["jira-write"], {"providers": {}}) == []  # optional: unused unless mapped
+    assert resolve_providers(["jira-write"], {"providers": {"jira-write": "jira-write-x"}}) == ["jira-write-x"]
 
 
 def test_editable_scopes(root):
