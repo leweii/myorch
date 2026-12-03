@@ -266,13 +266,16 @@ def test_a_branch_develop_already_has_is_fine(tmp_path: Path):
     assert json.loads(manifest.read_text())["outputs"]["merged_into"] == {"branch": "develop", "commit": ""}
 
 
-def test_a_conflict_with_develop_fails_the_step_after_the_push(tmp_path: Path):
+def test_a_conflict_with_develop_is_reported_not_failed(tmp_path: Path):
     ws, repo, origin = workspace(tmp_path)
     env, calls = fake_gh(tmp_path, existing=[], merge="409")
     head = git(repo, "rev-parse", "HEAD")
     res, manifest = run(tmp_path, ws, repo, head, open_pr=True, env_extra=env, merge_into="develop", base="master")
-    assert res.returncode != 0 and not manifest.exists()
-    assert "merging it into develop failed: a merge conflict" in res.stderr and "pull/42" in res.stderr
+    assert res.returncode == 0, res.stderr
+    m = json.loads(manifest.read_text())
+    assert m["outputs"]["merge_conflict"] == "develop" and m["outputs"]["merged_into"] is None  # merge-* resolve it in a PR
+    assert m["outputs"]["delivery"]["merge_conflict"] == "develop" and "pull/42" in m["outputs"]["pr_url"]
+    assert "merging into develop conflicts" in m["summary"]
     assert git(origin, "rev-parse", "refs/heads/MD-5-run") == head
 
 

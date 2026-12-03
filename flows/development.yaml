@@ -908,3 +908,148 @@ steps:
       merge_into: "{{project.flows.development.merge_into}}"   # cookbook: develop; never the base (master stays a person's job)
       publish: "{{project.flows.development.auto_publish}}"
       reviewed: "{{steps.risk-rules.outputs.head_sha}}"
+
+  # ⑦ The approved branch conflicts with merge_into (cookbook: develop): deliver merged nothing there and
+  # said so (outputs.merge_conflict). Instead of failing the run, the conflict is resolved on a branch from
+  # merge_into (<branch>-into-develop) and offered as a pull request into it; a person merges that PR.
+  # The PR into the base (master) is untouched. Nice to have: each step has on_failed: skip, so a resolution
+  # that does not work out ends the run with the conflict reported (deliver's summary) instead of blocking it.
+  - id: merge-prepare
+    if: "project.flows.development.merge_into"
+    harness: script
+    profile: dev-git
+    needs: [deliver]
+    when: "steps.deliver.outputs.merge_conflict != null"
+    on_failed: skip
+    outputs:
+      branch: "The branch the merge is made on: <run branch>-into-<merge_into>"
+      conflicted: "How many files conflict (0: it merged cleanly here, merge_into moved since deliver)"
+    limits: { timeout: 10m, retries: 1 }
+    prompt: |
+      set -euo pipefail
+      cd "$MYORCH_WORKSPACE/repo"
+      into="{{steps.deliver.outputs.merge_conflict}}"
+      case "$into" in ""|"$MYORCH_PROJECT_BASE"|master) echo "Not merging into '${into}': never the base branch or master." >&2; exit 3 ;; esac
+      auth=(-c "http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')")
+      approved=$(git rev-parse HEAD)   # deliver checked HEAD is the approved commit, and pushed it
+      git "${auth[@]}" fetch --quiet origin "+refs/heads/$into:refs/remotes/origin/$into"
+      base_sha=$(git rev-parse "origin/$into")
+      branch="$MYORCH_BRANCH-into-$into"
+      git checkout --quiet -B "$branch" "origin/$into"
+      git merge --quiet --no-ff --no-commit "$approved" >/dev/null 2>&1 || true
+      printf "Merge branch '%s' into %s\n" "$MYORCH_BRANCH" "$into" > "$(git rev-parse --git-dir)/MERGE_MSG"   # the team's message, for --no-edit
+      git diff --name-only --diff-filter=U > /tmp/conflicts.txt
+      n=$(wc -l < /tmp/conflicts.txt | tr -d ' ')
+      if [ "$n" = 0 ]; then git commit --quiet --no-edit -m "Merge branch '$MYORCH_BRANCH' into $into"; fi
+      mkdir -p "$MYORCH_WORKSPACE/docs/merge"
+      python3 - "$into" "$branch" "$approved" "$base_sha" "$n" <<'PY'
+      import json, os, sys
+      into, branch, approved, base_sha, n = sys.argv[1:]
+      files = open("/tmp/conflicts.txt").read().split()
+      json.dump({"into": into, "branch": branch, "approved": approved, "base_sha": base_sha, "conflicts": files},
+                open(os.path.join(os.environ["MYORCH_WORKSPACE"], "docs/merge/prepare.json"), "w"), indent=1)
+      summary = (f"Merging {approved[:12]} into {into} ({base_sha[:12]}) on {branch}: "
+                 + (f"{n} conflicted file(s): {', '.join(files[:20])}" if files else "no conflict here (merge_into moved since deliver), committed"))
+      json.dump({"status": "ok", "summary": summary, "outputs": {"branch": branch, "conflicted": int(n)}},
+                open(os.path.join(os.environ.get("MYORCH_OUT_DIR", "/sandbox/out"), "manifest.json"), "w"))
+      PY
+
+  - id: merge-resolve
+    if: "project.flows.development.merge_into"
+    harness: claude-code
+    profile: dev-write
+    model: claude-opus-5-5
+    needs: [merge-prepare]
+    when: "steps.merge-prepare.outputs.conflicted > 0"
+    on_failed: skip
+    outputs:
+      checks_passed: "true when the project's checks passed on the merged result"
+    limits: { timeout: 40m, retries: 0 }
+    prompt: |
+      The run's approved change was pushed and its pull request into {{project.base}} is open. Merging it into
+      {{steps.deliver.outputs.merge_conflict}} conflicts. Your job: finish that merge, so a person can merge it into
+      {{steps.deliver.outputs.merge_conflict}} with a small pull request.
+
+      State: repo/ is on branch {{steps.merge-prepare.outputs.branch}}, made from origin/{{steps.deliver.outputs.merge_conflict}},
+      with `git merge --no-commit` of the approved commit in progress. docs/merge/prepare.json lists the conflicted files.
+      What the change does: docs/requirements.md, docs/design.md, docs/implementation.md, docs/delivery.md.
+
+      1. Resolve every conflict so that the result has both: everything {{steps.deliver.outputs.merge_conflict}} has, and this run's change.
+         Read both sides (`git diff`, `git log --oneline -5 MERGE_HEAD`, `git log origin/{{steps.deliver.outputs.merge_conflict}} -5 -- <file>`) before you choose.
+         Lists and registries (for example publish.json, versions, dependency lists, route or bean registrations) usually need both sides' entries.
+         When the other side changed the same code for another feature, keep its behaviour and apply this run's change on top of it.
+      2. Change nothing beyond what the merge needs. No refactoring, no fixes of unrelated problems, no new features.
+      3. Run the checks: /sandbox/bin/myorch-checks. Fix what the merge broke. Failures under "environment" are not the code's: note them.
+      4. `git add` the resolved files and commit the merge: `git commit --no-edit` (keep the message "Merge branch ... into ...").
+         Do not push: the next step does, after checking the merge.
+      5. Write docs/merge/resolution.md, for the person who merges the pull request: for each conflicted file, what each side
+         changed and how you combined them; then the checks' result. Short and concrete.
+
+      Stop, without committing, and set status failed with the reason in the summary when a conflict needs a decision about
+      behaviour you cannot make from the code and the documents (both sides want the same thing to behave differently). A person then merges by hand.
+
+  - id: merge-pr
+    if: "project.flows.development.merge_into"
+    harness: script
+    profile: dev-git
+    needs: [merge-resolve]
+    when: "steps.merge-prepare.outputs.branch != null and (steps.merge-prepare.outputs.conflicted == 0 or steps.merge-resolve.status == 'succeeded')"
+    on_failed: skip
+    outputs:
+      pr_url: "The pull request into merge_into with the resolved merge"
+    limits: { timeout: 10m, retries: 1 }
+    prompt: |
+      set -euo pipefail
+      cd "$MYORCH_WORKSPACE/repo"
+      python3 - <<'PY'
+      import json, os, subprocess, sys
+      ws = os.environ["MYORCH_WORKSPACE"]
+      prep = json.load(open(os.path.join(ws, "docs/merge/prepare.json")))
+      into, branch, approved, base_sha = prep["into"], prep["branch"], prep["approved"], prep["base_sha"]
+      git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True, check=True).stdout.strip()
+      def refuse(why):
+          sys.exit(f"Not opening a pull request into {into}: {why}. Merge {os.environ['MYORCH_BRANCH']} into {into} by hand.")
+      if into in ("", os.environ["MYORCH_PROJECT_BASE"], "master"):
+          refuse("never the base branch or master")
+      # Only the merge the agent was asked for: a merge commit of exactly these two, nothing left over.
+      if os.path.exists(".git/MERGE_HEAD") or git("diff", "--name-only", "--diff-filter=U"):
+          refuse("the merge is not finished")
+      if git("rev-parse", "--abbrev-ref", "HEAD") != branch:
+          refuse(f"HEAD is not on {branch}")
+      if git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:] != [base_sha, approved]:
+          refuse(f"HEAD is not a merge of {into} ({base_sha[:12]}) and the approved commit ({approved[:12]})")
+      if git("status", "--porcelain", "--untracked-files=no"):
+          refuse("there are uncommitted changes")
+      basic = subprocess.run(["base64"], input=f"x-access-token:{os.environ['GITHUB_TOKEN']}", capture_output=True, text=True).stdout.replace("\n", "")
+      auth = ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
+      there = subprocess.run(["git", *auth, "ls-remote", "origin", f"refs/heads/{branch}"], capture_output=True, text=True).stdout.split()
+      if not there or there[0] != git("rev-parse", "HEAD"):  # a retry finds it already pushed; no force push
+          p = subprocess.run(["git", *auth, "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}"], capture_output=True, text=True)
+          if p.returncode != 0:
+              refuse(f"pushing {branch} failed: {p.stderr.strip()[-400:]}")
+      def gh(*args, body=None):
+          r = subprocess.run(["gh", "api", *args] + (["--input", "-"] if body is not None else []),
+                             input=json.dumps(body) if body is not None else None, capture_output=True, text=True)
+          if r.returncode != 0:
+              refuse(f"gh api {args[0]}: {(r.stderr or r.stdout).strip()[:600]}")
+          return json.loads(r.stdout or "null")
+      repo, run_id = os.environ["MYORCH_PROJECT_REPO"], os.environ.get("MYORCH_RUN_ID", "")
+      read = lambda rel: open(os.path.join(ws, rel), encoding="utf-8").read() if os.path.exists(os.path.join(ws, rel)) else ""
+      deliver = json.load(open(os.path.join(ws, ".myorch/steps/deliver/out/manifest.json"))).get("outputs", {}) \
+          if os.path.exists(os.path.join(ws, ".myorch/steps/deliver/out/manifest.json")) else {}
+      main_pr = deliver.get("pr_url") or ""
+      title = f"Merge branch '{os.environ['MYORCH_BRANCH']}' into {into}"
+      conflicts = prep["conflicts"]
+      body = (f"Merges the approved change of {os.environ['MYORCH_BRANCH']}" + (f" ({main_pr})" if main_pr else "") + f" into {into}.\n\n"
+              + (f"Merging it directly conflicted in: {', '.join(f'`{c}`' for c in conflicts)}. myorch resolved the conflicts on this branch; "
+                 "review the resolution below, then merge.\n\n" + (read("docs/merge/resolution.md").strip() or "(No resolution notes were written.)")
+                 if conflicts else f"It conflicted when deliver ran; {into} has moved since and it merges cleanly now.")
+              + f"\n\n<!-- myorch-merge run={run_id} -->\n")
+      owner = repo.split("/")[0]
+      existing = gh(f"repos/{repo}/pulls?state=open&head={owner}:{branch}&per_page=1") or []
+      pr_url = existing[0]["html_url"] if existing else gh(f"repos/{repo}/pulls", "--method", "POST",
+                                                           body={"title": title, "head": branch, "base": into, "body": body})["html_url"]
+      json.dump({"status": "ok", "summary": f"Pushed {branch} and {'updated' if existing else 'opened'} the pull request into {into}: {pr_url}. "
+                 f"Merge it to put the change on {into}.", "outputs": {"pr_url": pr_url}},
+                open(os.path.join(os.environ.get("MYORCH_OUT_DIR", "/sandbox/out"), "manifest.json"), "w"))
+      PY

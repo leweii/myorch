@@ -14,7 +14,8 @@
 # event. Without open_pr it calls no platform API and people open the PR themselves.
 # With merge_into (the project's flows.development.merge_into, cookbook: develop) and an approval, it
 # then merges the run's branch into that branch with GitHub's merges API ("Merge branch '<branch>' into
-# develop", the way the team does it). The pull request into the base stays open: merging into the base
+# develop", the way the team does it). A conflict does not fail the step: nothing is merged, and the output
+# merge_conflict names the branch (development resolves it in a PR there). The pull request into the base stays open: merging into the base
 # (master) is always a person's job, and deliver refuses a merge_into that is the base or master.
 # Interface: docs/notes/2026-11-02-delivery-interface.md
 #
@@ -37,6 +38,7 @@ item:
     delivery: "What was pushed (channels use it to tell people): branch, base, commit, title, ticket, repo, description, pr_template, published, media (repo and files pushed to the project's media repository, or null)"
     pr_url: "The pull request's link, when open_pr is set (empty otherwise)"
     merged_into: "With merge_into: {branch, commit} of the merge into that branch (commit empty when it already had the change); null otherwise"
+    merge_conflict: "With merge_into: the branch the merge conflicted with (nothing merged; the development flow's merge-* steps resolve it in a PR); null otherwise"
   prompt: |
     set -euo pipefail
     if [ "$MYORCH_BRANCH" = "$MYORCH_PROJECT_BASE" ]; then
@@ -277,17 +279,23 @@ item:
     # After the approval: merge the run's branch into merge_into (develop) on GitHub. The PR into the base
     # stays open for a person. 201: merged; 204: the branch already had it; 409: a conflict, nothing merged.
     into = os.environ.get("DELIVER_MERGE_INTO", "").strip()
-    merged_into = None
+    merged_into = merge_conflict = None
     if into and not published:
         r = subprocess.run(["gh", "api", f"repos/{repo}/merges", "--method", "POST", "--input", "-"],
                            input=json.dumps({"base": into, "head": commit,
                                              "commit_message": f"Merge branch '{branch}' into {into}"}),
                            capture_output=True, text=True)
-        if r.returncode != 0:
-            err = (r.stderr or r.stdout).strip()
-            why = "a merge conflict" if "409" in err else err[-800:]
-            raise SystemExit(f"Pushed {branch}" + (f" and opened {pr_url}" if pr_url else "") + f", but merging it into {into} failed: {why}. "
+        err = (r.stderr or r.stdout).strip() if r.returncode != 0 else ""
+        if r.returncode != 0 and "409" not in err:
+            raise SystemExit(f"Pushed {branch}" + (f" and opened {pr_url}" if pr_url else "") + f", but merging it into {into} failed: {err[-800:]}. "
                              f"Nothing was merged into {into}: merge {branch} into {into} by hand, or continue the run with from_run.")
+    if into and not published and r.returncode != 0:
+        # A conflict is not a failure of the delivery: the branch and the PR are out. The flow resolves it
+        # on a branch from merge_into and opens a PR there (development: merge-prepare, merge-resolve, merge-pr).
+        merge_conflict = into
+        delivery["merge_conflict"] = into
+        summary += f"; merging into {into} conflicts, nothing was merged there: it is resolved next in a pull request into {into}"
+    elif into and not published:
         sha = (json.loads(r.stdout) or {}).get("sha", "") if r.stdout.strip() else ""  # 204 (already there): no body
         merged_into = {"branch": into, "commit": sha}
         delivery["merged_into"] = merged_into
@@ -299,7 +307,8 @@ item:
         delivery["description"] = description = description.rstrip("\n") + note
         open(os.path.join(ws, "docs/delivery.md"), "w", encoding="utf-8").write(description)
 
-    json.dump({"status": "ok", "summary": summary, "outputs": {"delivery": delivery, "pr_url": pr_url, "merged_into": merged_into}},
+    json.dump({"status": "ok", "summary": summary, "outputs": {"delivery": delivery, "pr_url": pr_url, "merged_into": merged_into,
+                                                          "merge_conflict": merge_conflict}},
               open(os.path.join(os.environ.get("MYORCH_OUT_DIR", "/sandbox/out"), "manifest.json"), "w"),
               ensure_ascii=False)
     print(f"pushed {branch} at {commit}" + (f"; pull request {pr_url}" if pr_url else "") + (f"; merged into {into}" if merged_into else ""))
