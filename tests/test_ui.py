@@ -113,7 +113,46 @@ def test_image_signatures_decide_what_may_be_attached():
     assert sniff_image(b"<svg xmlns='http://www.w3.org/2000/svg'/>") is None and sniff_image(b"") is None
 
 
-def test_a_reply_carries_attached_images_to_the_agent_and_the_page_can_find_them_again(tmp_path):
+def _xlsx(rows: list[list[str]]) -> bytes:
+    """A minimal workbook: one sheet "Mapping", strings shared, numbers inline."""
+    import io
+    import zipfile
+
+    shared = sorted({c for r in rows for c in r if not c.isdigit()})
+    cells = "".join(f'<row r="{i}">' + "".join(
+        f'<c r="{chr(65 + j)}{i}"><v>{c}</v></c>' if c.isdigit() else f'<c r="{chr(65 + j)}{i}" t="s"><v>{shared.index(c)}</v></c>'
+        for j, c in enumerate(r)) + "</row>" for i, r in enumerate(rows, 1))
+    m = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("xl/workbook.xml", f'<workbook {m} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                                      '<sheets><sheet name="Mapping" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                                                 '<Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>')
+        z.writestr("xl/sharedStrings.xml", f"<sst {m}>" + "".join(f"<si><t>{x}</t></si>" for x in shared) + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", f"<worksheet {m}><sheetData>{cells}</sheetData></worksheet>")
+    return buf.getvalue()
+
+
+def test_files_that_may_be_attached_and_a_workbook_as_csv():
+    from myorch.attachments import derived_files, label_for, sniff_file
+
+    assert sniff_file(_png(), "image.png") == "png" and sniff_file(b"%PDF-1.7 x", "spec.pdf") == "pdf"
+    assert sniff_file(_xlsx([["a"]]), "mapping.xlsx") == "xlsx" and sniff_file("名称,id\n菜,1\n".encode(), "m.csv") == "csv"
+    assert sniff_file(b"plain", "") == "txt"
+    for data, name, error in [(b"", "a.csv", "empty"), (b"MZ\x00\x01", "tool.exe", "cannot be attached"),
+                              (b"PK\x03\x04zip", "a.zip", "cannot be attached"), (b"\x00\x01", "a.csv", "cannot be attached"),
+                              (b"x" * 10_000_001, "a.txt", "larger")]:
+        with pytest.raises(ValueError, match=error):
+            sniff_file(data, name)
+    sheets = derived_files("docs/attachments/" + "a" * 16 + ".xlsx", _xlsx([["item", "version"], ["Beef", "3"]]))
+    assert sheets == {"docs/attachments/" + "a" * 16 + "-sheet1.csv": "# sheet: Mapping\nitem,version\nBeef,3\n".encode()}
+    assert derived_files("docs/attachments/x.xlsx", b"PK\x03\x04broken") == {}  # unreadable: the agent still has the file
+    assert label_for(2, "docs/attachments/x.png") == "[image 2]" and label_for(3, "d/x.xlsx", "m[1].xlsx") == "[file 3: m1.xlsx]"
+    assert label_for(1, "d/x.png", label="[image 4]") == "[image 4]" and label_for(1, "d/x.png", label="bad") == "[image 1]"
+
+
+def test_a_reply_carries_attached_files_to_the_agent_and_the_page_can_find_them_again(tmp_path):
     import asyncio
     import re
 
@@ -122,11 +161,12 @@ def test_a_reply_carries_attached_images_to_the_agent_and_the_page_can_find_them
     class Relay:
         client = store = None
         sent: list = []
-        files = ["a" * 16 + ".png"]
+        written: dict = {}
+        files = ["a" * 16 + ".png", "b" * 16 + ".xlsx", "b" * 16 + "-sheet1.csv", "b" * 16 + "-sheet2.csv"]
         waiting = [{"step": "develop", "kind": "question", "text": "Which?"}]
 
-        async def write_attachment(self, run_id, data, ext):
-            return f"docs/attachments/{'b' * 16}.{ext}"
+        async def write_attachments(self, run_id, files):
+            self.written.update(files)
 
         async def list_files(self, run_id, rel, depth):
             return self.files
@@ -142,36 +182,43 @@ def test_a_reply_carries_attached_images_to_the_agent_and_the_page_can_find_them
 
     svc.run_detail = detail
     svc.log = lambda *a, **k: None
-    ok = f"docs/attachments/{'a' * 16}.png"
+    img, book = f"docs/attachments/{'a' * 16}.png", f"docs/attachments/{'b' * 16}.xlsx"
 
-    assert asyncio.run(svc.attach("r1", _png())) == {"path": f"docs/attachments/{'b' * 16}.png", "bytes": len(_png())}
-    for data, error in [(b"", "empty"), (b"GIF89a" + b"x" * 5_000_001, "larger"), (b"<html>", "Only PNG")]:
+    got = asyncio.run(svc.attach("r1", _png()))
+    assert re.fullmatch(r"docs/attachments/[0-9a-f]{16}\.png", got["path"]) and got["derived"] == [] and relay.written[got["path"]] == _png()
+    got = asyncio.run(svc.attach("r1", _xlsx([["a", "1"]]), "mapping.xlsx"))
+    assert got["derived"] == [got["path"][:-5] + "-sheet1.csv"] and set(got["derived"]) <= set(relay.written)
+    for data, error in [(b"", "empty"), (b"GIF89a" + b"x" * 5_000_001, "image may be at most"), (b"<html>\x00", "cannot be attached")]:
         with pytest.raises(ValueError, match=error):
-            asyncio.run(svc.attach("r1", data))
+            asyncio.run(svc.attach("r1", data, "x.html"))
 
-    asyncio.run(svc.reply("r1", "develop", "Use this one", [ok]))
+    asyncio.run(svc.reply("r1", "develop", "See [image 1] and the mapping in [file 2: mapping.xlsx]",
+                          [{"path": img, "label": "[image 1]"}, {"path": book, "name": "mapping.xlsx", "label": "[file 2: mapping.xlsx]"}]))
     step, text = relay.sent[-1]
-    assert step == "develop" and text.startswith("Use this one\n\n" + ATTACH_MARK) and f"- /sandbox/workspace/{ok}" in text
-    asyncio.run(svc.reply("r1", "develop", "  ", [ok]))
-    assert relay.sent[-1][1].startswith("(Images only.)")
-    asyncio.run(svc.reply("r1", "develop", "no images"))
-    assert relay.sent[-1][1] == "no images"
-    # what app.js splitAttachments looks for: the mark, then one "- /sandbox/workspace/<path>" per image
-    assert re.search(rf"\n\n\[myorch: attached images\]\n[^\n]*\n(- /sandbox/workspace/docs/attachments/[0-9a-f]{{16}}\.png\n?)+$", text)
+    assert step == "develop" and text.startswith("See [image 1] and the mapping in [file 2: mapping.xlsx]\n\n" + ATTACH_MARK)
+    assert f"- [image 1] /sandbox/workspace/{img}\n" in text
+    assert (f"- [file 2: mapping.xlsx] /sandbox/workspace/{book} (each sheet as CSV: /sandbox/workspace/docs/attachments/{'b' * 16}-sheet1.csv, "
+            f"/sandbox/workspace/docs/attachments/{'b' * 16}-sheet2.csv)") in text
+    asyncio.run(svc.reply("r1", "develop", "  ", [img]))  # an older client: paths only
+    assert relay.sent[-1][1].startswith("(Attachments only.)") and f"- [image 1] /sandbox/workspace/{img}" in relay.sent[-1][1]
+    asyncio.run(svc.reply("r1", "develop", "no files"))
+    assert relay.sent[-1][1] == "no files"
+    # what app.js splitAttachments looks for: the mark, then one "- [placeholder] /sandbox/workspace/<path>" per file
+    assert re.search(r"\n\n\[myorch: attached files\]\n[^\n]*\n(- \[[^\n]*?\] /sandbox/workspace/docs/attachments/[0-9a-f]{16}\.[a-z]+[^\n]*\n?)+$", text)
 
     n = len(relay.sent)
-    for images, error in [(["../../etc/passwd"], "uploaded to this run"), ([ok, ok], "uploaded to this run"),
-                          ([f"docs/attachments/{'c' * 16}.png"], "not in the run"),
-                          ([f"docs/attachments/{i:016x}.png" for i in range(MAX_ATTACH + 1)], "up to")]:
+    for files, error in [(["../../etc/passwd"], "uploaded to this run"), ([img, img], "uploaded to this run"),
+                         ([f"docs/attachments/{'c' * 16}.png"], "not in the run"),
+                         ([f"docs/attachments/{i:016x}.png" for i in range(MAX_ATTACH + 1)], "up to")]:
         with pytest.raises(ValueError, match=error):
-            asyncio.run(svc.reply("r1", "develop", "x", images))
+            asyncio.run(svc.reply("r1", "develop", "x", files))
     relay.waiting = [{"step": "review-loop", "kind": "loop", "text": "Decide"}]
     with pytest.raises(ValueError, match="loop"):
-        asyncio.run(svc.reply("r1", "review-loop", "x", [ok]))
+        asyncio.run(svc.reply("r1", "review-loop", "x", [img]))
     assert len(relay.sent) == n  # none of the refused ones reached the agent
 
 
-def test_a_run_is_started_with_its_images_named_in_the_request(tmp_path):
+def test_a_run_is_started_with_its_files_named_in_the_request(tmp_path):
     import asyncio
 
     from myorch.ui.service import ATTACH_MARK, Service
@@ -188,19 +235,22 @@ def test_a_run_is_started_with_its_images_named_in_the_request(tmp_path):
     svc = Service(relay, tmp_path, tmp_path, "jakobhe", log_dir=tmp_path / "log")
     logged = []
     svc.log = lambda run, e: logged.append(e)
-    asyncio.run(svc.start("development", "sp", {}, "Fix the layout", images=[_png(), _png()]))
+    asyncio.run(svc.start("development", "sp", {}, "Fix the layout [image 1], data in [file 2: m.xlsx]", images=[_png()],
+                          files=[{"data": _xlsx([["a"]]), "name": "m.xlsx", "label": "[file 2: m.xlsx]"}]))
     paths = list(relay.got["attachments"])
-    assert len(paths) == 2 and all(p.startswith("docs/attachments/") and p.endswith(".png") for p in paths)
-    assert relay.got["message"].startswith("Fix the layout\n\n" + ATTACH_MARK) and all(f"/sandbox/workspace/{p}" in relay.got["message"] for p in paths)
-    assert logged[-1]["text"] == relay.got["message"]  # the console shows the request with its images
+    assert len(paths) == 3 and paths[0].endswith(".png") and paths[1].endswith(".xlsx") and paths[2].endswith("-sheet1.csv")
+    msg = relay.got["message"]
+    assert msg.startswith("Fix the layout [image 1], data in [file 2: m.xlsx]\n\n" + ATTACH_MARK)
+    assert f"- [image 1] /sandbox/workspace/{paths[0]}" in msg and f"- [file 2: m.xlsx] /sandbox/workspace/{paths[1]} (each sheet as CSV" in msg
+    assert logged[-1]["text"] == msg  # the console shows the request with its files
     asyncio.run(svc.start("development", "sp", {}, "Plain"))
     assert relay.got["attachments"] == {} and relay.got["message"] == "Plain"
     asyncio.run(svc.start("development", "sp", {}, "", images=[_png()]))
-    assert relay.got["message"].startswith("(Images only.)")
-    with pytest.raises(ValueError, match="Only PNG"):
-        asyncio.run(svc.start("development", "sp", {}, "x", images=[b"<svg/>"]))
+    assert relay.got["message"].startswith("(Attachments only.)")
+    with pytest.raises(ValueError, match="cannot be attached"):
+        asyncio.run(svc.start("development", "sp", {}, "x", files=[{"data": b"<svg/>\x00", "name": "a.svg"}]))
     with pytest.raises(ValueError, match="at most"):
-        asyncio.run(svc.start("development", "sp", {}, "x", images=[_png()] * 7))
+        asyncio.run(svc.start("development", "sp", {}, "x", images=[_png()] * 11))
 
 
 def test_schedules_show_the_runs_they_started_and_can_be_paused_resumed_and_fired(tmp_path, monkeypatch):

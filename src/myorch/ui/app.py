@@ -34,7 +34,7 @@ from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, R
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from myorch.attachments import MAX_ATTACH_BYTES
+from myorch.attachments import ATTACH_PATH, MAX_ATTACH_BYTES
 from myorch.channels.auth import acting_kind
 from myorch.channels.http import HUMAN_ONLY
 from myorch.channels.http import allowed_hosts as channel_allowed_hosts
@@ -184,12 +184,14 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
             inputs = {str(k): str(v) for k, v in (b.get("inputs") or {}).items()}
             try:
                 images = [base64.b64decode(str(x), validate=True) for x in b.get("images") or []]  # attached to the request
+                files = [{"data": base64.b64decode(str(f.get("data") or ""), validate=True), "name": str(f.get("name") or "")[:200],
+                          "label": str(f.get("label") or "")[:160]} for f in b.get("files") or [] if isinstance(f, dict)]
             except ValueError:
-                return err("An attached image is not valid base64.")
+                return err("An attached file is not valid base64.")
             try:
                 kn = b.get("knowledge")  # names to mount; absent: the project's defaults
                 run_id = await svc.start(flow, project, inputs, str(b.get("message") or ""),
-                                         [str(x) for x in kn] if isinstance(kn, list) else None, labels_of(b), images)
+                                         [str(x) for x in kn] if isinstance(kn, list) else None, labels_of(b), images, files)
             except NotAllowed as e:  # not one of this person's projects
                 return err(str(e), 403)
             except (ValueError, FileNotFoundError) as e:
@@ -241,10 +243,10 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
             return err(f"A personal token cannot {action}: sign in to the console, or use Slack.", 403)
         try:
             if action == "reply":
-                images = [str(x) for x in b.get("images") or []]
-                if not text.strip() and not images:
+                files = [f if isinstance(f, dict) else str(f) for f in [*(b.get("files") or []), *(b.get("images") or [])]]
+                if not text.strip() and not files:
                     return err("The reply cannot be empty.")
-                await svc.reply(rid, step, text, images)
+                await svc.reply(rid, step, text, files)
             elif action == "approve":
                 await svc.approve(rid, step, text)
             elif action == "reject":
@@ -273,11 +275,12 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         return JSONResponse({"ok": True})
 
     async def attach(req: Request) -> Response:
-        """POST /api/runs/{rid}/attachments: the bytes of one image; answers {path}. Reply names it afterwards."""
+        """POST /api/runs/{rid}/attachments?name=<file name>: the bytes of one file; answers {path, derived}.
+        The reply names it afterwards."""
         if int(req.headers.get("content-length") or 0) > MAX_ATTACH_BYTES:
-            return err(f"The image is larger than {MAX_ATTACH_BYTES // 1_000_000} MB.", 413)
+            return err(f"The file is larger than {MAX_ATTACH_BYTES // 1_000_000} MB.", 413)
         try:
-            return JSONResponse(await svc.attach(req.path_params["rid"], await req.body()))
+            return JSONResponse(await svc.attach(req.path_params["rid"], await req.body(), req.query_params.get("name", "")[:200]))
         except NotAllowed as e:
             return err(str(e), 403)
         except (ValueError, RuntimeError) as e:
@@ -381,6 +384,17 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
 
     async def read_raw(req: Request) -> Response:
         path = req.query_params.get("path", "")
+        if not image_type(path) and ATTACH_PATH.fullmatch(path):  # an attached document: downloaded, never shown
+            try:
+                data = await svc.read_attachment(req.path_params["rid"], path)
+            except (ValueError, RuntimeError) as e:
+                return err(str(e))
+            if data is None:
+                return err(f"No such file: {path}.", 404)
+            name = re.sub(r"[^\w.-]", "_", req.query_params.get("name") or path.rsplit("/", 1)[-1])[:120]
+            return Response(data, media_type="application/octet-stream",
+                            headers={"content-disposition": f'attachment; filename="{name}"', "content-security-policy": "sandbox",
+                                     "x-content-type-options": "nosniff", "cache-control": "no-store"})
         try:
             got = await svc.read_image(req.path_params["rid"], path)
         except (ValueError, RuntimeError) as e:

@@ -43,7 +43,7 @@ Every tab has its own address, so you can send a link to a run or a step. Press 
 1. Click **New run** (**Alt+N**).
 2. Pick the **Project**, then the **Task**. The task is the flow, for example **Development** or **Warm caches**. The right side shows the steps the run will take.
 3. Fill in the task's fields. A development run of cookbook asks for the Jira ticket number.
-4. Write the first message in **Details**. It goes to the flow verbatim, so write what you want done, as you would to a colleague. You can paste or drop images into it.
+4. Write the first message in **Details**. It goes to the flow verbatim, so write what you want done, as you would to a colleague. You can attach files to it, and to a reply when an agent asks you something: paste them (Ctrl/Cmd+V), drop them, or click **Attach file**. Images, PDF, Word, Excel, PowerPoint and text files (CSV, TXT, Markdown, JSON, YAML, XML, logs, SQL) are accepted, up to 10 files of 10 MB each (images 5 MB). Each file puts a placeholder where the cursor is, such as `[image 1]` or `[file 2: mapping.xlsx]`, so you can write which file you mean ("the versions are in [file 2: mapping.xlsx]"); the agent gets the same placeholders with the files. Removing a file removes its placeholder. An Excel workbook (`.xlsx`) also reaches the agent as one CSV per sheet. In the conversation the placeholders are highlighted, images show below the message and other files can be downloaded.
 5. Click **Start** (**⌘+Enter**).
 
 The run opens as a tab. You are its initiator: it shows under your name, and its questions and approvals wait on you and on everyone else who sees the project.
