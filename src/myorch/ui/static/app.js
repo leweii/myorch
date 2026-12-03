@@ -742,18 +742,49 @@ function bubble(cls, who, ...kids) {
   return el("div", { class: `msg ${cls}` }, who ? el("div", { class: "who", text: who }) : null, el("div", { class: "bubble" }, ...kids));
 }
 
-// A reply that carried images ends with their paths (ui/service.py attach_block); show them, not the paths.
+// A message that carried attachments ends with their placeholders and paths (attachments.py attach_block):
+// show the files, not the paths. Messages from before files: "[myorch: attached images]", paths only.
+const PLACEHOLDER = /\[(?:image|file) \d{1,2}(?:: [^\[\]\n]{1,120})?\]/g;
 function splitAttachments(text) {
-  const i = (text || "").indexOf("\n\n[myorch: attached images]\n");
-  if (i < 0) return { text, images: [] };
-  const images = [...text.slice(i).matchAll(/^- \/sandbox\/workspace\/(docs\/attachments\/[0-9a-f]{16}\.(?:png|jpg|gif|webp))$/gm)].map((m) => m[1]);
-  return { text: text.slice(0, i).replace(/^\(Images only\.\)$/, ""), images };
+  const t = text || "", m = /\n\n\[myorch: attached (?:files|images)\]\n/.exec(t);
+  if (!m) return { text: t, files: [] };
+  const files = [...t.slice(m.index).matchAll(/^- (\[[^\n]*?\] )?\/sandbox\/workspace\/(docs\/attachments\/[0-9a-f]{16}\.([a-z]+))/gm)]
+    .map(([, label, path, ext], n) => ({ label: (label || `[image ${n + 1}]`).trim(), path, image: ["png", "jpg", "gif", "webp"].includes(ext) }));
+  return { text: t.slice(0, m.index).replace(/^\((?:Images|Attachments) only\.\)$/, ""), files };
+}
+
+// The text with its placeholders marked, so you see where each attachment belongs.
+function withPlaceholders(text) {
+  const out = [];
+  let at = 0;
+  for (const m of text.matchAll(PLACEHOLDER)) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    out.push(el("span", { class: "att-ph", text: m[0] }));
+    at = m.index + m[0].length;
+  }
+  out.push(text.slice(at));
+  return el("div", { class: "pre" }, ...out);
+}
+
+function attachmentsView(files) {
+  if (!files.length) return null;
+  return el("div", { class: "shots" }, files.map((f) => {
+    const url = `/api/runs/${enc(S.run)}/raw?path=${encodeURI(f.path)}`;
+    const name = (f.label.match(/^\[file \d+: (.*)\]$/) || [])[1] || "";
+    return f.image
+      ? el("a", { class: "shot", href: url, target: "_blank", rel: "noopener", title: "Open the image" },
+        el("img", { src: url, alt: f.label, loading: "lazy" }), el("span", { class: "cap", text: f.label.slice(1, -1) }))
+      : el("a", { class: "shot file", href: `${url}&name=${encodeURIComponent(name || f.path.split("/").pop())}`, title: "Download the file" },
+        el("span", { class: "ext", text: f.path.split(".").pop().toUpperCase() }), el("span", { class: "cap", text: f.label.slice(1, -1) }));
+  }));
 }
 
 function renderItem(it) {
   if (it.kind === "request") {
     const who = !it.by ? "The request" : isMe(it.by) ? "You started this run" : `Started by ${it.by}`;
-    return bubble(`user${it.by && !isMe(it.by) ? " other" : ""}`, `${who}${it.at ? ` · ${fmtTime(it.at)}` : ""}`, el("div", { class: "pre", text: it.text || "(the original text was not recorded)" }));
+    const { text, files } = splitAttachments(it.text);
+    return bubble(`user${it.by && !isMe(it.by) ? " other" : ""}`, `${who}${it.at ? ` · ${fmtTime(it.at)}` : ""}`,
+      withPlaceholders(text || (files.length ? "" : "(the original text was not recorded)")), attachmentsView(files));
   }
   if (it.kind === "step") {
     const [icon] = EXEC[it.exec] || ["·"];
@@ -775,14 +806,10 @@ function renderItem(it) {
       it.options?.length ? el("ol", { class: "opts" }, it.options.map((o) => el("li", { text: o }))) : null);
   }
   if (it.kind === "said") {
-    const { text: said, images } = it.what === "reply" ? splitAttachments(it.text) : { text: it.text, images: [] };
+    const { text: said, files } = it.what === "reply" ? splitAttachments(it.text) : { text: it.text, files: [] };
     const text = it.what === "reply" ? said : `${WHAT[it.what] || it.what} ${it.step || ""}${it.text ? `: ${it.text}` : ""}`;
     return bubble(`user${it.by && !isMe(it.by) ? " other" : ""}`, `${whoSaid(it.by)}${it.at ? ` · ${fmtTime(it.at)}` : ""}${it.what === "reply" ? ` → ${it.step}` : ""}`,
-      text ? el("div", { class: "pre", text }) : null,
-      images.length ? el("div", { class: "shots" }, images.map((p) => {
-        const url = `/api/runs/${enc(S.run)}/raw?path=${encodeURI(p)}`;
-        return el("a", { href: url, target: "_blank", rel: "noopener", title: "Open the image" }, el("img", { src: url, alt: "attached image", loading: "lazy" }));
-      })) : null);
+      text ? withPlaceholders(text) : null, attachmentsView(files));
   }
   if (it.kind === "approval" && it.questions?.length) return questionsGate(it);
   if (it.kind === "approval") {
@@ -982,7 +1009,7 @@ function renderComposer(d, target) {
   const decide = target.mode === "approve" && may;
   const attach = target.mode === "reply" && target.kind === "question" && may;
   $("#attachBtn").hidden = !attach;
-  if (attach) hint.textContent = `${hint.textContent} Paste or drop images to send them to ${target.step}.`.trim();
+  if (attach) hint.textContent = `${hint.textContent} Paste (Ctrl/Cmd+V), drop or attach images and files (Excel, PDF, CSV…); each gets a placeholder in your text.`.trim();
   renderAttachBar();
   $("#target").textContent = label;
   $("#target").className = `target mode-${target.mode}`;
@@ -1004,15 +1031,15 @@ async function sendMessage() {
   if (!run || S.target?.mode !== "reply" || (!text.trim() && !imgs.length)) return;
   $("#sendBtn").disabled = true;
   try {
-    const paths = [];  // each image goes up on its own (raw bytes), then the reply names them
+    const paths = [];  // each file goes up on its own (raw bytes), then the reply names them
     for (const [n, a] of imgs.entries()) {
       $("#sendBtn").textContent = `Uploading ${n + 1}/${imgs.length}…`;
-      const r = await fetch(`/api/runs/${enc(run)}/attachments`, { method: "POST", headers: { "X-Myorch-UI": "1" }, body: a.file });
+      const r = await fetch(`/api/runs/${enc(run)}/attachments?name=${encodeURIComponent(a.file.name || "")}`, { method: "POST", headers: { "X-Myorch-UI": "1" }, body: a.file });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-      paths.push(d.path);
+      paths.push({ path: d.path, name: a.file.name || "", label: a.label });
     }
-    await api(`/api/runs/${enc(run)}/do/reply`, { method: "POST", body: { step: S.target.step, text, images: paths } });
+    await api(`/api/runs/${enc(run)}/do/reply`, { method: "POST", body: { step: S.target.step, text, files: paths } });
     $("#input").value = ""; delete DRAFT[run];
     ATTACH[run] = []; renderAttachBar();
     S.convKey = null;
@@ -1022,19 +1049,24 @@ async function sendMessage() {
   $("#sendBtn").disabled = false;
 }
 
-// ---- images in a message ------------------------------------------------------------------------------
-// Pasted, dropped or picked images wait under the box as thumbnails and go with Send (a reply to an
-// agent that asked) or Start (the request of a new run). The agents that get the message open them from
-// the run's workspace (ui/service.py, attachments.py). The page may only show data: images, so a
+// ---- attachments in a message --------------------------------------------------------------------------
+// Pasted (Ctrl/Cmd+V), dropped or picked files wait under the box and go with Send (a reply to an agent
+// that asked) or Start (the request of a new run). Each one puts its placeholder ("[image 1]",
+// "[file 2: mapping.xlsx]") where the cursor is, so the text says which file it means; the agents get the
+// same placeholders with the paths (attachments.py). The page may only show data: images, so an image's
 // thumbnail is a small canvas copy; the file itself is what is uploaded.
-// A slot is where the images belong: a run id (its reply box), or "new" (the new-run form).
+// A slot is where the files belong: a run id (its reply box), or "new" (the new-run form).
 
-const ATTACH = {};  // slot -> [{file, thumb}], kept like DRAFT while you look at other runs
-const ATTACH_MAX = 6, ATTACH_MAX_BYTES = 5_000_000, ATTACH_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const ATTACH = {};  // slot -> [{file, thumb, label}], kept like DRAFT while you look at other runs
+const ATTACH_MAX = 10, ATTACH_MAX_BYTES = 10_000_000, IMAGE_MAX_BYTES = 5_000_000;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const FILE_EXTS = ["pdf", "xlsx", "xls", "docx", "doc", "pptx", "ppt", "csv", "tsv", "txt", "md", "json", "yaml", "yml", "xml", "log", "sql"];
 const attachments = (slot = S.run) => (slot ? (ATTACH[slot] ||= []) : []);
 const canAttach = (slot = S.run) => slot === "new" || (S.target?.mode === "reply" && S.target.kind === "question");
 const attachBar = (slot) => $(slot === "new" ? "#nrAttachBar" : "#attachBar");
 const attachNote = (slot) => $(slot === "new" ? "#nrError" : "#sendError");
+const attachBox = (slot) => $(slot === "new" ? "#nrMessage" : "#input");
+const extOf = (f) => (f.name || "").includes(".") ? f.name.split(".").pop().toLowerCase() : "";
 
 async function thumbOf(file) {
   const bmp = await createImageBitmap(file);
@@ -1045,56 +1077,82 @@ async function thumbOf(file) {
   return c.toDataURL("image/jpeg", 0.75);
 }
 
-let adding = Promise.resolve();  // additions run one after another; a send waits for them, so a quick Send loses no image
+// The placeholder goes where the cursor is, with a space on each side when it touches text.
+function insertPlaceholder(box, text) {
+  const v = box.value, a = box.selectionStart ?? v.length, b = box.selectionEnd ?? a;
+  const before = a && !/\s$/.test(v.slice(0, a)) ? " " : "", after = b < v.length && !/^\s/.test(v.slice(b)) ? " " : "";
+  box.value = v.slice(0, a) + before + text + after + v.slice(b);
+  const at = a + before.length + text.length + after.length;
+  box.setSelectionRange(at, at);
+  box.dispatchEvent(new Event("input", { bubbles: true }));  // keeps the draft
+}
+
+let adding = Promise.resolve();  // additions run one after another; a send waits for them, so a quick Send loses no file
 const addImages = (files, slot = S.run) => (adding = adding.then(() => addImagesNow(files, slot)));
 
 async function addImagesNow(files, slot) {
-  const list = attachments(slot);
+  const list = attachments(slot), box = attachBox(slot);
   let note = "";
   for (const f of files) {
-    const name = f.name || "The pasted image";
-    if (!ATTACH_TYPES.includes(f.type)) { note = `${name} is not a PNG, JPEG, GIF or WebP image.`; continue; }
-    if (f.size > ATTACH_MAX_BYTES) { note = `${name} is larger than ${ATTACH_MAX_BYTES / 1_000_000} MB.`; continue; }
-    if (list.length >= ATTACH_MAX) { note = `At most ${ATTACH_MAX} images in one message.`; break; }
-    try { list.push({ file: f, thumb: await thumbOf(f) }); } catch { note = `${name} cannot be read as an image.`; }
+    const image = IMAGE_TYPES.includes(f.type), name = f.name && !/^image\.\w+$/.test(f.name) ? f.name : "";
+    if (!image && !FILE_EXTS.includes(extOf(f))) { note = `${f.name || "This file"} cannot be attached: images, PDF, Word, Excel, PowerPoint and text files (CSV, TXT, JSON…) only.`; continue; }
+    if (f.size > (image ? IMAGE_MAX_BYTES : ATTACH_MAX_BYTES)) { note = `${f.name || "The image"} is larger than ${(image ? IMAGE_MAX_BYTES : ATTACH_MAX_BYTES) / 1_000_000} MB.`; continue; }
+    if (list.length >= ATTACH_MAX) { note = `At most ${ATTACH_MAX} files in one message.`; break; }
+    let thumb = null;
+    if (image) { try { thumb = await thumbOf(f); } catch { note = `${f.name || "The pasted image"} cannot be read as an image.`; continue; } }
+    const n = Math.max(0, ...list.map((a) => a.n)) + 1;
+    const label = image ? `[image ${n}]` : `[file ${n}: ${(f.name || `file.${extOf(f)}`).replace(/[[\]\n]/g, "").slice(0, 120)}]`;
+    list.push({ file: f, thumb, label, n, name: name || f.name || "" });
+    if (slot === "new" || S.run === slot) insertPlaceholder(box, label);
   }
   if (slot === "new" || S.run === slot) { attachNote(slot).textContent = note; renderAttachBar(slot); }
+}
+
+function removeAttachment(slot, i) {
+  const list = attachments(slot), [a] = list.splice(i, 1), box = attachBox(slot);
+  if (a && (slot === "new" || S.run === slot)) {
+    box.value = box.value.split(a.label).join("").replace(/ {2,}/g, " ");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  renderAttachBar(slot);
 }
 
 function renderAttachBar(slot = S.run) {
   const list = attachments(slot), bar = attachBar(slot);
   bar.hidden = !list.length || !canAttach(slot);
-  bar.replaceChildren(...list.map((a, i) => el("div", { class: "thumb", title: `${a.file.name || "pasted image"} · ${Math.max(1, Math.round(a.file.size / 1024))} KB` },
-    el("img", { src: a.thumb, alt: "" }),
-    el("button", { type: "button", class: "rm", title: "Remove", text: "×", onclick: () => { list.splice(i, 1); renderAttachBar(slot); } }))));
+  bar.replaceChildren(...list.map((a, i) => el("div", { class: `thumb${a.thumb ? "" : " file"}`, title: `${a.file.name || "pasted image"} · ${Math.max(1, Math.round(a.file.size / 1024))} KB` },
+    a.thumb ? el("img", { src: a.thumb, alt: "" }) : el("span", { class: "ext", text: extOf(a.file).toUpperCase() || "FILE" }),
+    el("span", { class: "cap", text: a.label.slice(1, -1) }),
+    el("button", { type: "button", class: "rm", title: "Remove (and its placeholder)", text: "×", onclick: () => removeAttachment(slot, i) }))));
 }
 
 const toBase64 = (file) => new Promise((res, rej) => {
   const r = new FileReader();
   r.onload = () => res(String(r.result).split(",")[1]);
-  r.onerror = () => rej(new Error(`Cannot read ${file.name || "the image"}.`));
+  r.onerror = () => rej(new Error(`Cannot read ${file.name || "the file"}.`));
   r.readAsDataURL(file);
 });
 
-// Paste, drop and a button for one box. slotOf: where the images go now; null when nothing can take them.
+// Paste, drop and a button for one box. slotOf: where the files go now; null when nothing can take them.
 function wireImages({ box, zone, button, input, slotOf }) {
-  const imagesOf = (files) => [...(files || [])].filter((f) => f.type.startsWith("image/"));
+  const filesOf = (list) => [...(list || [])];
   const take = (files) => {
     const slot = slotOf();
-    if (!slot || !canAttach(slot)) { $("#sendError").textContent = "Images can be attached when an agent is waiting for your answer."; return; }
+    if (!slot || !canAttach(slot)) { $("#sendError").textContent = "Files can be attached when an agent is waiting for your answer."; return; }
     addImages(files, slot);
   };
   box.addEventListener("paste", (e) => {
-    const files = imagesOf(e.clipboardData?.files);
+    const files = filesOf(e.clipboardData?.files);
     if (!files.length) return;
-    if (!e.clipboardData.getData("text/plain")) e.preventDefault();  // a screenshot: nothing to paste as text; copied page text still pastes
+    // A screenshot or a copied file: no text to paste (a file copied in Finder pastes its name as text).
+    if (!e.clipboardData.getData("text/plain") || files.some((f) => !f.type.startsWith("image/"))) e.preventDefault();
     take(files);
   });
   zone.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); zone.classList.add("drop"); } });
   zone.addEventListener("dragleave", (e) => { if (e.target === zone) zone.classList.remove("drop"); });
   zone.addEventListener("drop", (e) => {
     zone.classList.remove("drop");
-    const files = imagesOf(e.dataTransfer?.files);
+    const files = filesOf(e.dataTransfer?.files);
     if (!files.length) return;
     e.preventDefault();
     take(files);

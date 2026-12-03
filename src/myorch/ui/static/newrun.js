@@ -175,10 +175,10 @@ async function startRun() {
   if (problem) { $("#nrError").textContent = problem; return; }
   $("#nrStart").disabled = true;
   try {
-    await adding;  // app.js: images still being read
-    const images = await Promise.all(attachments("new").map((a) => toBase64(a.file)));
+    await adding;  // app.js: files still being read
+    const files = await Promise.all(attachments("new").map(async (a) => ({ data: await toBase64(a.file), name: a.file.name || "", label: a.label })));
     const knowledge = typeof knowledgeSelection === "function" ? knowledgeSelection() : null;  // knowledge.js
-    const r = await api("/api/runs", { method: "POST", body: { flow: f.flow, project: NR.project, inputs: formValues(), message: text, ...(images.length ? { images } : {}), ...(knowledge ? { knowledge } : {}) } });
+    const r = await api("/api/runs", { method: "POST", body: { flow: f.flow, project: NR.project, inputs: formValues(), message: text, ...(files.length ? { files } : {}), ...(knowledge ? { knowledge } : {}) } });
     localStorage.setItem("myorch.flow", f.flow);
     if (NR.project) localStorage.setItem("myorch.project", NR.project);
     NR.continued = null;

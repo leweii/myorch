@@ -352,6 +352,15 @@ class Relay:
         await asyncio.to_thread(self.store.write_run_file, check_run_id(run_id), rel, data)
         return rel
 
+    async def write_attachments(self, run_id: str, files: dict[str, bytes]) -> None:
+        """Save a file attached to a message, and what was made from it, into the run's docs/attachments/
+        (paths chosen by the caller, attachments.py new_path)."""
+        rid = check_run_id(run_id)
+        for rel, data in files.items():
+            if not re.fullmatch(rf"{ATTACH_DIR}/[0-9a-f]{{16}}(?:-sheet\d+)?\.[a-z]{{2,5}}", rel):
+                raise ValueError(f"Not an attachment path: {rel}")
+            await asyncio.to_thread(self.store.write_run_file, rid, rel, data)
+
     async def decider(self, run_id: str, *, via: str, account: str) -> str:
         """The person behind the account, if they may act on the run (answer, approve, reject, send back,
         cancel, re-run): they see its project, and the run lets them decide (RunState.deciders: with
