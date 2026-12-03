@@ -8,3 +8,4 @@ Where the [myorch docs](https://leweii.github.io/myorch/) describe what is in th
 | [`(this directory)`](.) | [1. Overview: directories and core concepts › ① Directories in the myorch repository](https://leweii.github.io/myorch/#01-overview--①-directories-in-the-myorch-repository) · [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
 | [`github-push.yaml`](github-push.yaml) | [11. Troubleshooting › GitHub and delivery](https://leweii.github.io/myorch/#11-troubleshooting--github-and-delivery) |
 | [`jira-read.yaml`](jira-read.yaml) | [7. Project packs › Connecting Jira](https://leweii.github.io/myorch/#07-projects--connecting-jira) |
+| [`jira-write.yaml`](jira-write.yaml) | [7. Project packs › project.yaml fields](https://leweii.github.io/myorch/#07-projects--projectyaml-fields) |

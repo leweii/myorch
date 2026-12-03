@@ -1,0 +1,43 @@
+# Jira provider for a project's write steps (profile ticket-write, role jira-write): update an issue, create an issue,
+# link two issues, read-only JQL search, and the reads a write script makes around a write. Nothing else.
+# One instance per Jira site and project key. Replace the host and the project key (PROJ) below, then:
+#
+#   openshell provider profile lint   -f openshell/providers/jira-write.yaml
+#   openshell provider profile import -f openshell/providers/jira-write.yaml
+#   read -s JIRA_TOKEN && export JIRA_TOKEN      # Atlassian Cloud: an API token; Data Center: a PAT
+#   openshell provider create --name jira-write-<site> --type jira-write --credential JIRA_TOKEN
+#   unset JIRA_TOKEN
+#
+# Then map the role and turn writing on in the project pack (project.yaml):
+#   providers: {jira: jira-<site>, jira-write: jira-write-<site>}
+#   jira: {url: https://<host>, key: PROJ, auth: basic, email: <token owner>, write: true}
+#
+# The rules see methods and paths, not request bodies: only script steps may hold this provider. The profile
+# ticket-write is scripts_only, so the runner refuses it to agent steps. Paths are REST v3 (descriptions are ADF).
+id: jira-write
+display_name: Jira (write steps)
+description: Update issue descriptions, create issues and issue links through the Jira REST API v3
+category: other
+credentials:
+  - name: api_token
+    description: Jira API token (Cloud) or personal access token (Data Center) of the user the write steps act as
+    env_vars: [JIRA_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: authorization
+discovery:
+  credentials: [api_token]
+endpoints:
+  - host: example.atlassian.net
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow: { method: PUT, path: "/rest/api/3/issue/PROJ-*" }
+      - allow: { method: POST, path: "/rest/api/3/issue" }
+      - allow: { method: POST, path: "/rest/api/3/issueLink" }
+      - allow: { method: GET, path: "/rest/api/3/search/jql" }
+      - allow: { method: GET, path: "/rest/api/3/issue/PROJ-*" }
+      - allow: { method: GET, path: "/rest/api/3/issue/createmeta/PROJ/issuetypes" }
+      - allow: { method: GET, path: "/rest/api/3/issue/createmeta/PROJ/issuetypes/*" }
+binaries: [/usr/bin/node]

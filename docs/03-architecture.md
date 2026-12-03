@@ -113,7 +113,7 @@ src/myorch/
     claude_code.py       Claude Code channel: local MCP server, pushes events, provides tools (a separate process)
 
 flows/                   Flows (flows/lib/ holds fragments). Described in the Flow manual docs/workflows/
-profiles/                Sandbox profiles: dev-git, dev-write, dev-read, ticket-read
+profiles/                Sandbox profiles: dev-git, dev-write, dev-read, ticket-read, ticket-write
 tools/                   Helper commands in the sandbox (myorch init installs them into the volume)
 images/claude-code/      Default image for agent steps
 openshell/providers/     Provider profiles

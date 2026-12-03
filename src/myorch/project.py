@@ -93,6 +93,9 @@ class Jira(BaseModel):
     key: str = ""  # project key put before a bare ticket number: 18700 -> MD-18700
     auth: Literal["basic", "bearer"] = "basic"  # basic: Atlassian Cloud (email + API token); bearer: a Data Center PAT
     email: str = ""  # the token owner's email, for basic
+    # test-case-verify's Jira write-back and bug filing (their steps exist only when true). Off: they write through a
+    # profile ticket-write and a jira-write provider that need the operator's approval first; no project sets it yet.
+    write: bool = False
 
 
 class Development(BaseModel):

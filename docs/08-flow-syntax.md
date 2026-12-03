@@ -506,7 +506,7 @@ Mounts:
 
 ## Profile
 
-Profiles are in `profiles/<name>.yaml`, with the fields `image`, `policy`, `providers`, `repo` (`rw` or `ro`), `model` (`runner/profiles.py`). `providers` lists roles. The project's `providers` maps the roles to providers in the gateway. `policy: project` uses the project pack's `policy`.
+Profiles are in `profiles/<name>.yaml`, with the fields `image`, `policy`, `providers`, `repo` (`rw` or `ro`), `model`, `scripts_only` (`runner/profiles.py`). A `scripts_only` profile is refused to agent steps: the step fails before a sandbox is created. `providers` lists roles. The project's `providers` maps the roles to providers in the gateway. `policy: project` uses the project pack's `policy`.
 
 | profile | Code | Credentials (roles) | policy | Used for |
 |---|---|---|---|---|
@@ -514,6 +514,7 @@ Profiles are in `profiles/<name>.yaml`, with the fields `image`, `policy`, `prov
 | `dev-write` | read-write | `artifacts` | the project's | implementation, fixes, CI |
 | `dev-read` | read-only (`docs/` writable) | none | gateway default | analysis, review, risk verdict, picking proposals |
 | `ticket-read` | read-only | `jira` | the project's | reading Jira tickets (development's `fetch-ticket`) |
+| `ticket-write` | read-only | `jira-write` | the project's | script steps only (`scripts_only`): writing to Jira (test-case-verify's `jira-write-description`, `jira-create-bugs`) |
 
 Agent steps get the model credentials (`claude`) added automatically. The principle: **steps that can reach GitHub do not run code from the repository. Steps that run code have no GitHub credentials.**
 

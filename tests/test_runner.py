@@ -140,6 +140,15 @@ async def test_read_only_profile_overlays_repo(config_dir):
     assert "GIT_OPTIONAL_LOCKS=0" in os_.created["argv"]
 
 
+async def test_a_scripts_only_profile_refuses_an_agent_step(config_dir):
+    (config_dir / "profiles" / "w.yaml").write_text("providers: [jira-write]\nscripts_only: true\n")
+    runner, os_ = make_runner(config_dir, [SandboxStatus(phase="Completed", exit_code=0)])
+    res = await runner.run(req(step=STEP.model_copy(update={"profile": "w"})), NullRunContext())
+    assert not res.ok and "script steps only" in res.error and os_.created is None  # no sandbox was created
+    script = STEP.model_copy(update={"profile": "w", "harness": "script", "prompt": "true"})
+    assert (await runner.run(req(step=script), NullRunContext())).ok
+
+
 async def test_continuation_turn_resumes_session(config_dir):
     runner, os_ = make_runner(config_dir, [SandboxStatus(phase="Completed", exit_code=0)])
     step = STEP.model_copy(update={"interaction": "allowed"})
