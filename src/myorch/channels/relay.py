@@ -370,6 +370,10 @@ class Relay:
     async def request_changes(self, run_id: str, step: str, text: str, *, via: str, account: str) -> None:
         await tc.request_changes(self.client, run_id, step, await self.decider(run_id, via=via, account=account), text)
 
+    async def answer(self, run_id: str, step: str, question: str, text: str, *, via: str, account: str) -> None:
+        """Save the answer to one question at a gate with approval.questions."""
+        await tc.answer(self.client, run_id, step, question, await self.decider(run_id, via=via, account=account), text)
+
     async def cancel(self, run_id: str, *, via: str, account: str) -> None:
         await self.decider(run_id, via=via, account=account)
         await tc.cancel(self.client, run_id)

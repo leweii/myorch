@@ -5404,6 +5404,7 @@ then: [...]                       # optional: runs to start when this one ends, 
     subject: &quot;{{steps.risk-rules.outputs.head_sha}}&quot;   # fixed when the approval opens. Check it later with {{approvals.human-review.subject}}
     require_initiator: true       # default false: when true, the initiator must be one of the approvers
     changes: {loop: review-fix, rounds: 2}   # optional: approvers can request changes, which send the run back to this loop
+    # questions: {from: steps.x.outputs.questions, answers: docs/answers.json}   # optional: answered one by one, sent back with changes
     remind_after: 24h             # optional: if nobody acts for this long, an approval_reminder event is sent
     timeout: 7d                   # optional: if nobody acts for this long, this step fails (&quot;approval timed out&quot;)
 </code></pre>
@@ -5447,6 +5448,16 @@ then: [...]                       # optional: runs to start when this one ends, 
 <td>At most how many more rounds run after the run is sent back, 1–5</td>
 </tr>
 <tr>
+<td><code>questions.from</code></td>
+<td>—</td>
+<td>An expression whose result is a list of questions <code>{id, text, blocking, refs, detail, answer}</code>, usually a step's output. Evaluated and fixed when the approval opens. Requires <code>changes</code></td>
+</tr>
+<tr>
+<td><code>questions.answers</code></td>
+<td>—</td>
+<td>Where the answers are written on a send-back: a path relative to the workspace, such as <code>docs/qa/phase2/pm-answers.json</code></td>
+</tr>
+<tr>
 <td><code>remind_after</code>, <code>timeout</code></td>
 <td>no reminder, no timeout</td>
 <td>Durations</td>
@@ -5457,6 +5468,7 @@ then: [...]                       # optional: runs to start when this one ends, 
 <li>Short forms: <code>approval: required</code> equals <code>count: 1</code>. <code>approval: none</code> equals not setting it.</li>
 <li>Reject: the step is recorded as <code>rejected</code>, downstream is <code>blocked</code>, and the run fails.</li>
 <li>Request changes (only possible when <code>changes</code> is configured): the comments are written to <code>docs/review/round-&lt;next round&gt;/approver.json</code> (in the reviewer format), and the loop opens up to <code>rounds</code> more rounds. All top-level steps after the loop (including this approval step) go back to waiting and run again.</li>
+<li>Questions (<code>questions</code>): while the approval waits, the console shows one card per question. Anyone who may decide saves an answer to one question at a time (<code>answer</code>, which keeps who and when; a changed answer keeps the earlier one as history). Requesting changes needs at least one saved answer and writes every answer to <code>questions.answers</code> as a JSON list <code>[{id, question, answer, by, at}]</code> instead of <code>approver.json</code>. That list includes answers already in the questions' own <code>answer</code> field, with <code>by</code> and <code>at</code> set to null. Answers are kept by question id across visits, so the step that writes the questions should keep its ids stable. Approving continues without sending anything back.</li>
 <li>The approval record (who approved, who rejected, the requested changes, the times) is in <code>{{approvals.&lt;step&gt;.…}}</code>, bound to <code>subject</code>.</li>
 </ul>
 <h2 id="08-flow-syntax--host-actions">Host actions</h2>
@@ -6100,7 +6112,7 @@ steps:
 <tr>
 <td>Side bar</td>
 <td>Left</td>
-<td>The view you picked. <strong>Runs</strong> lists runs by project; click the arrow to see a run's steps</td>
+<td>The view you picked. <strong>Runs</strong> lists runs by project, each with who started it ("you" for yours); click the arrow to see a run's steps. <strong>Mine</strong> shows only the runs you started; it works with <strong>Running</strong>, <strong>All</strong> and a search</td>
 </tr>
 <tr>
 <td>Tabs</td>

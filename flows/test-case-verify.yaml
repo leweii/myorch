@@ -1,6 +1,7 @@
 # Test cases, round 2: once development is finished, check the round-1 plan (a test-case-plan run) against the
 # implementation: cross-check, prosecution and defense argue each inconsistency without seeing each other, a judge
-# decides, and feedback updates the plan and drafts bugs and questions for the PM. Then, only for a project with
+# decides, and feedback updates the plan and drafts bugs and questions for the PM. The PM's answers are saved one by
+# one at the pm-answers gate and can be sent back to update the cases. Then, only for a project with
 # jira.write (and a jira-write provider for the profile ticket-write), the PM's answers go into the ticket's
 # description and the approved bug drafts become Jira sub-tasks. Every run ends with its outcome in the project's
 # ledger. No tests are run.
@@ -260,39 +261,71 @@ steps:
           summary: `${(v.verdicts || []).length} verdicts (${Object.entries(by).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}), ${(v.new_findings || []).length} new findings`,
           files: [], outputs: {verdicts: (v.verdicts || []).length}}))' "$T/phase2/adjudication/verdicts.json"
 
-  # Round 2's plan, bug drafts and PM questions. Upstream continues the round-1 planner's session here; this step
-  # starts a new one and rebuilds that context from the files (its brief says how).
-  - id: feedback
+  # Round 2's plan, bug drafts and PM questions. One round, plus one more each time pm-answers sends the PM's
+  # answers back (upstream's 按答复更新用例: rerun from feedback).
+  - loop: feedback-loop
     needs: [check-judge]
-    harness: claude-code
-    profile: dev-read
-    knowledge: false
-    limits: { timeout: 60m, retries: 1 }
-    # upstream's tools for this step (pipeline/steps/feedback.yaml; an eval run keeps only file tools) and its one
-    # format repair: the check runs after the agent, a failure gets one more turn in the same session
-    tools: [Read, Grep, Glob, Write, Edit]
-    check:
-      run: node /sandbox/workspace/project/qa/bin/check.mjs feedback /sandbox/workspace/docs/qa
-      repair: "{{steps.briefs.outputs.repair}}"
-    prompt: |
-      {{steps.briefs.outputs.feedback}}
+    max_rounds: 1
+    until: "true"
+    steps:
+      # Sent back with answers: the answers as upstream's phase2/pm-answers.md, and the last round's documents moved
+      # to phase2/rerun/ (upstream removes the step's own outputs before the rerun).
+      - id: apply-answers
+        when: "loop.round > 1"
+        harness: script
+        profile: dev-read
+        limits: { timeout: 5m }
+        prompt: |
+          set -euo pipefail
+          node "$MYORCH_WORKSPACE/project/qa/bin/pm-answers.mjs" "$MYORCH_WORKSPACE/docs/qa" "{{loop.round}}" > /tmp/answers.json
+          node -e 'const a = require("/tmp/answers.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+            summary: `${a.answers} PM answer(s) in phase2/pm-answers.md; last round's documents in ${a.archived || "(none)"}`, files: []}))'
 
-  - id: check-feedback
-    needs: [feedback]
-    harness: script
-    profile: dev-read
-    limits: { timeout: 5m }
-    outputs:
-      bug_drafts: "Number of bug drafts (## BUG-n)"
-      pm_questions: "Number of PM questions (PQ-n)"
-    prompt: |
-      set -euo pipefail
-      qa="$MYORCH_WORKSPACE/project/qa"; T="$MYORCH_WORKSPACE/docs/qa"
-      node "$qa/bin/check.mjs" feedback "$T"
-      node "$qa/bin/check.mjs" counts "$T" > /tmp/counts.json
-      node -e 'const c = require("/tmp/counts.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
-        summary: `${c.scenarios} scenarios (${c.changed} changed, ${c.added} added), ${c.bug_drafts} bug draft(s), ${c.pm_questions} PM question(s) (${c.blocking} blocking), ${c.write_steps} write step(s)`,
-        files: [], outputs: {bug_drafts: c.bug_drafts, pm_questions: c.pm_questions}}))'
+      # Upstream continues the round-1 planner's session here; this step starts a new one and rebuilds that context
+      # from the files (its brief says how).
+      - id: feedback
+        needs: [apply-answers]
+        harness: claude-code
+        profile: dev-read
+        knowledge: false
+        limits: { timeout: 60m, retries: 1 }
+        # upstream's tools for this step (pipeline/steps/feedback.yaml; an eval run keeps only file tools) and its one
+        # format repair: the check runs after the agent, a failure gets one more turn in the same session
+        tools: [Read, Grep, Glob, Write, Edit]
+        check:
+          run: node /sandbox/workspace/project/qa/bin/check.mjs feedback /sandbox/workspace/docs/qa
+          repair: "{{steps.briefs.outputs.repair}}"
+        prompt: |
+          {{steps.briefs.outputs.feedback}}
+
+      - id: check-feedback
+        needs: [feedback]
+        harness: script
+        profile: dev-read
+        limits: { timeout: 5m }
+        outputs:
+          bug_drafts: "Number of bug drafts (## BUG-n)"
+          pm_questions: "Number of PM questions (PQ-n)"
+          questions: "The PM questions for pm-answers: [{id, text, blocking, refs, detail, answer}]"
+        prompt: |
+          set -euo pipefail
+          qa="$MYORCH_WORKSPACE/project/qa"; T="$MYORCH_WORKSPACE/docs/qa"
+          node "$qa/bin/check.mjs" feedback "$T"
+          node "$qa/bin/check.mjs" counts "$T" > /tmp/counts.json
+          node "$qa/bin/check.mjs" questions "$T" > /tmp/questions.json
+          node -e 'const c = require("/tmp/counts.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+            summary: `${c.scenarios} scenarios (${c.changed} changed, ${c.added} added), ${c.bug_drafts} bug draft(s), ${c.pm_questions} PM question(s) (${c.blocking} blocking), ${c.write_steps} write step(s)`,
+            files: [], outputs: {bug_drafts: c.bug_drafts, pm_questions: c.pm_questions, questions: require("/tmp/questions.json")}}))'
+
+  # The PM questions, one by one: whoever has the PM's answer saves it under its question (who and when are kept).
+  # "Update the cases" sends every saved answer back into feedback-loop (phase2/pm-answers.json, read by
+  # apply-answers); "Done" ends the run with the cases as they are. Not in an evaluation replay.
+  - id: pm-answers
+    needs: [feedback-loop]
+    approval:
+      when: "inputs.replay == '' and steps.check-feedback.outputs.pm_questions > 0"
+      questions: {from: steps.check-feedback.outputs.questions, answers: docs/qa/phase2/pm-answers.json}
+      changes: {loop: feedback-loop, rounds: 5}
 
   # ---- After round 2: Jira write-back and bug filing ----
   # Every step from here to `outcome` exists only for a project with jira.write set; for any other project the flow is
@@ -300,101 +333,11 @@ steps:
   # scripts with the profile ticket-write (the project's jira-write provider; scripts_only, so the runner refuses it to
   # an agent step): no model is in a write path. A replay never writes.
 
-  # The PM's answers to round 2's questions (PQ-n), from anyone with access to the project.
-  - id: pm-answers
-    if: "project.jira.write"
-    needs: [check-feedback]
-    when: "inputs.replay == '' and steps.check-feedback.outputs.pm_questions > 0"
-    harness: script
-    profile: dev-read
-    interaction: allowed
-    limits: { timeout: 5m, input_timeout: 7d }
-    outputs:
-      answered: "Number of PM questions answered"
-    prompt: |
-      set -euo pipefail
-      node "$MYORCH_WORKSPACE/project/qa/bin/pm-answers.mjs" "$MYORCH_WORKSPACE"
-
-  # The description as it is now (ADF, Jira REST v3, read only) and the drafting brief (qa/prompts/jira-writeback.md).
-  - id: writeback-base
-    if: "project.jira.write"
-    needs: [pm-answers]
-    when: "inputs.replay == '' and steps.pm-answers.outputs.answered > 0"
-    harness: script
-    profile: ticket-read
-    limits: { timeout: 5m, retries: 1 }
-    outputs:
-      prompt: "The drafting brief"
-    prompt: |
-      set -euo pipefail
-      export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
-      node "$MYORCH_WORKSPACE/project/qa/bin/writeback.mjs" base "$MYORCH_WORKSPACE" > /tmp/base.json
-      node -e 'const b = require("/tmp/base.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
-        summary: `description read; drafting from ${b.questions} answer(s)`, files: [], outputs: {prompt: b.prompt}}))'
-
-  # Upstream's drafting session: no tools but Write, everything in the brief; output {additions, strike}.
-  - id: writeback-draft
-    if: "project.jira.write"
-    needs: [writeback-base]
-    when: "inputs.replay == '' and steps.pm-answers.outputs.answered > 0"
-    harness: claude-code
-    profile: dev-read
-    knowledge: false
-    limits: { timeout: 15m, retries: 1 }
-    tools: [Write]
-    check:
-      run: node /sandbox/workspace/project/qa/bin/writeback.mjs check /sandbox/workspace
-    prompt: |
-      {{steps.writeback-base.outputs.prompt}}
-
-  - id: writeback-preview
-    if: "project.jira.write"
-    needs: [writeback-draft]
-    when: "inputs.replay == '' and steps.pm-answers.outputs.answered > 0"
-    harness: script
-    profile: dev-read
-    limits: { timeout: 5m }
-    outputs:
-      digest: "The draft's digest, the approval subject"
-    prompt: |
-      set -euo pipefail
-      node "$MYORCH_WORKSPACE/project/qa/bin/writeback.mjs" preview "$MYORCH_WORKSPACE" > /tmp/preview.json
-      node -e 'const p = require("/tmp/preview.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
-        summary: `description update: ${p.additions} addition(s), ${p.strike} struck; before and after in docs/qa/writeback/preview.md`, files: [], outputs: p}))'
-
-  # Approve the before/after in docs/qa/writeback/preview.md. What is written is exactly that draft (its digest).
-  - id: writeback-approval
-    if: "project.jira.write"
-    needs: [writeback-preview]
-    when: "inputs.replay == '' and steps.pm-answers.outputs.answered > 0"
-    approval:
-      subject: "{{steps.writeback-preview.outputs.digest}}"
-      remind_after: 24h
-
-  # Re-read, write only the affected nodes, read back and compare word for word (qa/bin/writeback.mjs). Never retried:
-  # a timeout or a 5xx is recorded as unconfirmed; failed and stale wrote nothing, so starting over is safe.
-  - id: jira-write-description
-    if: "project.jira.write"
-    needs: [writeback-approval]
-    when: "inputs.replay == '' and steps.pm-answers.outputs.answered > 0"
-    harness: script
-    profile: ticket-write
-    on_failed: ask
-    limits: { timeout: 5m }
-    prompt: |
-      set -uo pipefail
-      export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
-      node "$MYORCH_WORKSPACE/project/qa/bin/writeback.mjs" write "$MYORCH_WORKSPACE" "{{approvals.writeback-approval.subject}}" > /tmp/result.json; rc=$?
-      cat /tmp/result.json
-      [ "$rc" -eq 0 ] || exit "$rc"
-      node -e 'const r = require("/tmp/result.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
-        summary: `description write-back: ${r.status}${r.error ? ` (${r.error})` : ""}`, files: [], outputs: {status: r.status}}))'
-
   # The bug drafts in English (upstream's jira-bug-translate.md, one task per draft). Approvers send it back with change
   # requests ("drop BUG-2: ...", "BUG-1: say ..."): the loop runs again with their words and the previous translation.
   - loop: bug-translate
     if: "project.jira.write"
-    needs: [check-feedback]
+    needs: [pm-answers]
     when: "inputs.replay == '' and steps.check-feedback.outputs.bug_drafts > 0"
     max_rounds: 1
     until: "true"
@@ -474,7 +417,7 @@ steps:
   # Every run: what round 2 found and what landed, in docs/qa/outcome.json and one line of the project's ledger
   # (shared dir qa, ledger.jsonl; only this step mounts it). No Jira access. Replays write only outcome.json.
   - id: outcome
-    needs: [jira-write-description, jira-create-bugs]
+    needs: [jira-create-bugs]
     harness: script
     profile: dev-read
     shared: [qa]

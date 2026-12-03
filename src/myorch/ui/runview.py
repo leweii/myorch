@@ -48,7 +48,8 @@ def _blank(iid: str, step: str, loop: str | None, round_: int, replica: int) -> 
     return {"id": iid, "step": step, "loop": loop, "status": "pending", "round": round_, "replica": replica,
             "attempts": 0, "turns": 0, "model": None, "exit_code": None, "summary": "", "outputs": {},
             "files": [], "notes": "", "manifest_status": None, "question": None,
-            "approvals_needed": 0, "approvals": [], "missing": "", "rejected_by": None, "error": None}
+            "approvals_needed": 0, "approvals": [], "missing": "", "rejected_by": None, "error": None,
+            "questions": [], "answers": {}}
 
 
 def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None) -> dict[str, Any]:
@@ -98,7 +99,12 @@ def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None
             else:
                 inst(e.step).update(status="waiting_input", question=q)
         elif e.kind == "approval":
-            inst(e.step).update(status="waiting_approval", approvals_needed=d.get("needed", 0), missing=d.get("missing", ""))
+            inst(e.step).update(status="waiting_approval", approvals_needed=d.get("needed", 0), missing=d.get("missing", ""),
+                                questions=list(d.get("questions") or []))
+        elif e.kind == "answered":  # approval.questions: the latest version of each answer
+            prev = inst(e.step)["answers"].get(d.get("question"))
+            if prev is None or d.get("version", 0) >= prev.get("version", 0):
+                inst(e.step)["answers"][d.get("question")] = {k: d.get(k) for k in ("text", "by", "at", "version")}
         elif e.kind == "approval_progress":
             inst(e.step).update(approvals_needed=d.get("needed", 0), approvals=list(d.get("approvers") or []),
                                 rejected_by=d.get("rejected_by"), missing=d.get("missing", ""))
@@ -110,6 +116,8 @@ def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None
                          "options": [], "at": d.get("at"), "by": None})
         elif e.kind == "changes_requested":
             said.append({"kind": "changes", "step": e.step, "text": d.get("text", ""), "by": d.get("by"), "at": d.get("at")})
+            if inst(e.step)["status"] == "waiting_approval":  # sent back: the gate waits again after the loop
+                insts[e.step].update(status="pending", approvals=[], missing="")
         elif e.kind == "run_finished":
             finished = d
         elif e.kind in ("chain_started", "chain_blocked"):
@@ -165,7 +173,8 @@ def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None
                                 "options": i["question"]["options"]})
             elif i["status"] == "waiting_approval":
                 waiting.append({"step": i["id"], "kind": "approval",
-                                "text": i["missing"] or f"{i['approvals_needed']} approval(s) needed", "approvals": i["approvals"]})
+                                "text": i["missing"] or f"{i['approvals_needed']} approval(s) needed", "approvals": i["approvals"],
+                                **({"questions": len(i["questions"])} if i["questions"] else {})})
         for lid, lp in loops.items():
             if lp["status"] == "waiting_input" and lp["question"]:
                 waiting.append({"step": lid, "kind": "loop", "text": lp["question"]["question"],

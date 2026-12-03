@@ -25,6 +25,7 @@ with workflow.unsafe.imports_passed_through():
     from myorch.engines.temporal.chain import FollowUpActivities
     from myorch.core.flow import Approval, parse_duration
     from myorch.engines.temporal.models import (
+        AnswerInput,
         ApproveInput,
         ChangesInput,
         CollectInput,
@@ -284,6 +285,7 @@ class FlowWorkflow:
                                     changes=list(previous.changes) if previous else [])
             needed = state.approvals_required(iid)
             if needed > 0:
+                state.open_questions(iid)  # approval.questions: fixed for this visit, answered while it waits
                 inst.status, inst.approvals_needed = "waiting_approval", needed
 
                 def decided() -> bool:
@@ -461,17 +463,22 @@ class FlowWorkflow:
         self._approvals.pop(iid, None)
         self._rejected.pop(iid, None)
         rnd = state.change_round(iid)
-        first = text.strip().splitlines()[0] if text.strip() else text
         at = workflow.now().isoformat(timespec="seconds")
-        finding = {"severity": "Important", "class": "acceptance", "title": f"Approver: {first[:100]}",
-                   "locations": [{"file": "-", "line": 0}], "evidence": text,
-                   "detail": f"change request from {by} at {at}"}
+        questions = state.step_of(iid).approval.questions  # type: ignore[union-attr]
+        if questions is not None:
+            # A gate with questions sends the answers back: every one it knows, where the loop's steps read them.
+            sheet = state.answer_sheet(iid)
+            note = f"Apply the answers to {', '.join(a['id'] for a in sheet)}"
+            text = f"{note}\n\n{text.strip()}" if text.strip() else note
+            rel_path, body = questions.answers, json.dumps(sheet, ensure_ascii=False, indent=2)
+        else:
+            first = text.strip().splitlines()[0] if text.strip() else text
+            finding = {"severity": "Important", "class": "acceptance", "title": f"Approver: {first[:100]}",
+                       "locations": [{"file": "-", "line": 0}], "evidence": text,
+                       "detail": f"change request from {by} at {at}"}
+            rel_path, body = f"docs/review/round-{rnd}/approver.json", json.dumps([finding], ensure_ascii=False, indent=2)
         await workflow.execute_activity_method(
-            Activities.write_run_file,
-            RunFileInput(run_id=state.run_id, rel_path=f"docs/review/round-{rnd}/approver.json",
-                         text=json.dumps([finding], ensure_ascii=False, indent=2)),
-            **_QUICK,
-        )
+            Activities.write_run_file, RunFileInput(run_id=state.run_id, rel_path=rel_path, text=body), **_QUICK)
         state.request_changes(iid, by, text, at, keep_attempts=workflow.patched(CHANGES_ATTEMPTS_PATCH))
 
     async def _run_attempt(
@@ -595,14 +602,27 @@ class FlowWorkflow:
 
     @workflow.signal
     def request_changes(self, inp: ChangesInput) -> None:
-        # Only while the gate waits, only at gates that configure approval.changes, first request wins.
+        # Only while the gate waits, only at gates that configure approval.changes, first request wins. A gate
+        # with questions needs an answer instead of a text.
         inst = self._state.instances.get(inp.step_id) if self._state else None
-        if inst is None or inst.status != "waiting_approval" or inp.step_id in self._changes or not inp.text.strip() \
+        if inst is None or inst.status != "waiting_approval" or inp.step_id in self._changes \
                 or not self._state.may_decide(inp.approver):
             return
         approval = self._state.step_of(inp.step_id).approval  # type: ignore[union-attr]
-        if approval is not None and approval.changes is not None:
+        if approval is None or approval.changes is None:
+            return
+        if (self._state.answer_sheet(inp.step_id) if approval.questions is not None else inp.text.strip()):
             self._changes[inp.step_id] = (inp.approver, inp.text)
+
+    @workflow.signal
+    def answer(self, inp: AnswerInput) -> None:
+        # Saved one at a time while the gate waits, by the run's deciders; a refused answer changes nothing
+        # (the client checks first and says why).
+        if self._state is None or not self._state.may_decide(inp.approver) \
+                or self._state.answer_problem(inp.step_id, inp.question_id, inp.text):
+            return
+        self._state.record_answer(inp.step_id, inp.question_id, inp.text, inp.approver,
+                                  workflow.now().isoformat(timespec="seconds"))
 
     def _record_reply(self, step_id: str, text: str, question: str) -> None:
         """A reply the run accepted, as an event (detail runs only): replies sent from any channel or
