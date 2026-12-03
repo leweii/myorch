@@ -145,10 +145,14 @@ class Service:
         d = (view.get("mandate") or {}).get("deciders")
         return set(d) if isinstance(d, list) else None
 
+    def my_names(self) -> set[str]:
+        """The names runs record this person by: theirs, and a former one (an older run records that)."""
+        former = (self.relay.cfg.identities.get(self.user) or {}).get("former", "") if hasattr(self.relay, "cfg") else ""
+        return {n for n in (self.user, former) if n}
+
     def can_act(self, view: dict[str, Any]) -> bool:
         d = self.deciders(view)
-        former = (self.relay.cfg.identities.get(self.user) or {}).get("former", "") if hasattr(self.relay, "cfg") else ""
-        return d is None or self.user in d or bool(former and former in d)  # an older run records a former name
+        return d is None or bool(self.my_names() & d)
 
     # ---- reading through the relay ------------------------------------------------------
 
@@ -195,12 +199,18 @@ class Service:
 
     # ---- runs ---------------------------------------------------------------------------
 
-    async def runs(self, limit: int = 40, project: str | None = None, label: str | None = None) -> dict[str, Any]:
+    async def runs(self, limit: int = 40, project: str | None = None, label: str | None = None,
+                   mine: bool = False) -> dict[str, Any]:
         """Recent runs, plus everything that waits for the user across running runs.
         `label`: a search (relay.runs): every run with that label or whose id contains it, not only recent
-        ones. The inbox stays that of the recent runs: a search does not hide what waits for the user."""
-        recent = await self._rows(await self.engine_runs(), project, limit)
-        rows = await self._rows(await self.relay.runs(SEARCH_LIMIT, label=label), project, limit) if label else recent
+        ones. `mine`: only the runs this person started. The inbox stays that of the recent runs: neither
+        hides what waits for the user."""
+        engine = await self.engine_runs()
+        recent = await self._rows(engine, project, limit)
+        if label:
+            rows = await self._rows(await self.relay.runs(SEARCH_LIMIT, label=label), project, limit, mine)
+        else:
+            rows = await self._rows(engine, project, limit, mine) if mine else recent
         running = list(dict.fromkeys(r["run_id"] for r in recent + rows if r["status"] == "RUNNING"))
         views = await asyncio.gather(*(self.run_detail(rid) for rid in running))
         inbox, prog = [], {}
@@ -214,9 +224,10 @@ class Service:
         return {"runs": [{**r, **({"progress": prog[r["run_id"]]} if r["run_id"] in prog else {})} for r in rows],
                 "inbox": inbox, "volume_error": self.volume_error}
 
-    async def _rows(self, rows: list[dict[str, Any]], project: str | None, limit: int) -> list[dict[str, Any]]:
+    async def _rows(self, rows: list[dict[str, Any]], project: str | None, limit: int,
+                    mine: bool = False) -> list[dict[str, Any]]:
         """relay.runs() rows for the run list: the Mandate fills in what an old run_started lacks; the project
-        filter; flow and role always set."""
+        and the started-by-me filters; flow and role always set."""
         if any(not r.get("initiator") for r in rows):
             legacy = await self._legacy_records()
             for r in rows:
@@ -225,8 +236,10 @@ class Service:
                     for k in ("flow", "project", "initiator", "requested_at", "source", "pr_url"):
                         if not r.get(k):
                             r[k] = getattr(rec, k)
+        names = self.my_names() if mine else set()
         rows = [{**r, "flow": r.get("flow") or r["run_id"].rsplit("-", 1)[0]} for r in rows
-                if (not project or r.get("project") == project) and self.sees(r.get("project"))][:limit]  # filter, then cut
+                if (not project or r.get("project") == project) and self.sees(r.get("project"))
+                and (not mine or r.get("initiator") in names)][:limit]  # filter, then cut
         return [{**r, "role": role_of(r["flow"], r.get("role"))} for r in rows]
 
     async def run_labels(self, run_id: str) -> list[str]:

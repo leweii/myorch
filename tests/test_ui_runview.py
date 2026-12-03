@@ -160,6 +160,23 @@ def test_a_label_search_lists_the_hits_and_keeps_the_inbox(tmp_path: Path):
     asyncio.run(go())
 
 
+def test_mine_lists_only_the_runs_you_started_and_keeps_the_inbox(tmp_path: Path):
+    class R(FakeRelay):
+        async def runs(self, limit, label=None):
+            return [{"run_id": "r1", "status": "RUNNING", **STARTED[2], "initiator": "felix", "labels": []},
+                    {"run_id": "r2", "status": "COMPLETED", **STARTED[2], "labels": []}]
+
+    svc = Service(R(events(STARTED, ("question", "analyze", {"question": "Q?", "options": []}))), tmp_path, tmp_path, "jakobhe")
+
+    async def go():
+        assert [r["run_id"] for r in (await svc.runs())["runs"]] == ["r1", "r2"]
+        mine = await svc.runs(mine=True)
+        assert [r["run_id"] for r in mine["runs"]] == ["r2"]
+        assert [w["run_id"] for w in mine["inbox"]] == ["r1"]  # what waits on you still shows
+
+    asyncio.run(go())
+
+
 def test_the_step_page_shows_what_the_agent_read_and_queried(tmp_path: Path):
     import json as _json
 

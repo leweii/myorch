@@ -27,7 +27,7 @@ On a shared server you see the projects an admin gave you, and only their runs: 
 | Area | Where | What it shows |
 |---|---|---|
 | Activity bar | Far left | The side bar views: **Runs**, **Waiting on you**, **Flow definitions**, **Resources**. At the bottom: **Admin** (admins only), your picture (your profile) and the theme |
-| Side bar | Left | The view you picked. **Runs** lists runs by project; click the arrow to see a run's steps |
+| Side bar | Left | The view you picked. **Runs** lists runs by project, each with who started it ("you" for yours); click the arrow to see a run's steps. **Mine** shows only the runs you started; it works with **Running**, **All** and a search |
 | Tabs | Top | Runs, steps, changes, files, flows, resources, your profile and admin open as tabs. There is only one unpinned tab (in italics): whatever you open next replaces it. To keep a tab, pin it with its ◇ button, a double click, or Alt+P. Pinned tabs sit first and stay until you close them |
 | Live output | Bottom | The output of running steps, as it is written. **Alt+J** shows or hides it |
 | Status bar | Bottom line | Who you are, how many runs are running, how many things wait on you |
