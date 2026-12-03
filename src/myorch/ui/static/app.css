@@ -285,8 +285,12 @@ pre.err { color: var(--danger-text); background: var(--danger-soft); }
 .runhead .starter.me { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
 .runhead .starter.me .av { background: var(--accent); color: #fff; }
 .runhead .inputs { margin-top: 8px; font-size: 12.5px; }
-.runhead .inputs summary { cursor: pointer; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; list-style: none; }
+.runhead .inputs summary { cursor: pointer; display: inline-flex; max-width: 100%; padding: 2px 4px; margin-left: -4px; border-radius: var(--r-md); align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; list-style: none; }
 .runhead .inputs summary::-webkit-details-marker { display: none; }
+.runhead .inputs summary:hover { background: var(--hover); }
+.runhead .inputs summary:focus { outline: none; }
+.runhead .inputs summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.runhead button.tag { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
 .runhead .inputs summary::before { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 0 1px; border-right: 1.5px solid var(--text-faint);
   border-bottom: 1.5px solid var(--text-faint); transform: rotate(-45deg); transition: transform .12s; }
 .runhead .inputs[open] summary::before { transform: rotate(45deg); }
