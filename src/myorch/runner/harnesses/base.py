@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 class HarnessTask(BaseModel):
     prompt: str  # what to send this turn: full first-turn prompt, or the reply prompt
+    prompt_file: str | None = None  # the same prompt in a file in the sandbox: read from there, not passed as an argument
     instruction: str  # the step's own prompt, templates rendered
     turn: int
     session_id: str  # stable per attempt; first turn creates it, later turns resume it

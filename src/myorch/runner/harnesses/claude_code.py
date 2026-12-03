@@ -11,23 +11,26 @@ MCP_WRAPPER = "/sandbox/bin/myorch-mcp"
 # Live output: stream-json goes through myorch-stream, which writes a readable line per event to the
 # step's log as it happens and keeps the raw events in $1. pipefail keeps claude's exit code. Without
 # the tool (tools/ not installed on the volume yet) claude writes plain text, as before.
+# $2 is claude's stdin: the prompt file when the prompt is too long for an argument (`claude -p` with no
+# prompt argument reads it from stdin), else /dev/null.
 STREAM_SH = (
-    f'raw=$1; shift; if [ -x {STREAM} ]; then "$@" --output-format stream-json --verbose | {STREAM} "$raw"; '
-    'else "$@" --output-format text; fi'
+    f'raw=$1; in=$2; shift 2; if [ -x {STREAM} ]; then "$@" --output-format stream-json --verbose < "$in" | {STREAM} "$raw"; '
+    'else "$@" --output-format text < "$in"; fi'
 )
 # Step.check: the turn as above, then the check; when it fails, one more claude call in the same session with
 # the repair prompt ({problems} = the check's output, spliced in literally), then the check again. Arguments:
-# raw log, check, repair, the number of words of the first call, the first call, the repair call (prompt last).
+# raw log, stdin of the first call, check, repair, the number of words of the first call, the first call,
+# the repair call (prompt last).
 CHECK_SH = (
-    f'raw=$1; check=$2; repair=$3; n=$4; shift 4; first=("${{@:1:$n}}"); again=("${{@:$((n + 1))}}"); '
+    f'raw=$1; in=$2; check=$3; repair=$4; n=$5; shift 5; first=("${{@:1:$n}}"); again=("${{@:$((n + 1))}}"); '
     f'run() {{ if [ -x {STREAM} ]; then "$@" --output-format stream-json --verbose | {STREAM} "$raw"; '
     'else "$@" --output-format text; fi; }; '
-    'run "${first[@]}" || exit $?; '
+    'run "${first[@]}" < "$in" || exit $?; '
     'out=$(bash -c "$check" 2>&1) && exit 0; '
     'printf "myorch: the step check failed; one repair turn in the same session:\n%s\n" "$out"; '
     'case $repair in *"{problems}"*) prompt="${repair%%"{problems}"*}$out${repair#*"{problems}"}";; '
     '*) prompt="$repair"$\'\\n\\n\'"$out";; esac; '
-    'run "${again[@]}" "$prompt" || exit $?; '
+    'run "${again[@]}" "$prompt" < /dev/null || exit $?; '
     'out=$(bash -c "$check" 2>&1) && exit 0; '
     'printf "myorch: the step check still fails after one repair:\n%s\n" "$out"; exit 1'
 )
@@ -83,11 +86,12 @@ class ClaudeCodeAdapter:
         vertex = [*self.vertex.env(), "bash", "-c", VERTEX_SH, "myorch-vertex"] if self.vertex else []
         tools = ["--tools", ",".join(task.tools)] if task.tools else []
         head = ["env", f"CLAUDE_CONFIG_DIR={task.session_dir}", *vertex]
-        first = [*mcp, "claude", "-p", task.prompt, *session, *model, *tools, "--dangerously-skip-permissions"]
+        prompt, stdin = ([], task.prompt_file) if task.prompt_file else ([task.prompt], "/dev/null")
+        first = [*mcp, "claude", "-p", *prompt, *session, *model, *tools, "--dangerously-skip-permissions"]
         if not task.check:
-            return [*head, "bash", "-o", "pipefail", "-c", STREAM_SH, "myorch-claude", task.raw_log or "/dev/null", *first]
+            return [*head, "bash", "-o", "pipefail", "-c", STREAM_SH, "myorch-claude", task.raw_log or "/dev/null", stdin, *first]
         again = [*mcp, "claude", "--resume", task.session_id, *model, *tools, "--dangerously-skip-permissions", "-p"]
-        return [*head, "bash", "-o", "pipefail", "-c", CHECK_SH, "myorch-claude", task.raw_log or "/dev/null",
+        return [*head, "bash", "-o", "pipefail", "-c", CHECK_SH, "myorch-claude", task.raw_log or "/dev/null", stdin,
                 task.check, task.repair or "{problems}", str(len(first)), *first, *again]
 
     def skills_dir(self, session_dir: str) -> str | None:

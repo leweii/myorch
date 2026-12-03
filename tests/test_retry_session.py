@@ -405,6 +405,38 @@ def test_a_check_that_still_fails_after_the_repair_fails_the_turn_and_a_passing_
     assert r.returncode == 0 and calls.read_text().count("\n---\n") == 1
 
 
+def test_a_prompt_file_reaches_claude_on_stdin_with_and_without_a_check(tmp_path):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    calls = tmp_path / "calls"
+    (bin_ / "claude").write_text(f'#!/bin/bash\nprintf "%s|stdin=%s\\n---\\n" "$*" "$(cat)" >> {calls}\n')
+    (bin_ / "claude").chmod(0o755)
+    pf = tmp_path / "prompt.md"
+    pf.write_text("the long prompt")
+    base = dict(prompt="the long prompt", prompt_file=str(pf), instruction="i", turn=1, session_id="s", session_dir=str(tmp_path / "d"))
+    a = ClaudeCodeAdapter()
+    argv = a.build_command(HarnessTask(**base))
+    assert "the long prompt" not in argv
+    assert _run(argv, bin_).returncode == 0
+    assert calls.read_text().startswith("-p --session-id s") and "|stdin=the long prompt\n" in calls.read_text()
+    calls.unlink()
+    check = f'n=$(grep -c -- "^---$" {calls}); [ "$n" -ge 2 ] || {{ echo "fix it"; exit 1; }}'
+    r = _run(a.build_command(HarnessTask(**base, check=check)), bin_)
+    first, again = calls.read_text().split("\n---\n")[:2]
+    assert r.returncode == 0 and first.endswith("|stdin=the long prompt") and again.endswith("|stdin=")  # the repair is an argument
+
+
+def test_long_upstream_records_are_named_not_written_into_the_prompt():
+    from myorch.core.manifest import Manifest
+
+    files = [f"backend/src/F{i}.java" for i in range(439)]
+    up = {"risk-rules": Manifest(step_id="risk-rules", summary="s" * 5000, outputs={"approvers": 2, "files": files}, notes="n")}
+    p = build_prompt(DEV, CTX, up)
+    assert len(p) < 16_000 and "F438.java" not in p
+    assert '"approvers": 2' in p and "(439 items," in p and "read outputs.files in /sandbox/in/risk-rules/manifest.json" in p
+    assert "s" * 4000 + "… (cut here" in p and "Notes: n" in p
+
+
 def test_tools_and_check_are_for_agent_steps():
     from myorch.core.flow import Check
 

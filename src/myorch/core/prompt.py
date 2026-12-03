@@ -119,22 +119,52 @@ def build_prompt(
     if upstream:
         lines = ["## Upstream steps"]
         for iid, m in upstream.items():
-            lines.append(f"\n### {iid} (manifest at {IN_DIR}/{iid}/{MANIFEST_FILE})")
+            where = f"{IN_DIR}/{iid}/{MANIFEST_FILE}"
+            lines.append(f"\n### {iid} (manifest at {where})")
             if m.summary:
-                lines.append(f"Summary: {m.summary}")
-            for f in m.files:
+                lines.append(f"Summary: {_cut(m.summary, where)}")
+            for f in m.files[:UPSTREAM_FILES_MAX]:
                 desc = f" — {f.description}" if f.description else ""
                 lines.append(f"- {f.path}{desc}")
+            if len(m.files) > UPSTREAM_FILES_MAX:
+                lines.append(f"- … {len(m.files) - UPSTREAM_FILES_MAX} more files: see `files` in {where}")
             if m.outputs:
-                lines.append(f"outputs: {json.dumps(m.outputs, ensure_ascii=False)}")
+                lines.append(f"outputs: {_upstream_outputs(m.outputs, where)}")
             if m.notes:
-                lines.append(f"Notes: {m.notes}")
+                lines.append(f"Notes: {_cut(m.notes, where)}")
         parts.append("\n".join(lines))
 
     parts.append(_interaction_section(step))
     parts.append(_external_section())
     parts.append(_output_section(step))
     return "\n\n".join(parts)
+
+
+# An upstream step's record goes into the prompt in short: a long summary or notes is cut, a long output
+# value is only named. The agent reads the rest in the manifest, mounted at /sandbox/in/<step>/.
+# (development-53a93890: risk-rules output 439 changed files, 51 KB, and classify-risk's prompt went over
+# the gateway's 32 KB limit for one argument.)
+UPSTREAM_TEXT_MAX = 4000  # characters of a summary or notes
+UPSTREAM_VALUE_MAX = 1000  # characters of one output value, as JSON
+UPSTREAM_FILES_MAX = 50
+
+
+def _cut(text: str, where: str) -> str:
+    if len(text) <= UPSTREAM_TEXT_MAX:
+        return text
+    return f"{text[:UPSTREAM_TEXT_MAX]}… (cut here; the full text is in {where})"
+
+
+def _upstream_outputs(outputs: Mapping[str, Any], where: str) -> str:
+    short: dict[str, Any] = {}
+    for k, v in outputs.items():
+        s = json.dumps(v, ensure_ascii=False)
+        if len(s) <= UPSTREAM_VALUE_MAX:
+            short[k] = v
+        else:
+            n = f"{len(v)} items, " if isinstance(v, (list, dict)) else ""
+            short[k] = f"({n}{len(s)} characters: read outputs.{k} in {where})"
+    return json.dumps(short, ensure_ascii=False)
 
 
 def _knowledge_section(knowledge: list) -> str:

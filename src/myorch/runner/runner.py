@@ -24,9 +24,12 @@ from myorch.core.types import RunContext, StepKey, StepResult
 from myorch.runner.harnesses import HarnessAdapter, HarnessTask
 from myorch.runner.openshell import Mount, OpenShellCLI, OpenShellError
 from myorch.runner.profiles import Profile, load_profile
-from myorch.storage.base import ArtifactStore, MountSource, turn_log
+from myorch.storage.base import ArtifactStore, MountSource, run_dir, step_dir, turn_log
 
 LOGS_DIR = "/sandbox/logs"
+# The gateway refuses a sandbox whose command has an argument over 32 KB (spec.command[n]). A longer
+# prompt goes into the step's logs/ as prompt-<attempt>-<turn>.md, and the harness reads it from there.
+PROMPT_ARG_MAX = 16_000  # bytes
 TOOLS_DIR = "/sandbox/bin"
 log = logging.getLogger("myorch.runner")
 _SESSION_NS = uuid.UUID("6f1c2a5e-3b7d-4c1e-9a0f-6d2b8e4f7a10")
@@ -422,8 +425,15 @@ class StepRunner:
             prompt = build_interrupted_prompt(step, req.interrupted or "reason unknown")
         else:
             prompt = build_prompt(step, req.context, req.upstream, repo_writable, knowledge, interrupted=req.interrupted)
+        prompt_file = None
+        if adapter.model_providers() and len(prompt.encode()) > PROMPT_ARG_MAX:
+            fname = f"prompt-{key.attempt}-{key.turn}.md"
+            logs = step_dir(key.run_id, key.step_id).removeprefix(f"{run_dir(key.run_id)}/")
+            await asyncio.to_thread(self.store.write_run_file, key.run_id, f"{logs}/logs/{fname}", prompt)
+            prompt_file = f"{LOGS_DIR}/{fname}"
         task = HarnessTask(
             prompt=prompt,
+            prompt_file=prompt_file,
             instruction=render_template(step.prompt, req.context),
             turn=key.turn,
             session_id=sid,
