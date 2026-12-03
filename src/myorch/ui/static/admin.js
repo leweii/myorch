@@ -3,15 +3,24 @@
 // Projects give access and the right to decide their runs, so there are no approvers to assign. The server
 // checks every change; this page draws and sends them.
 
-const ADM = { data: null, tab: "people", q: "", sel: null, mode: "view", sent: null, error: "" };
+const ADM = { data: null, tab: "people", q: "", sel: null, mode: "view", sent: null, error: "",
+  issues: null, issueFilter: "open", issue: null };  // Issues: problem reports (feedback.js, myorch/feedback.py)
 
 $("#adminBtn").addEventListener("click", () => openTab({ kind: "admin" }));
 
 async function renderAdmin() {
   const pane = $("#pane-admin");
   if (!ADM.data) pane.replaceChildren(el("p", { class: "muted pad", text: "Loading…" }));
-  try { ADM.data = await api("/api/admin/people"); } catch (e) { pane.replaceChildren(el("p", { class: "warn pad", text: e.message })); return; }
+  try {
+    [ADM.data, ADM.issues] = await Promise.all([api("/api/admin/people"), admIssuesGet()]);
+  } catch (e) { pane.replaceChildren(el("p", { class: "warn pad", text: e.message })); return; }
   if (activeTab()?.kind !== "admin") return;
+  drawAdmin();
+}
+
+const admIssuesGet = () => api(`/api/admin/feedback${ADM.issueFilter === "all" ? "" : `?status=${ADM.issueFilter}`}`);
+async function admIssuesLoad() {
+  try { ADM.issues = await admIssuesGet(); ADM.error = ""; } catch (e) { ADM.error = e.message; }
   drawAdmin();
 }
 
@@ -39,12 +48,18 @@ function drawAdmin() {
   const head = el("div", { class: "adm-head" },
     el("h2", { text: "Admin" }),
     el("div", { class: "seg adm-tabs", role: "tablist" },
-      ...[["people", `People ${d.people.length}`], ["projects", `Projects ${d.projects.length}`]].map(([k, label]) =>
-        el("button", { type: "button", class: `vbtn${ADM.tab === k ? " on" : ""}`, text: label, onclick: () => { ADM.tab = k; drawAdmin(); } }))),
+      ...[["people", `People ${d.people.length}`], ["projects", `Projects ${d.projects.length}`],
+        ["issues", `Issues ${ADM.issues?.counts.open ?? ""}`]].map(([k, label]) =>
+        el("button", { type: "button", class: `vbtn${ADM.tab === k ? " on" : ""}${k === "issues" && ADM.issues?.counts.open ? " adm-hot" : ""}`, text: label,
+          title: k === "issues" ? "Problems people reported from runs; the number is the open ones" : "", onclick: () => { ADM.tab = k; drawAdmin(); } }))),
     el("span", { class: "spacer" }),
     ADM.tab === "people" ? el("input", { type: "search", class: "adm-search", placeholder: "Search people, GitHub, projects", value: ADM.q,
       oninput: (e) => { ADM.q = e.target.value; drawList(); } }) : null,
-    el("button", { type: "button", text: "Invite person", onclick: () => { ADM.mode = "invite"; ADM.sel = null; ADM.sent = null; ADM.error = ""; drawAdmin(); } }));
+    ADM.tab === "issues" ? el("div", { class: "seg" }, ...["open", "reviewed", "resolved", "all"].map((f) =>
+      el("button", { type: "button", class: `vbtn${ADM.issueFilter === f ? " on" : ""}`, onclick: () => { ADM.issueFilter = f; ADM.issue = null; admIssuesLoad(); } },
+        f[0].toUpperCase() + f.slice(1), f !== "all" ? el("span", { class: "n", text: ` ${ADM.issues?.counts[f] ?? ""}` }) : null))) : null,
+    ADM.tab === "issues" ? null
+      : el("button", { type: "button", text: "Invite person", onclick: () => { ADM.mode = "invite"; ADM.sel = null; ADM.sent = null; ADM.error = ""; ADM.tab = "people"; drawAdmin(); } }));
   const body = el("div", { class: "adm-body" }, el("div", { class: "adm-main", id: "admMain" }), el("aside", { class: "adm-panel", id: "admPanel" }));
   pane.replaceChildren(el("div", { class: "adm" }, head,
     d.managed ? null : el("p", { class: "warn small pad", text: "Sign-in is off on this machine: everyone acts as its user and sees every project. People and projects here take effect with GitHub sign-in." }),
@@ -55,6 +70,7 @@ function drawAdmin() {
 
 function drawList() {
   const d = ADM.data, main = $("#admMain");
+  if (ADM.tab === "issues") return drawIssues(main);
   if (ADM.tab === "projects") {
     main.replaceChildren(el("table", { class: "adm-table" },
       el("tr", {}, ...["Project", "People", ""].map((h) => el("th", { text: h }))),
@@ -102,10 +118,74 @@ function inviteMessage(p) {
   return `You can use myorch now: ${url}\nSign in with your GitHub account ${p.github}.\nFirst time: trust the console's certificate (ask me for myorch-root.crt); see "Using the console" in the Docs.`;
 }
 
+// ---- Issues: the problems people reported (feedback.js), newest first, for the daily review ----------------
+
+const ISSUE_STATUS = { open: ["open", "wait"], reviewed: ["reviewed", ""], resolved: ["resolved", "ok"] };
+const admIssue = (id) => ADM.issues?.issues.find((x) => x.id === id) || null;
+// The admin tab stays while you look at the run: it is pinned first (the next thing opened replaces an unpinned tab).
+function admOpen(spec) {
+  const a = TABS.list.find((t) => t.kind === "admin");
+  if (a && !a.pinned) togglePin(a.key);
+  openTab(spec);
+}
+
+function drawIssues(main) {
+  const list = ADM.issues?.issues || [];
+  main.replaceChildren(el("table", { class: "adm-table adm-issues" },
+    el("tr", {}, ...["#", "When", "From", "Run · step", "Problem", "Status"].map((h) => el("th", { text: h }))),
+    ...list.map((x) => el("tr", { class: `adm-row${ADM.issue === x.id ? " sel" : ""}`, tabindex: "0",
+      onclick: () => { ADM.issue = x.id; ADM.error = ""; drawAdmin(); }, onkeydown: (e) => { if (e.key === "Enter") { ADM.issue = x.id; drawAdmin(); } } },
+      el("td", { class: "muted small", text: `${x.id}` }),
+      el("td", { class: "small nowrap", text: admAgo(x.at) }),
+      el("td", { class: "small", text: x.by }),
+      el("td", { class: "mono small" }, x.run_id || el("span", { class: "muted", text: "—" }), x.step ? el("span", { class: "muted", text: ` · ${x.step}` }) : null),
+      el("td", { class: "adm-problem", text: x.text.length > 160 ? `${x.text.slice(0, 160)}…` : x.text, title: x.text }),
+      el("td", {}, admTag(...ISSUE_STATUS[x.status] || [x.status])))),
+    list.length ? null : el("tr", {}, el("td", { colspan: "6", class: "muted small",
+      text: ADM.issueFilter === "open" ? "No open problems. People report them with \"Report a problem\" on the right of the console." : "None." }))));
+}
+
+function drawIssuePanel(box, close, error) {
+  const x = admIssue(ADM.issue);
+  if (!x) { box.hidden = true; box.replaceChildren(); return; }
+  box.hidden = false;
+  const c = x.context || {};
+  const note = el("textarea", { id: "admNote", rows: "3", placeholder: "Note for the record (optional): what you found, what was done" });
+  note.value = x.note || "";
+  const set = (status) => async () => {
+    try {
+      await api(`/api/admin/feedback/${x.id}`, { method: "POST", body: { status, note: note.value } });
+      ADM.issues = await admIssuesGet(); ADM.error = "";
+      if (!admIssue(x.id)) ADM.issue = null;  // moved out of the shown filter
+      drawAdmin();
+    } catch (e) { ADM.error = e.message; drawPanel(); }
+  };
+  box.replaceChildren(close,
+    el("h3", { text: `Issue #${x.id}` }),
+    el("div", { class: "muted small", text: `${x.by} · ${admAgo(x.at)}${x.reviewed_by ? ` · ${x.status} by ${x.reviewed_by} ${admAgo(x.reviewed_at)}` : ""}` }),
+    el("div", { class: "adm-k", text: "What went wrong" }), el("div", { class: "adm-msg", text: x.text }),
+    x.run_id ? el("div", { class: "row adm-acts" },
+      el("button", { type: "button", class: "ghost small", text: "Open the run", onclick: () => admOpen({ kind: "run", run: x.run_id }) }),
+      x.step ? el("button", { type: "button", class: "ghost small", text: "Open the step", onclick: () => admOpen({ kind: "step", run: x.run_id, step: x.step }) }) : null) : null,
+    x.run_id ? [el("div", { class: "adm-k", text: "The run when it was reported" }), kv([
+      ["Run", x.run_id], ["Status", c.status], ["Flow", c.flow], ["Project", c.project], ["Labels", (c.labels || []).join(", ") || null],
+      ["Started by", c.initiator], ["Step", x.step || null], ["Step status", c.step_status],
+      ["Attempts", c.attempts > 1 ? c.attempts : null], ["Failed steps", (c.failed_steps || []).join(", ") || null]]),
+      c.step_error ? el("pre", { class: "err small adm-err", text: c.step_error }) : null] : null,
+    el("div", { class: "adm-k", text: "Review" }), note, error,
+    el("div", { class: "row adm-acts" },
+      x.status !== "reviewed" ? el("button", { type: "button", text: "Reviewed", title: "Looked at; nothing more to do now, or tracked elsewhere", onclick: set("reviewed") }) : null,
+      x.status !== "resolved" ? el("button", { type: "button", class: x.status === "reviewed" ? "" : "ghost", text: "Resolved", title: "Fixed", onclick: set("resolved") }) : null,
+      x.status !== "open" ? el("button", { type: "button", class: "ghost small", text: "Reopen", onclick: set("open") }) : null,
+      el("span", { class: "spacer" }),
+      el("button", { type: "button", class: "ghost small", text: "Save note", onclick: set(x.status) })));
+}
+
 function drawPanel() {
   const box = $("#admPanel"), d = ADM.data;
   const error = el("div", { class: "warn small", text: ADM.error });
-  const close = el("button", { type: "button", class: "ghost small adm-x", text: "×", title: "Close", onclick: () => { ADM.sel = null; ADM.mode = "view"; ADM.sent = null; drawAdmin(); } });
+  const close = el("button", { type: "button", class: "ghost small adm-x", text: "×", title: "Close", onclick: () => { ADM.sel = null; ADM.issue = null; ADM.mode = "view"; ADM.sent = null; drawAdmin(); } });
+  if (ADM.tab === "issues") return drawIssuePanel(box, close, error);
   if (ADM.sent) {
     box.hidden = false;
     box.replaceChildren(close, el("h3", { text: `${ADM.sent.person} can sign in now` }),

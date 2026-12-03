@@ -81,6 +81,8 @@ Everything that waits on you is in **Waiting on you** (**Alt+Shift+2**) and coun
 
 The step's page says why it failed, and its log has the details. If a step keeps timing out while downloading dependencies, the project's caches may be empty: run the **Warm caches** task ([warm flow](../flows/warm.md)).
 
+**Report a problem**: when a run does something clearly wrong (a step fails for no reason of yours, a page shows nothing, the agent loops), click **Report a problem** on the right edge of the screen. It fills in the run and step you are looking at; change them if the problem was elsewhere. Say what went wrong in a sentence or two: what you expected and what happened. If the step failed, its error is shown, and you can quote it. The report saves the run's state at that moment, so it still makes sense after the run moves on. Admins review the reports every day.
+
 ## 12.9 Notifications
 
 myorch tells you when something needs you. It does not message you when all is well.
@@ -110,6 +112,7 @@ Click **Admin** in the activity bar (the shield; admins only).
 - **Edit** a person: their accounts, admin, and their projects.
 - **Remove** a person: they are signed out at once and lose their projects and tokens.
 - **Projects** lists who has each project.
+- **Issues** lists the problems people reported, newest first; the tab shows how many are open. Click one to see the full report, the run's state when it was reported (status, step, attempts, error), and buttons to open the run or the step. Mark it **Reviewed** (looked at, nothing more to do now) or **Resolved** (fixed), with an optional note; **Reopen** brings it back. Filter by Open, Reviewed, Resolved or All.
 
 Admins are set in `deploy/.env` (`MYORCH_ADMINS`) and on this page. An admin cannot remove themselves or take away their own admin rights; admins from `.env` and people from `channels.yaml` are changed in those files.
 
