@@ -989,3 +989,6 @@ button.danger { color: var(--danger-text); }
 .adm-issues .adm-problem { max-width: 420px; white-space: normal; line-height: 1.45; }
 .adm-issues .nowrap { white-space: nowrap; }
 .adm-panel .adm-err { color: var(--danger-text); background: var(--danger-soft); font-size: 11.5px; white-space: pre-wrap; max-height: 200px; overflow: auto; padding: 8px 10px; border-radius: var(--r-md); }
+.pj-grid select { box-sizing: border-box; padding: 6px 11px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background-color: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.pj-grid select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.prof-form .me-lang-note { margin-top: 4px; max-width: 480px; }

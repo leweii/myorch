@@ -13,7 +13,32 @@ OUT_DIR = "/sandbox/out"
 ASK_TOOL = "/sandbox/bin/myorch-ask"
 
 
-def _interaction_section(step: Step) -> str:
+# What core/prompt.py can name: channels/auth.py LANGUAGES (a profile's language; the relay copies the
+# initiator's to project.initiator_language at start).
+LANGUAGE_NAMES = {"en": "English", "zh": "Chinese (Simplified)"}
+
+
+def person_language(ctx: Mapping[str, Any]) -> str:
+    """The language for what people read from this run: the initiator's choice, English by default."""
+    return LANGUAGE_NAMES.get(str((ctx.get("project") or {}).get("initiator_language") or ""), "English")
+
+
+def _language_section(ctx: Mapping[str, Any]) -> str:
+    lang = person_language(ctx)
+    if lang == "English":
+        return ""
+    return (
+        "## Language for the person\n"
+        f"The person who started this run reads {lang}. Write what people read from this step in {lang}: "
+        "the questions you ask and their options, the manifest's `summary`, and outputs that are questions or messages "
+        f"for a person (such as a question to decide). This overrides \"in English\" above for those texts only.\n"
+        "Keep in English: documents under docs/ (later steps and scripts read their headings), notes, memory entries, "
+        "code, comments, commit messages, and anything committed to the repository. Keep code, paths, commands, "
+        "identifiers and quoted errors as they are."
+    )
+
+
+def _interaction_section(step: Step, lang: str = "English") -> str:
     if step.interaction == "allowed":
         return (
             "## When the user must decide\n"
@@ -21,7 +46,7 @@ def _interaction_section(step: Step) -> str:
             "at once. Do not keep guessing:\n"
             f'```sh\n{ASK_TOOL} "Your question" --option "Option one" --option "Option two"\n```\n'
             "The user's reply is sent to you in the next turn. Do not ask about things you can reasonably decide "
-            "yourself. Write the question and the options in English.\n\n"
+            f"yourself. Write the question and the options in {lang}.\n\n"
             "The user can only reply with text, and a reply does not trigger any action: nobody will copy files, "
             "mount directories, restart steps or change configuration for you. "
             "You also cannot reach files on the user's computer (a local path they give does not exist in the "
@@ -134,9 +159,11 @@ def build_prompt(
                 lines.append(f"Notes: {_cut(m.notes, where)}")
         parts.append("\n".join(lines))
 
-    parts.append(_interaction_section(step))
+    parts.append(_interaction_section(step, person_language(ctx)))
     parts.append(_external_section())
     parts.append(_output_section(step))
+    if lang := _language_section(ctx):
+        parts.append(lang)
     return "\n\n".join(parts)
 
 

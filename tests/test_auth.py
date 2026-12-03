@@ -455,3 +455,12 @@ def test_an_auth_db_from_before_profiles_gains_the_new_columns(tmp_path):
     db.commit(); db.close()
     st = AuthStore(tmp_path / "auth.db")
     assert st.github("alice") == {"login": "alice-gh", "id": 101, "name": "", "avatar": False}
+
+
+def test_profile_language(tmp_path):
+    st = AuthStore(tmp_path / "auth.db")
+    assert st.profile("alice")["language"] == ""  # not chosen: English
+    assert st.save_profile("alice", {"language": "zh"})["language"] == "zh"
+    assert st.save_profile("alice", {"language": "klingon"})["language"] == "zh"  # unknown: kept as it was
+    assert st.save_profile("alice", {"email": "a@x"})["language"] == "zh"
+    assert st.save_profile("alice", {"language": ""})["language"] == ""

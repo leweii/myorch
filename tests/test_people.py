@@ -583,3 +583,10 @@ def test_runs_started_outside_the_relay_also_let_the_projects_members_decide(mon
     monkeypatch.setenv("MYORCH_PUBLIC_URL", "https://x")
     assert members_decide({"approvers": ["a"], "name": "mdm"}) == {"approvers": ["a"], "name": "mdm", "deciders": "members"}
     assert members_decide(None) is None
+
+
+def test_the_relay_reads_the_initiators_language(world):
+    _, d, relay = world
+    assert relay.language_of("alice") == ""
+    d.store.save_profile("alice", {"language": "zh"})
+    assert relay.language_of("alice") == "zh" and relay.language_of("nobody") == ""

@@ -54,6 +54,9 @@ function notifyState() {
 
 // ---- the profile page -----------------------------------------------------------------------------------
 
+// channels/auth.py LANGUAGES; not chosen ("") is English.
+const LANGS = [["en", "English"], ["zh", "中文 (简体)"]];
+
 async function renderProfile() {
   const pane = $("#pane-profile");
   if (!ME.loaded) { pane.replaceChildren(el("p", { class: "muted pad", text: "Loading…" })); await loadMe(); if (!ME.loaded) return; }
@@ -86,6 +89,7 @@ async function renderProfile() {
     ["GitHub", ghLink || "not registered"],
     ["Slack", acc.slack ? `member ${acc.slack}` : "not registered (ask the administrator to add your member id)"],
     ["Email", p.email || "not set"],
+    ["Language", LANGS.find(([k]) => k === (p.language || "en"))?.[1]],
     ["Role", ME.admin ? "Admin: sees every project, manages people and projects" : "Member: sees your projects; you approve the runs you start"],
     ["Projects", roles.length ? roles.join(", ") : ME.admin ? "all (admin)" : ME.auth ? "none yet: ask an admin to give you a project" : approves.join(", ") || "all"],
     ["Session", ME.session ? `since ${fmtTime(new Date(ME.session.since * 1000).toISOString())}, until ${fmtTime(new Date(ME.session.expires * 1000).toISOString())}` : null],
@@ -105,12 +109,15 @@ async function renderProfile() {
   } }) : null;
   const form = el("form", { class: "prof-form", autocomplete: "off", onsubmit: async (ev) => {
     ev.preventDefault(); error.textContent = ""; saved.textContent = "";
-    const body = { display_name: $("#meName").value, email: $("#meEmail").value, browser: $("#meBrowser").checked,
+    const body = { display_name: $("#meName").value, email: $("#meEmail").value, language: $("#meLang").value, browser: $("#meBrowser").checked,
       slack: $("#meSlack").checked, notify: Object.fromEntries(NOTIFY.map(([k]) => [k, $(`#meN-${k}`).checked])) };
     try { ME.profile = (await api("/auth/me/profile", { method: "POST", body })).profile; await loadMe(); saved.textContent = "Saved."; }
     catch (e) { error.textContent = e.message; }
   } },
-    el("div", { class: "pj-grid" }, ...field("meName", "Display name", p.display_name, gh?.name || ME.user), ...field("meEmail", "Email", p.email)),
+    el("div", { class: "pj-grid" }, ...field("meName", "Display name", p.display_name, gh?.name || ME.user), ...field("meEmail", "Email", p.email),
+      el("label", { for: "meLang", text: "Language" }),
+      el("div", {}, el("select", { id: "meLang" }, ...LANGS.map(([k, label]) => el("option", { value: k, text: label, selected: k === (p.language || "en") ? "selected" : null }))),
+        el("div", { class: "muted small me-lang-note", text: "Agents in the runs you start write their questions and step summaries in this language. Documents, code and commit messages stay in English. Applies to runs started after you save." }))),
     el("h4", { text: "Notifications" }),
     el("div", { class: "me-notify" },
       check("meBrowser", "Browser notifications while the console is open", p.browser),

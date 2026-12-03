@@ -94,3 +94,15 @@ def test_escalate_forces_question_when_outputs_say_so():
     assert escalate(m, None).status == "ok"
     with pytest.raises(ValueError, match="interaction: allowed"):
         Step(id="a", harness="h", profile="p", escalate_when="outputs.x")
+
+
+def test_prompt_follows_the_initiators_language():
+    step = Step(id="b", harness="h", profile="p", prompt="go", interaction="allowed")
+    ctx = {"run": {"branch": "x"}, "project": {"name": "cookbook", "initiator_language": "zh"}}
+    text = build_prompt(step, ctx, {})
+    assert "## Language for the person" in text and "reads Chinese (Simplified)" in text
+    assert "Write the question and the options in Chinese (Simplified)." in text
+    assert text.rstrip().endswith("quoted errors as they are.")  # last: it overrides "in English" above
+    for project in ({"name": "cookbook"}, {"name": "cookbook", "initiator_language": "en"}, None):
+        plain = build_prompt(step, {"run": {"branch": "x"}, **({"project": project} if project else {})}, {})
+        assert "Language for the person" not in plain and "options in English." in plain
