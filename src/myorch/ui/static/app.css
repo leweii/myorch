@@ -278,12 +278,27 @@ pre.err { color: var(--danger-text); background: var(--danger-soft); }
 .runhead .rh1 b { font: 650 15.5px var(--mono); color: var(--text-strong); }
 .runhead .rh2 { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; margin-top: 4px; font-size: 12px; color: var(--text-faint); }
 .runhead .rh2 .mono { font-size: 11.5px; }
-.runhead .rh2 .starter { color: var(--text); font-weight: 500; }
-.runhead .rh2 .starter.me { color: var(--accent); }
+.runhead .starter { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 3px; border-radius: 999px; background: var(--well);
+  font-size: 13px; font-weight: 550; color: var(--text-strong); }
+.runhead .starter .av { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 700;
+  background: var(--line-strong); color: var(--text-strong); }
+.runhead .starter.me { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
+.runhead .starter.me .av { background: var(--accent); color: #fff; }
 .runhead .inputs { margin-top: 8px; font-size: 12.5px; }
-.runhead .inputs summary { cursor: pointer; color: var(--text-faint); font: 400 11.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.runhead .igrid { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 8px 0 2px; padding: 8px 12px; border-radius: var(--r-md); background: var(--well); max-height: 30vh; overflow: auto; }
-.runhead .igrid .muted { font: 400 11.5px var(--mono); }
+.runhead .inputs summary { cursor: pointer; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; list-style: none; }
+.runhead .inputs summary::-webkit-details-marker { display: none; }
+.runhead .inputs summary::before { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 0 1px; border-right: 1.5px solid var(--text-faint);
+  border-bottom: 1.5px solid var(--text-faint); transform: rotate(-45deg); transition: transform .12s; }
+.runhead .inputs[open] summary::before { transform: rotate(45deg); }
+.runhead .inputs .ilabel { flex: none; font-size: 12px; font-weight: 600; color: var(--text-faint); }
+.runhead .inputs .ichip { flex: none; display: inline-flex; gap: 5px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; padding: 1px 8px;
+  border: 1px solid var(--line); border-radius: var(--r-md); color: var(--text); font-size: 12px; }
+.runhead .inputs .ichip .k, .runhead .igrid .k { color: var(--text-faint); font: 400 11.5px var(--mono); }
+.runhead .inputs[open] .ichip { display: none; }
+.runhead .igrid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 8px 0 2px; padding: 10px 14px; border-radius: var(--r-md);
+  background: var(--well); max-height: 30vh; overflow: auto; }
+.runhead .igrid .k { padding-top: 1px; }
+.runhead .igrid .v { white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.5; color: var(--text); }
 .tag.label { font-family: var(--mono); cursor: pointer; }
 .tag.label:hover { color: var(--text); }
 

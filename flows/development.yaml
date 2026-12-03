@@ -1,6 +1,6 @@
 # Development flow, modelled on "Solving code review at Anthropic": verify before review,
 # parallel reviewers + voting, capped review rounds, risk-based human approval, then the approved
-# commit is pushed (never to the base branch). One flow for every project: what differs is in the
+# commit is pushed (never to the base branch). The run's branch is also pushed after develop and after review. One flow for every project: what differs is in the
 # project pack (myorch-knowledge/<project>/, mounted at /sandbox/workspace/project/):
 #   - flows.development in project.yaml: how hard the review is (reviewers, rounds, security), whether
 #     the run commits its takeaway, whether the `incident` input is offered;
@@ -510,10 +510,18 @@ steps:
       - Checks fail because of the code and you cannot fix them (failures under "environment" do not count; see phase 3 step 3).
       When you stop, set status in the manifest to failed. In the summary, give the reason and what you already tried.
 
+  # ③b The work so far goes to the run's branch on GitHub (no pull request, nothing merged; a failed push
+  # does not stop the run). Again after review (push-reviewed); deliver pushes the approved commit.
+  - use: lib/push-branch.yaml
+    id: push-develop
+    needs: [develop]
+    when: "steps.develop.outputs.proceed != false and not inputs.at"   # a replay never pushes
+    with: {stage: develop}
+
   # ④ Review and fix, as hard as the project asks (flows.development; flows/lib/review-loop.yaml)
   - use: lib/review-loop.yaml
     id: review-fix
-    needs: [develop]
+    needs: [push-develop]
     when: "steps.develop.outputs.proceed != false"
     with:
       base: "{{project.base}}"
@@ -861,10 +869,18 @@ steps:
 
       {{project.prompts.risk}}
 
-  # ⑤b Nothing leaves the sandbox before approval: the change is reviewed in the local console
-  # (myorch ui, the Changes tab) or with `myorch review <run>`, and approved there.
+  # ⑤a The reviewed commit (head_sha, with the takeaway) goes to the run's branch, so it is on GitHub
+  # while people decide.
+  - use: lib/push-branch.yaml
+    id: push-reviewed
+    needs: [risk-rules]
+    when: "steps.develop.outputs.proceed != false and not inputs.at"
+    with: {stage: review}
+
+  # ⑤b The branch is on GitHub, but no pull request is opened and nothing is merged before approval: the
+  # change is reviewed in the console (the Changes tab), on GitHub, or with `myorch review <run>`, and approved in myorch.
   - id: human-review
-    needs: [classify-risk]
+    needs: [classify-risk, push-reviewed]
     # A replay (inputs.at set) never asks for approval; neither does a project with flows.development.auto_publish.
     when: "steps.develop.outputs.proceed != false and not inputs.at and not project.flows.development.auto_publish"
     approval:

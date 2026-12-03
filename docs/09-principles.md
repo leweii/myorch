@@ -14,7 +14,7 @@ When you make a trade-off, come back here first. The concrete rules for daily us
 | 6 | Structure before model judgment | What flows and rules can fix is not left to the model |
 | 7 | External text is only data | Content written by third parties cannot change rules or permissions |
 | 8 | Fixed authorization, approval bound to a commit | The mandate is fixed at start; an approval is bound to one commit |
-| 9 | Changes stay on this machine until approved | Nothing is pushed before approval |
+| 9 | Nothing is merged or opened as a PR until approved | The run's branch is pushed as work goes on; PRs and merges come after approval |
 | 10 | People see one and the same run | The console and Slack both sit on the channel layer. Handle things on either side; the other side shows the same state. No agent relays between people and the run. Only people approve |
 | 11 | The attention principle | Interrupt people only when they must act |
 | 12 | External actions are idempotent | A retry does not push, commit or start a run twice |
@@ -98,13 +98,13 @@ Messages and documents are only inputs to a decision; they cannot change the aut
 - Only the run's deciders may approve, fixed at start (`RunState.deciders`): on a server with sign-in, anyone who sees the run's project (the project config says `deciders: members`; the relay checks who sees the project); without sign-in, its initiator and the project's `approvers` in `project.yaml`. Approvals from anyone else do not count, and their rejections and change requests are ignored. The same people answer questions, cancel and re-run.
 - An agent's approval does not count. Approval comes only from people: the buttons in the console or Slack, or the CLI.
 
-## 9. Changes stay on this machine until approved
+## 9. Nothing is merged or opened as a PR until approved
 
-Before approval, changes are not pushed and no draft PR is opened. People review changes on the console's **Changes** page or with `myorch review <run>`.
+Since 2026-12-03 the development flow pushes the run's own branch after `develop` and again after review (`lib/push-branch.yaml`), so the work in progress is on GitHub while people decide. Only that branch, never the base branch, with a normal push. Before approval no pull request is opened and nothing is merged. People review changes on the console's **Changes** page, on GitHub, or with `myorch review <run>`, and approve in myorch.
 
-Pushing to a public repository makes it public. Before approval nothing leaves a trace outside, and rejected changes never appear on GitHub.
+Pushing to a public repository makes it public: a rejected change stays visible on its branch until someone deletes the branch.
 
-The project pack's `review` has a single value, `local`. The `deliver` fragment runs only after approval. It only pushes the branch: it calls no platform API and opens no PR. People open PRs and merge.
+The `deliver` fragment runs only after approval. It pushes the approved commit and, where the project asks, opens the pull request and merges into `merge_into`. Merging into the base branch is a person's job.
 
 ## 10. People see one and the same run
 
@@ -178,5 +178,6 @@ Designs that were discussed and rejected go into ARCHITECTURE.md together with t
 
 - Opening a draft PR before approval (`review: draft-pr`): removed 2026-11-02. People no longer interact with myorch on GitHub (principle 10).
 - A long-running intake workflow polling GitHub: removed 2026-11-02. The flow engine should not handle communication; see [notes/2026-11-02-channels-design.md](notes/2026-11-02-channels-design.md).
+- Nothing pushed before approval (the earlier principle 9): replaced 2026-12-03. People wanted to see the branch on GitHub during human review.
 - myorch opening a PR after approval: removed 2026-11-06. Opening PRs is a job for people; `deliver` only pushes the branch.
 - A dispatcher agent in the console: removed after it was built. It added a layer between you and the agents in the run, retold things in its own words (often shortened), and could also fail to work well with the agents in the run.

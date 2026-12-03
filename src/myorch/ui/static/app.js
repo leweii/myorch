@@ -670,6 +670,8 @@ function renderRunHead(d) {
   $("#runHead").replaceChildren(...[
     el("div", { class: "rh1" }, st(d.status), el("b", { text: d.labels?.[0] || d.flow }),
       el("span", { class: "muted", text: `${d.labels?.[0] ? `${d.flow} · ` : ""}${d.project || "no project"}` }),
+      m.initiator ? el("span", { class: `starter${isMe(m.initiator) ? " me" : ""}`, title: `Started this run (its initiator)${m.requested_at ? `, ${fmtTime(m.requested_at)}` : ""}` },
+        el("span", { class: "av", text: m.initiator[0].toUpperCase() }), isMe(m.initiator) ? "started by you" : `started by ${m.initiator}`) : null,
       ...labelChips((d.labels || []).slice(1)),
       el("span", { class: "spacer" }),
       btn("Changes", "Diff against base, review verdict, risk verdict", () => openTab({ kind: "changes", run: d.run_id })),
@@ -677,8 +679,7 @@ function renderRunHead(d) {
       btn("Flow definition", `Definition of ${d.flow}`, () => openFlows(d.flow)),
       flowManualLink(d.role)),
     el("div", { class: "rh2" }, el("span", { class: "mono", text: d.run_id }),
-      m.initiator ? el("span", { class: `starter${isMe(m.initiator) ? " me" : ""}`, title: "Who started this run (its initiator)",
-        text: `started by ${m.initiator}${isMe(m.initiator) ? " (you)" : ""}` }) : null, m.requested_at ? el("span", { text: fmtTime(m.requested_at) }) : null,
+      m.requested_at ? el("span", { text: fmtTime(m.requested_at) }) : null,
       m.parent_run ? el("span", { title: `Started by the then: of ${m.parent_run} (depth ${m.depth} of chain ${m.chain_id})`, text: `follows ${m.parent_run}` }) : null,
       ...(d.follow_ups || []).map((f) => el("span", { class: `tag ${f.status === "blocked" ? "bad" : ""}`, title: f.reason || `Follow-up run, depth ${f.depth}`,
         text: f.status === "started" ? `then ${f.next_run}` : `then ${f.flow}: not started` })),
@@ -687,8 +688,10 @@ function renderRunHead(d) {
         text: k.kind === "mcp" ? `${k.name} · mcp` : `${k.name} · ${k.version.replace("sha256:", "").slice(0, 7)}` }))),
     inputs.length ? el("details", { class: "inputs", open: store.get("myorch.inputs.open", false) || null,
       ontoggle: (e) => store.set("myorch.inputs.open", e.currentTarget.open) },
-      el("summary", { text: `Inputs · ${inputs.map(([k, v]) => `${k}=${String(v).slice(0, 24)}`).join("  ")}` }),
-      el("div", { class: "igrid" }, inputs.map(([k, v]) => [el("span", { class: "muted", text: k }), el("span", { class: "pre", text: String(v).slice(0, 2000) })]))) : null]
+      el("summary", { title: "Show the inputs in full" }, el("span", { class: "ilabel", text: "Inputs" }),
+        ...inputs.map(([k, v]) => { const s = String(v).replace(/\s+/g, " ");
+          return el("span", { class: "ichip" }, el("span", { class: "k", text: k }), el("span", { text: s.length > 40 ? `${s.slice(0, 40)}…` : s })); })),
+      el("div", { class: "igrid" }, inputs.flatMap(([k, v]) => [el("span", { class: "k", text: k }), el("span", { class: "v", text: String(v).slice(0, 2000) })]))) : null]
     .filter(Boolean));
 }
 

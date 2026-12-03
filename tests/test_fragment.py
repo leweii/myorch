@@ -113,7 +113,7 @@ PROJECT = {"name": "blog", "repo": "o/r", "base": "master", "image": "img", "e2e
 def test_development_uses_the_review_loop():
     f = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"}, PROJECT))
     lp = loop_of(f)
-    assert lp.id == "review-fix" and lp.needs == ["develop"] and lp.max_rounds == 3
+    assert lp.id == "review-fix" and lp.needs == ["push-develop"] and lp.max_rounds == 3
     assert [s.id for s in lp.steps] == ["ci", "review", "security", "verify", "fix", "pack-choose", "pack-apply"]
     assert lp.steps[1].fanout == 3 and lp.on_exhausted == "ask"  # the defaults of flows.development
     assert "origin/master" in lp.steps[0].prompt and f.image == "img"  # {{project.x}} filled in (CI computes the range)
@@ -128,8 +128,8 @@ def test_the_project_pack_shapes_development():
                                                    "on_exhausted": "accept"}},
              "prompts": {"develop": "## Blog\nThis is a personal blog.", "review": "## Also check for the blog\n- links"}}
     f = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"task": "x"}, light))
-    assert [i.id for i in f.steps] == ["sync-master", "checkout-branch", "develop", "review-fix", "risk-rules",
-                                       "classify-risk", "human-review", "deliver"]  # no Jira, no takeaway
+    assert [i.id for i in f.steps] == ["sync-master", "checkout-branch", "develop", "push-develop", "review-fix", "risk-rules",
+                                       "classify-risk", "push-reviewed", "human-review", "deliver"]  # no Jira, no takeaway
     assert next(i for i in f.steps if i.id == "develop").needs == ["checkout-branch"]
     assert next(i for i in f.steps if i.id == "risk-rules").needs == ["review-fix"]  # takes over takeaway-commit's
     lp = loop_of(f)
@@ -143,7 +143,7 @@ def test_the_project_pack_shapes_development():
     g = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"}, full))
     ids = [i.id for i in g.steps]
     assert ids[:4] == ["sync-master", "checkout-branch", "fetch-ticket", "develop"]
-    assert ids[5:9] == ["takeaway-trail", "takeaway", "takeaway-redact", "takeaway-commit"]
+    assert ids[6:10] == ["takeaway-trail", "takeaway", "takeaway-redact", "takeaway-commit"]
     assert next(i for i in g.steps if i.id == "risk-rules").needs == ["takeaway-commit"]
     assert g.inputs["ticket"]["prefix"] == "MD-" and g.inputs["incident"]["type"] == "string"
     assert loop_of(g).steps[1].fanout == 3 and "{{project." not in read_flow_file(

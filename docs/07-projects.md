@@ -98,7 +98,7 @@ The final authority for the fields is the `Project` model in `src/myorch/project
 | `shared` | | Read-write directories (caches) shared across runs and mounted in every step, e.g. `[gradle]` → `/sandbox/workspace/shared/gradle`. The data is in `shared/<project>/gradle` on the volume |
 | `flows.development` | | How the shared development flow runs: `reviewers`, `max_rounds`, `security`, `on_exhausted`, `takeaway`, `incident`, `open_pr`, `merge_into`, `auto_publish`. See "Project settings for the shared flows" |
 | `approvers` | | People who can approve changes in this project. The number of approvers that development's risk verdict asks for is capped at the size of this list. Empty means no cap |
-| `review` | | Only one value, `local` (default): changes do not leave the sandbox before approval. Can be left out |
+| `review` | | Only one value, `local` (default): no pull request is opened and nothing is merged before approval (the run's branch is pushed as work goes on). Can be left out |
 | `allow` | | Reserved field (GitHub accounts that can command myorch). No code uses it now |
 
 Flows read these values with `{{project.x}}`, e.g. `{{project.base}}`, `{{project.e2e.image}}`. There are also two computed values: `{{project.repo_docs_list}}` (one `- repo/<path>` per line) and `{{project.submodules_list}}` (space-separated). `{{project.prompts.<slot>}}` comes from `prompts/`, not from `project.yaml` (`prompts` written in `project.yaml` is ignored). `myorch project show <name>` shows all the merged values.

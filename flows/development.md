@@ -1,6 +1,6 @@
 # development
 
-The development flow: from one requirement to a pushed branch. All projects share this one flow. In one session it writes the requirements, the technical design and the code changes. The change then goes through review, a risk verdict and human approval. Finally the approved commit is pushed to this run's branch. With the project setting `open_pr` (cookbook), `deliver` then opens the pull request and the console shows its link; otherwise a person opens it. With `merge_into` (cookbook: `develop`), the approved branch is also merged into that branch, so approving means "put it on develop". myorch never merges into the base branch (`master`): the pull request stays open and a person merges it. Before approval the change does not leave the sandbox and nothing is pushed. A project with `auto_publish` (blog) has no approval: the reviewed commit is pushed to the run's branch and to the base branch.
+The development flow: from one requirement to a pushed branch. All projects share this one flow. In one session it writes the requirements, the technical design and the code changes. The change then goes through review, a risk verdict and human approval. Finally the approved commit is pushed to this run's branch. With the project setting `open_pr` (cookbook), `deliver` then opens the pull request and the console shows its link; otherwise a person opens it. With `merge_into` (cookbook: `develop`), the approved branch is also merged into that branch, so approving means "put it on develop". myorch never merges into the base branch (`master`): the pull request stays open and a person merges it. The run's branch is pushed after `develop` and again after review (`push-develop`, `push-reviewed`), so it is on GitHub during human review; before approval no pull request is opened and nothing is merged. A project with `auto_publish` (blog) has no approval: the reviewed commit is pushed to the run's branch and to the base branch.
 
 The differences between projects are all in the project pack; you do not pick them when you start a run (see [Differences by project](#differences-by-project)):
 
@@ -39,6 +39,7 @@ The graph above is expanded for cookbook, which has the most steps. blog and myo
 | `checkout-branch` | Creates this run's branch. The branch name comes from the project pack's `branch` (cookbook: `MD-<ticket number>-myorch-<run ID>`; blog and myorch: `myorch/<run ID>`). Runs the project's `setup.sh`. With the project's `media`, clones that repository's `paths` into `/sandbox/workspace/media` (continuing: carries over the previous run's unpushed files there). When continuing, it switches to the previous run's branch; when replaying, to `at`. See the two sections below | `outputs.branch`, `outputs.since` |
 | `fetch-ticket` | Only when the project has Jira. Reads the ticket with the Jira REST API (read-only), writes it as `docs/external/ticket.md`, downloads screenshots. See "Reading the ticket" | `docs/external/ticket.md`, `docs/external/attachments/` |
 | `develop` | Does it all in one session: writes the requirements document, writes the technical design, asks all questions that need a human decision at once, changes the code, runs the checks, writes the implementation record, commits once. See "develop" | `docs/requirements.md`, `docs/design.md`, `docs/implementation.md`, one commit |
+| `push-develop` | Pushes the run's branch as `develop` left it ([`lib/push-branch.yaml`](lib/push-branch.yaml)): only that branch, a normal push, no pull request. Nothing to push (no commit) is fine. A failed push is recorded and the run goes on. Not in replays | `outputs.commit` |
 | `review-fix` loop | `ci` (the project's `checks.sh`) → `review` (count per project) and `security` in parallel → `verify` checks the findings and computes `blocking` → `fix` (only when `blocking > 0`) → `pack-choose`, `pack-apply` (only when `fix` proposed project pack changes). The number of rounds and what happens when they run out depend on the project. See "The review loop" | `docs/ci/round-N.md`, `docs/review/round-N/` |
 | `takeaway-trail` | Only with `flows.development.takeaway` (cookbook). Host action: writes the run's history so far to `docs/takeaway/trail.json` | `trail.json` |
 | `takeaway` | Same condition. Read-only agent: writes the task info `task.md` and the lessons `takeaway.md` | `docs/takeaway/task.md`, `takeaway.md` |
@@ -46,6 +47,7 @@ The graph above is expanded for cookbook, which has the most steps. blog and myo
 | `takeaway-commit` | Same condition. Commits the two files to the repository at `myorch/<date>-<run ID>/` | one commit |
 | `risk-rules` | Computes the number of approvers by rules: changed paths and content, unresolved review findings, failed checks, commits that were not reviewed | `outputs.approvers`, `head_sha` and others |
 | `classify-risk` | Reads the actual diff, judges independently how many approvers are needed, writes a risk note for the approvers | `docs/risk.md` |
+| `push-reviewed` | Same, after review: pushes `head_sha` (with the takeaway commit), so the branch on GitHub is what people approve. Runs alongside `classify-risk` | `outputs.commit` |
 | `human-review` | Human approval. For the number of approvers see "Risk and approval". Passes automatically when the number is 0. Skipped in projects with `auto_publish` (blog) | |
 | `deliver` | Checks that HEAD is the approved commit, pushes the branch, writes the delivery note; with `open_pr`, opens the pull request | `docs/delivery.md`, `outputs.delivery`, `outputs.pr_url` |
 
@@ -159,7 +161,7 @@ Only when the project sets `flows.development.takeaway: true` (currently only co
 - **Reading the history**: besides `trail.json`, `takeaway` can use `/sandbox/bin/myorch-steps` to read each step's logs in parts, to find where things first went wrong.
 - **No secrets**: the two files go into the company repository. `takeaway-redact` deletes lines that look like secrets by `knowledge.SECRET_RULES` (the same rules as the knowledge source scan). When both files end up empty it fails, so the commit does not run.
 - **How risk-rules sees this commit**: it comes after the last review round, but it does not count as a "commit that was not reviewed": a commit with a single parent that changes only `.md` files under `myorch/` is not counted. Merge commits are always counted. `risk-rules` takes `head_sha` after this commit, so what you approve and what is pushed is the commit with these two files.
-- **When it is not written**: replays (`at`) do not write it; otherwise the eval case's answer would get into knowledge. It is also not written when `develop` decides no change is needed. A run that fails before approval cannot be pushed, so its lessons are not in the repository.
+- **When it is not written**: replays (`at`) do not write it; otherwise the eval case's answer would get into knowledge. It is also not written when `develop` decides no change is needed. A run that fails before approval is not delivered, so its lessons do not reach the base branch (they may be on its pushed branch).
 
 ## Risk and approval
 
@@ -186,7 +188,7 @@ min(approvers registered for the project, max(risk-rules count, min(classify-ris
 - Anyone who may decide the run approves: on a server with sign-in, anyone who sees the project, whoever started the run; without sign-in, the initiator and the project's `approvers:`. The initiator need not be among them. An agent's approval does not count.
 - Approval is bound to a commit: `head_sha` is recorded when approval opens, and `deliver` checks it before pushing.
 - Request changes: back to `review-fix`, at most 2 more rounds. Then takeaway, the risk verdict and approval run again from the start.
-- After 24 hours with no action, one reminder is sent. After 7 days with no action, the step fails ("approval timed out") and nothing is pushed.
+- After 24 hours with no action, one reminder is sent. After 7 days with no action, the step fails ("approval timed out") and nothing is delivered (the branch pushed before stays).
 - If any approver rejects, the run ends.
 
 ## Delivery
