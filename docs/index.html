@@ -5455,7 +5455,7 @@ then: [...]                       # optional: runs to start when this one ends, 
 <tr>
 <td><code>questions.answers</code></td>
 <td>—</td>
-<td>Where the answers are written on a send-back: a path relative to the workspace, such as <code>docs/qa/phase2/pm-answers.json</code></td>
+<td>Where the answers are written, on a send-back and when the approval is approved: a path relative to the workspace, such as <code>docs/qa/phase2/pm-answers.json</code></td>
 </tr>
 <tr>
 <td><code>remind_after</code>, <code>timeout</code></td>
@@ -5468,7 +5468,7 @@ then: [...]                       # optional: runs to start when this one ends, 
 <li>Short forms: <code>approval: required</code> equals <code>count: 1</code>. <code>approval: none</code> equals not setting it.</li>
 <li>Reject: the step is recorded as <code>rejected</code>, downstream is <code>blocked</code>, and the run fails.</li>
 <li>Request changes (only possible when <code>changes</code> is configured): the comments are written to <code>docs/review/round-&lt;next round&gt;/approver.json</code> (in the reviewer format), and the loop opens up to <code>rounds</code> more rounds. All top-level steps after the loop (including this approval step) go back to waiting and run again.</li>
-<li>Questions (<code>questions</code>): while the approval waits, the console shows one card per question. Anyone who may decide saves an answer to one question at a time (<code>answer</code>, which keeps who and when; a changed answer keeps the earlier one as history). Requesting changes needs at least one saved answer and writes every answer to <code>questions.answers</code> as a JSON list <code>[{id, question, answer, by, at}]</code> instead of <code>approver.json</code>. That list includes answers already in the questions' own <code>answer</code> field, with <code>by</code> and <code>at</code> set to null. Answers are kept by question id across visits, so the step that writes the questions should keep its ids stable. Approving continues without sending anything back.</li>
+<li>Questions (<code>questions</code>): while the approval waits, the console shows one card per question. Anyone who may decide saves an answer to one question at a time (<code>answer</code>, which keeps who and when; a changed answer keeps the earlier one as history). Requesting changes needs at least one saved answer and writes every answer to <code>questions.answers</code> as a JSON list <code>[{id, question, answer, by, at}]</code> instead of <code>approver.json</code>. That list includes answers already in the questions' own <code>answer</code> field, with <code>by</code> and <code>at</code> set to null. Answers are kept by question id across visits, so the step that writes the questions should keep its ids stable. Approving continues without sending anything back, and writes the same list to <code>questions.answers</code> for the steps after the approval.</li>
 <li>The approval record (who approved, who rejected, the requested changes, the times) is in <code>{{approvals.&lt;step&gt;.…}}</code>, bound to <code>subject</code>.</li>
 </ul>
 <h2 id="08-flow-syntax--host-actions">Host actions</h2>
