@@ -301,6 +301,13 @@ class FlowWorkflow:
                 if iid not in self._rejected and iid in self._changes:
                     await self._send_back(iid)
                     return
+                if iid not in self._rejected and step.approval is not None and step.approval.questions is not None:
+                    # approved ("done"): the answers go where the steps after the gate read them, as on a send-back
+                    await workflow.execute_activity_method(
+                        Activities.write_run_file,
+                        RunFileInput(run_id=state.run_id, rel_path=step.approval.questions.answers,
+                                     text=json.dumps(state.answer_sheet(iid), ensure_ascii=False, indent=2)),
+                        **_QUICK)
                 inst.approvals = sorted(self._approvals.get(iid, set()))
                 record.approvers = inst.approvals
                 if iid in self._rejected:
