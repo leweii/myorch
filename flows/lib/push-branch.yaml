@@ -1,0 +1,46 @@
+# Push the run's branch as it is now, so people can see the work on GitHub before approval (development:
+# after develop, and after review):
+#
+#   - use: lib/push-branch.yaml
+#     id: push-develop
+#     needs: [develop]
+#     with: {stage: develop}
+#
+# Only the run's own branch, a normal push (no force), never the base branch. It opens no pull request and
+# merges nothing: that stays deliver's job, after the approval. Nice to have: on_failed: skip, so a failed
+# push (the branch moved on GitHub, the network) is recorded and the run goes on; deliver pushes again.
+# Nothing to push (no commit beyond the base) is not an error.
+#
+# Docs: https://leweii.github.io/myorch/workflows/#fragments--push-branch
+fragment: push-branch
+description: Pushes the run's branch (not the base, no pull request) so the work so far is on GitHub before approval
+
+params:
+  stage: {type: string, required: true}   # what is done at this point, for the summary: develop, review
+
+item:
+  harness: script
+  profile: dev-git
+  on_failed: skip
+  limits: { timeout: 5m, retries: 1 }
+  outputs:
+    commit: "The commit pushed to the run's branch; empty when there was nothing to push"
+  prompt: |
+    set -euo pipefail
+    cd "$MYORCH_WORKSPACE/repo"
+    done() { printf '{"status":"ok","summary":"%s","outputs":{"commit":"%s"}}' "$1" "${2:-}" > /sandbox/out/manifest.json; exit 0; }
+    if [ "$MYORCH_BRANCH" = "$MYORCH_PROJECT_BASE" ] || [ "$MYORCH_BRANCH" = master ]; then
+      echo "The current branch is the base branch ${MYORCH_BRANCH}. Not pushing." >&2
+      exit 3
+    fi
+    head=$(git rev-parse HEAD)
+    if git merge-base --is-ancestor HEAD "origin/$MYORCH_PROJECT_BASE" 2>/dev/null; then
+      done "After {{params.stage}}: no commit beyond ${MYORCH_PROJECT_BASE}, nothing to push"
+    fi
+    basic=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')
+    if ! out=$(git -c "http.extraHeader=Authorization: Basic $basic" push --quiet origin "HEAD:refs/heads/$MYORCH_BRANCH" 2>&1); then
+      echo "$out" >&2
+      echo "Could not push $MYORCH_BRANCH after {{params.stage}} (it moved on GitHub, or the token cannot push there). The run goes on; deliver pushes after approval." >&2
+      exit 4
+    fi
+    done "After {{params.stage}}: pushed $MYORCH_BRANCH at ${head:0:12}" "$head"
