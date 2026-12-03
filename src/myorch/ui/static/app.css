@@ -179,7 +179,11 @@ body.resizing .work, body.resizing-y .work, body.resizing .side { pointer-events
   cursor: pointer; white-space: nowrap; color: var(--text-strong); font: 400 12.5px/1.4 var(--mono); }
 .tr:hover { background: var(--hover); }
 .tr.sel { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
-.tr .caret { width: 12px; flex: none; font-size: 10px; color: var(--text-ghost); text-align: center; }
+/* expand / collapse: a chevron in a button-sized box, so it reads as a fold and not as ▶ running */
+.tr .caret { width: 18px; height: 18px; margin: -2px -3px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--text-faint); cursor: pointer; }
+.tr .caret::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateX(-1px) rotate(-45deg); transition: transform .12s; }
+.tr .caret.open::before { transform: translateY(-1px) rotate(45deg); }
+.tr .caret:hover { background: var(--hover); color: var(--text-strong); }
 .tr .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tr .sub { font: 400 11.5px var(--font); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .tr .by { font: 400 11px var(--font); color: var(--text-ghost); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 2 auto; }

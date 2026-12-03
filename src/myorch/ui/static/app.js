@@ -180,7 +180,7 @@ function renderRunTree() {
     const open = S.q ? true : saved[project] ?? (runs.some((r) => r.run_id === S.run) || running > 0 || groups.size === 1);
     nodes.push(el("div", { class: "tr tp", role: "treeitem", "aria-expanded": String(open), style: "--d:0",
       onclick: () => { const s = store.get("myorch.runs.open", {}); s[project] = !open; store.set("myorch.runs.open", s); renderRunTree(); } },
-      el("span", { class: "caret", text: open ? "▾" : "▸" }), el("span", { class: "nm", text: project }),
+      el("span", { class: `caret${open ? " open" : ""}` }), el("span", { class: "nm", text: project }),
       waiting ? el("span", { class: "tag wait", text: `${waiting} waiting` }) : null,
       running ? el("span", { class: "tag", text: `${running} running` }) : null,
       el("span", { class: "meta", text: String(runs.length) })));
@@ -210,7 +210,7 @@ function runRow(r) {
   return el("div", { class: `tr trun${sel ? " sel" : ""}`, role: "treeitem", style: "--d:1",
     title: [r.run_id, r.labels?.join(" "), r.initiator && `started by ${r.initiator}${isMe(r.initiator) ? " (you)" : ""}`, fmtTime(r.requested_at)].filter(Boolean).join("\n"),
     onclick: () => openTab({ kind: "run", run: r.run_id }), ondblclick: () => openTab({ kind: "run", run: r.run_id }, { pin: true }) },
-    el("span", { class: "caret", text: open ? "▾" : "▸", title: open ? "Collapse steps" : "Expand steps",
+    el("span", { class: `caret${open ? " open" : ""}`, title: open ? "Collapse steps" : "Expand steps",
       onclick: (e) => { e.stopPropagation(); toggleExpand(r.run_id); } }),
     st(status), el("span", { class: "nm", text: r.labels?.[0] || r.run_id }),
     el("span", { class: "sub", text: r.labels?.[0] ? r.flow : "" }),
