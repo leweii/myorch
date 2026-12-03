@@ -175,7 +175,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
             return JSONResponse({"run_id": run_id})
         q = req.query_params
         data = await svc.runs(limit=int(q.get("limit", 60)), project=q.get("project") or None,
-                              label=q.get("label") or q.get("q") or None)
+                              label=q.get("label") or q.get("q") or None, mine=q.get("mine") == "1")
         if watchdog is not None:  # steps that are alive but not getting anywhere (myorch/watchdog.py)
             live = {r["run_id"]: r for r in data["runs"] if r["status"] == "RUNNING"}
             data["inbox"] += [{"kind": "watchdog", "run_id": a["run_id"], "step": a["instance"], "alert": a["id"],

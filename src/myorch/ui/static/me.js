@@ -26,6 +26,8 @@ function signedInText() {
 
 async function loadMe() {
   try { Object.assign(ME, await api("/auth/me"), { loaded: true }); } catch { return; }
+  renderRunTree();  // app.js isMe: "you" in the run list and the run's page
+  if (S.detail && activeTab()?.kind === "run") { S.convKey = null; renderRunPane(S.detail); }
   const who = `${meName()}${ME.github ? ` (@${ME.github.login})` : ""}`;
   const meta = $("#meta");
   meta.textContent = meName();

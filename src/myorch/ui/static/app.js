@@ -82,13 +82,14 @@ function runLabel(id) {
 async function loadRuns() {
   let data;
   const q = S.q;
-  try { data = await api(`/api/runs?limit=80${S.project ? `&project=${enc(S.project)}` : ""}${q ? `&label=${enc(q)}` : ""}`); }
+  const mine = S.mine;
+  try { data = await api(`/api/runs?limit=80${S.project ? `&project=${enc(S.project)}` : ""}${q ? `&label=${enc(q)}` : ""}${mine ? "&mine=1" : ""}`); }
   catch (e) { $("#runs").replaceChildren(el("div", { class: "muted small pad", text: `Could not read the run list: ${e.message}. Check that Temporal is running.` })); return; }
   const warn = $("#volumeWarn");
   warn.textContent = data.volume_error ? "Cannot read the run data volume: docs, logs, initiators and start times are not shown for now" : "";
   warn.title = data.volume_error ? `Docker may not be running. Only the runs in Temporal are shown now.\n${data.volume_error}` : "";
   renderInbox(data);
-  if (q !== S.q) return;  // the search changed while this one was on its way
+  if (q !== S.q || mine !== S.mine) return;  // the search or the filter changed while this one was on its way
   $("#runCount").textContent = q ? `${data.runs.length} found` : "";
   S.lastRuns = data;
   renderRunTree();
@@ -131,6 +132,15 @@ function setScope(scope) {
   S.scope = scope === "all" ? "all" : "running";
   store.set("myorch.runs.scope", S.scope);
   renderRunTree();
+}
+// Mine: only the runs you started (the server filters, so older ones count too). It goes with Running,
+// All and a search.
+function setMine(on) {
+  S.mine = !!on;
+  store.set("myorch.runs.mine", S.mine);
+  $("#runMine").classList.toggle("on", S.mine);
+  $("#runMine").setAttribute("aria-pressed", String(S.mine));
+  loadRuns();
 }
 function runShown(r) {
   if (S.q || S.scope === "all") return true;
@@ -181,8 +191,12 @@ function renderRunTree() {
     }
   }
   if (!nodes.length && data.runs.length && S.scope === "running") {
-    nodes.push(el("div", { class: "muted small pad" }, "No run is running. ",
+    nodes.push(el("div", { class: "muted small pad" }, S.mine ? "None of your runs is running. " : "No run is running. ",
       el("a", { href: "#", text: `Show all ${data.runs.length}`, onclick: (e) => { e.preventDefault(); setScope("all"); } })));
+  }
+  if (!data.runs.length && S.mine && !S.q) {
+    nodes.push(el("div", { class: "muted small pad" }, "You have not started a run yet. ",
+      el("a", { href: "#", text: "Show everyone's runs", onclick: (e) => { e.preventDefault(); setMine(false); } })));
   }
   const box = $("#runs"), top = box.scrollTop;
   box.replaceChildren(...nodes);
@@ -194,12 +208,13 @@ function runRow(r) {
   const sel = at?.run === r.run_id && at.kind !== "step";
   const status = S.inboxRuns?.has(r.run_id) ? "waiting_input" : r.status;
   return el("div", { class: `tr trun${sel ? " sel" : ""}`, role: "treeitem", style: "--d:1",
-    title: [r.run_id, r.labels?.join(" "), r.initiator, fmtTime(r.requested_at)].filter(Boolean).join("\n"),
+    title: [r.run_id, r.labels?.join(" "), r.initiator && `started by ${r.initiator}${isMe(r.initiator) ? " (you)" : ""}`, fmtTime(r.requested_at)].filter(Boolean).join("\n"),
     onclick: () => openTab({ kind: "run", run: r.run_id }), ondblclick: () => openTab({ kind: "run", run: r.run_id }, { pin: true }) },
     el("span", { class: "caret", text: open ? "▾" : "▸", title: open ? "Collapse steps" : "Expand steps",
       onclick: (e) => { e.stopPropagation(); toggleExpand(r.run_id); } }),
     st(status), el("span", { class: "nm", text: r.labels?.[0] || r.run_id }),
     el("span", { class: "sub", text: r.labels?.[0] ? r.flow : "" }),
+    r.initiator && !S.mine ? el("span", { class: `by${isMe(r.initiator) ? " me" : ""}`, text: isMe(r.initiator) ? "you" : r.initiator }) : null,
     el("span", { class: "meta", text: r.progress && r.status === "RUNNING" ? `${r.progress.done}/${r.progress.total}` : fmtTime(r.requested_at) }));
 }
 
@@ -662,7 +677,8 @@ function renderRunHead(d) {
       btn("Flow definition", `Definition of ${d.flow}`, () => openFlows(d.flow)),
       flowManualLink(d.role)),
     el("div", { class: "rh2" }, el("span", { class: "mono", text: d.run_id }),
-      m.initiator ? el("span", { text: `initiator ${m.initiator}` }) : null, m.requested_at ? el("span", { text: fmtTime(m.requested_at) }) : null,
+      m.initiator ? el("span", { class: `starter${isMe(m.initiator) ? " me" : ""}`, title: "Who started this run (its initiator)",
+        text: `started by ${m.initiator}${isMe(m.initiator) ? " (you)" : ""}` }) : null, m.requested_at ? el("span", { text: fmtTime(m.requested_at) }) : null,
       m.parent_run ? el("span", { title: `Started by the then: of ${m.parent_run} (depth ${m.depth} of chain ${m.chain_id})`, text: `follows ${m.parent_run}` }) : null,
       ...(d.follow_ups || []).map((f) => el("span", { class: `tag ${f.status === "blocked" ? "bad" : ""}`, title: f.reason || `Follow-up run, depth ${f.depth}`,
         text: f.status === "started" ? `then ${f.next_run}` : `then ${f.flow}: not started` })),
@@ -676,7 +692,10 @@ function renderRunHead(d) {
     .filter(Boolean));
 }
 
-const WHO = { request: "You (started)", reply: "You", approve: "You", reject: "You", cancel: "You" };
+// Whether a person a run records (its initiator, who replied or approved) is the one looking: me.js's ME.
+// An older run may record a former name. Not known yet (ME still loading): nobody is.
+const isMe = (name) => !!name && !!ME.user && (name === ME.user || name === ME.accounts?.former);
+const whoSaid = (by) => (!by || isMe(by) ? "You" : by);
 const WHAT = { approve: "approved", reject: "rejected", cancel: "cancelled the run", changes: "requested changes for", resume: "re-ran" };
 
 // The instances a resume would run again (RunState.reopen): failed or cancelled, in a run that ended so.
@@ -724,7 +743,10 @@ function splitAttachments(text) {
 }
 
 function renderItem(it) {
-  if (it.kind === "request") return bubble("user", `${WHO.request}${it.by ? ` · ${it.by}` : ""}${it.at ? ` · ${fmtTime(it.at)}` : ""}`, el("div", { class: "pre", text: it.text || "(the original text was not recorded)" }));
+  if (it.kind === "request") {
+    const who = !it.by ? "The request" : isMe(it.by) ? "You started this run" : `Started by ${it.by}`;
+    return bubble(`user${it.by && !isMe(it.by) ? " other" : ""}`, `${who}${it.at ? ` · ${fmtTime(it.at)}` : ""}`, el("div", { class: "pre", text: it.text || "(the original text was not recorded)" }));
+  }
   if (it.kind === "step") {
     const [icon] = EXEC[it.exec] || ["·"];
     const insts = it.instances;
@@ -747,7 +769,7 @@ function renderItem(it) {
   if (it.kind === "said") {
     const { text: said, images } = it.what === "reply" ? splitAttachments(it.text) : { text: it.text, images: [] };
     const text = it.what === "reply" ? said : `${WHAT[it.what] || it.what} ${it.step || ""}${it.text ? `: ${it.text}` : ""}`;
-    return bubble("user", `${WHO[it.what] || "You"}${it.by ? ` · ${it.by}` : ""}${it.at ? ` · ${fmtTime(it.at)}` : ""}${it.what === "reply" ? ` → ${it.step}` : ""}`,
+    return bubble(`user${it.by && !isMe(it.by) ? " other" : ""}`, `${whoSaid(it.by)}${it.at ? ` · ${fmtTime(it.at)}` : ""}${it.what === "reply" ? ` → ${it.step}` : ""}`,
       text ? el("div", { class: "pre", text }) : null,
       images.length ? el("div", { class: "shots" }, images.map((p) => {
         const url = `/api/runs/${enc(S.run)}/raw?path=${encodeURI(p)}`;
@@ -1580,6 +1602,10 @@ $("#continueRunBtn").addEventListener("click", () => continueRun());
 $("#projectFilter").addEventListener("change", (e) => { S.project = e.target.value; loadRuns(); });
 S.scope = store.get("myorch.runs.scope", "running") === "all" ? "all" : "running";
 $("#runScope").addEventListener("click", (e) => { const b = e.target.closest("[data-scope]"); if (b) setScope(b.dataset.scope); });
+S.mine = store.get("myorch.runs.mine", false) === true;
+$("#runMine").classList.toggle("on", S.mine);
+$("#runMine").setAttribute("aria-pressed", String(S.mine));
+$("#runMine").addEventListener("click", () => setMine(!S.mine));
 let searchTimer = null;
 $("#runSearch").addEventListener("input", (e) => { clearTimeout(searchTimer); searchTimer = setTimeout(() => setSearch(e.target.value), 300); });
 document.querySelectorAll(".activity [data-view]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view, true)));
