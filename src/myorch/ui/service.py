@@ -696,6 +696,10 @@ class Service:
         await self.relay.request_changes(check_run_id(run_id), step, text, via=VIA, account=self.user)
         self.log(run_id, {"kind": "changes", "step": step, "text": text})
 
+    async def answer(self, run_id: str, step: str, question: str, text: str) -> None:
+        """One question's answer at a gate with approval.questions; the run's events carry it back."""
+        await self.relay.answer(check_run_id(run_id), step, question, text, via=VIA, account=self.user)
+
     async def resume(self, run_id: str, steps: list[str] | None = None) -> list[str]:
         """Continue a failed or cancelled run from its failed steps (relay.resume)."""
         reset = await self.relay.resume(check_run_id(run_id), steps, via=VIA, account=self.user)
@@ -798,7 +802,9 @@ class Service:
                 if i["status"] == "waiting_approval":
                     items.append({"kind": "approval", "step": i["id"], "needed": i["approvals_needed"],
                                   "approvals": i["approvals"],
-                                  "missing": next((w["text"] for w in detail["waiting"] if w["step"] == i["id"]), "")})
+                                  "missing": next((w["text"] for w in detail["waiting"] if w["step"] == i["id"]), ""),
+                                  # approval.questions: answered one by one on the page, then sent back or approved
+                                  **({"questions": i["questions"], "answers": i.get("answers") or {}} if i.get("questions") else {})})
                 pr = (i.get("outputs") or {}).get("pr_url")
                 if pr:
                     items.append({"kind": "pr", "step": i["id"], "url": pr})
@@ -830,7 +836,7 @@ class Service:
                         "others": [x["step"] for x in waiting if x is not w]}
         for w in waiting:
             if w["kind"] == "approval":
-                return {"mode": "approve", "step": w["step"], "missing": w["text"]}
+                return {"mode": "approve", "step": w["step"], "missing": w["text"], "questions": bool(w.get("questions"))}
         if detail["status"] == "running":
             running = [i["id"] for t in detail["tree"]
                        for i in (t["instances"] if t["kind"] == "step" else [x for r in t["rounds"] for x in r["instances"]])

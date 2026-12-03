@@ -2019,7 +2019,7 @@ uv run myorch run flows/onboard.yaml --project &lt;project&gt; -i focus=&quot;da
 <pre><code class="language-sh">uv run myorch run flows/test-case-plan.yaml --project cookbook -i ticket=MD-18862 -i replay=1
 </code></pre><p class="src">Source of this page: <a href="https://github.com/leweii/myorch/blob/main/flows/test-case-plan.md"><code>flows/test-case-plan.md</code></a></p></section>
 <section class="chapter" id="ch-test-case-verify"><h1>test-case-verify <small>Test cases</small></h1><table class="meta"><tbody><tr><td>File</td><td><a class="code" href="https://github.com/leweii/myorch/blob/main/flows/test-case-verify.yaml"><code>flows/test-case-verify.yaml</code></a>, prose <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/test-case-verify.md"><code>flows/test-case-verify.md</code></a></td></tr><tr><td>Role</td><td><code>qa</code> (the console task “Test cases”)</td></tr><tr><td>Projects</td><td>shared by every project</td></tr><tr><td>In short</td><td>Round 2: once development is finished, check a Test cases ① run against the implementation; updated plan, bug drafts and PM questions.</td></tr><tr><td>Fragments</td><td><a href="#fragments--qa-code"><code>lib/qa-code.yaml</code></a></td></tr></tbody></table><p>Test cases, round 2. Once development is finished, it checks a <a href="#ch-test-case-plan">test-case-plan</a> run's plan against the implementation, the way qa-platform's round 2 does: a cross-check lists every inconsistency (D-n) between the plan, the requirement and the code; prosecution (the plan's side) and defense (the implementation's side) argue each one in parallel without seeing each other; a judge decides; feedback updates the plan, drafts bugs and writes questions for the PM. Every run ends with its outcome in the project's ledger. Role <code>qa</code>. No tests are run (that comes later).</p>
-<p><strong>Writing to Jira is per project.</strong> Only for a project with <code>jira.write: true</code> the flow goes on after round 2: the PM's answers are drafted into the ticket's description and the approved bug drafts are filed as Jira sub-tasks, each after a person approves. The two write steps are scripts with the profile <code>ticket-write</code>, which carries the project's <code>jira-write</code> provider and is <code>scripts_only</code> (the runner refuses it to an agent step), so no model is in a write path. For any other project the flow is round 2 plus <code>outcome</code>, and nothing leaves the run but the ledger line.</p>
+<p><strong>Writing to Jira is per project.</strong> Only for a project with <code>jira.write: true</code> the flow goes on after round 2: the approved bug drafts are filed as Jira sub-tasks, each after a person approves. The two write steps are scripts with the profile <code>ticket-write</code>, which carries the project's <code>jira-write</code> provider and is <code>scripts_only</code> (the runner refuses it to an agent step), so no model is in a write path. For any other project the flow is round 2 plus <code>outcome</code>, and nothing leaves the run but the ledger line.</p>
 <pre><code class="language-sh">uv run myorch run flows/test-case-verify.yaml --project cookbook -i ticket=18862 -i plan_run=test-case-plan-1a2b3c4d
 </code></pre>
 <p>Console: project, then <strong>Test cases ②</strong>, pick the round-1 run (the ticket is copied from it).</p>
@@ -2088,32 +2088,17 @@ uv run myorch run flows/onboard.yaml --project &lt;project&gt; -i focus=&quot;da
 <tr>
 <td><code>feedback</code>, <code>check-feedback</code></td>
 <td><code>qa/prompts/plan-feedback.md</code>: the round-2 plan with its write-step table (W-n, not run in this phase), bug drafts (<code>## BUG-n</code>) and the PM question table (PQ-n). The check is upstream's own parser (<code>write-steps.mjs</code>, <code>feedback-docs.mjs</code>): what it cannot read completely fails the run</td>
-<td><code>docs/qa/phase2/feedback/plan.md</code>, <code>bugs-draft.md</code>, <code>pm-questions.md</code>; outputs: <code>bug_drafts</code>, <code>pm_questions</code></td>
+<td><code>docs/qa/phase2/feedback/plan.md</code>, <code>bugs-draft.md</code>, <code>pm-questions.md</code>; outputs: <code>bug_drafts</code>, <code>pm_questions</code>, <code>questions</code> (the PM questions for <code>pm-answers</code>)</td>
+</tr>
+<tr>
+<td><code>apply-answers</code></td>
+<td>Only after <code>pm-answers</code> sent answers back (round 2 of <code>feedback-loop</code> onward): <code>qa/bin/pm-answers.mjs</code> writes <code>phase2/pm-answers.md</code> in upstream's format and moves the last round's <code>phase2/feedback/</code> to <code>phase2/rerun/feedback-r&lt;n&gt;/</code>, so <code>feedback</code> writes its documents again with the answers applied</td>
+<td><code>docs/qa/phase2/pm-answers.md</code></td>
 </tr>
 <tr>
 <td><code>pm-answers</code></td>
-<td>Only with <code>jira.write</code>, and when there are PM questions. Asks in <strong>Waiting on you</strong> for the answers, <code>PQ-1: &lt;answer&gt;</code> per question (or <code>none</code>)</td>
-<td><code>docs/qa/writeback/answers.json</code>, <code>docs/qa/phase2/pm-answers.md</code></td>
-</tr>
-<tr>
-<td><code>writeback-base</code></td>
-<td>Reads the description as it is now (ADF, Jira REST v3, read only) and renders <code>qa/prompts/jira-writeback.md</code> with the answered questions</td>
-<td><code>docs/qa/writeback/base.json</code></td>
-</tr>
-<tr>
-<td><code>writeback-draft</code></td>
-<td>An agent with no tool but Write drafts <code>{additions, strike}</code>: each conclusion and where it goes, and the original text that no longer holds. The check: every anchor and struck text occurs exactly once in the description</td>
-<td><code>docs/qa/writeback/draft.json</code></td>
-</tr>
-<tr>
-<td><code>writeback-preview</code>, <code>writeback-approval</code></td>
-<td>The before and after of every paragraph the draft changes, then the approval of that draft</td>
-<td><code>docs/qa/writeback/preview.md</code></td>
-</tr>
-<tr>
-<td><code>jira-write-description</code></td>
-<td>Profile <code>ticket-write</code>. Re-reads the description: changed since the draft = stale, nothing written. Changes only the affected ADF nodes (struck text keeps its text, each addition is a new paragraph marked <code>[AI, &lt;time&gt;]</code>, a closing note), writes, reads back and compares word for word. A timeout or 5xx is recorded as unconfirmed and never sent again</td>
-<td><code>docs/qa/writeback/result.json</code>; outputs: <code>status</code></td>
+<td>Only when there are PM questions and this is not a replay: waits for the PM's answers, one question at a time (see below)</td>
+<td><code>docs/qa/phase2/pm-answers.json</code> on a send-back</td>
 </tr>
 <tr>
 <td><code>bug-translate</code> (loop: <code>bugs-brief</code>, <code>bugs-translate</code>, <code>bugs-preview</code>)</td>
@@ -2152,16 +2137,12 @@ uv run myorch run flows/onboard.yaml --project &lt;project&gt; -i focus=&quot;da
 <td>While it waits, the step shows one question in <strong>Waiting on you</strong>. Reply <strong>1</strong> to check the status now, <strong>2</strong> to go on without waiting (you decide development is done), <strong>3</strong> to stop. Without a reply it checks again by itself every 2 hours</td>
 </tr>
 <tr>
+<td>The PM has questions (<code>pm-answers</code>)</td>
+<td>The run shows one card per PM question (blocking ones marked, with the related scenarios and verdicts, and the question's background). Ask the PM, then save each answer under its question as it comes in; you can edit a saved answer, and who saved it and when is kept. <strong>Update the cases with these answers</strong> sends every saved answer back: <code>feedback</code> runs again with them (at most 5 times), and the questions it still has come back here. <strong>Done, continue without updating</strong> goes on with the cases as they are</td>
+</tr>
+<tr>
 <td>After round 2</td>
-<td>Read <code>docs/qa/phase2/feedback/</code> in the <strong>Docs</strong> tab: the bug drafts, the PM questions, the updated plan. Without <code>jira.write</code> that is the end</td>
-</tr>
-<tr>
-<td>PM questions (<code>pm-answers</code>, with <code>jira.write</code>)</td>
-<td>Anyone with access to the project replies with the PM's answers, <code>PQ-1: &lt;answer&gt;</code>, one per question; <code>none</code> skips the description update</td>
-</tr>
-<tr>
-<td>Description update (<code>writeback-approval</code>)</td>
-<td>Approve the before/after in <code>docs/qa/writeback/preview.md</code>. Rejecting fails the run (the outcome line is then not written)</td>
+<td>Read <code>docs/qa/phase2/feedback/</code> in the <strong>Docs</strong> tab: the bug drafts and the updated plan; the documents of each earlier feedback round are in <code>docs/qa/phase2/rerun/</code>. Without <code>jira.write</code> that is the end</td>
 </tr>
 <tr>
 <td>Bugs (<code>bugs-approval</code>)</td>

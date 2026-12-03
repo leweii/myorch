@@ -9,7 +9,7 @@ from myorch.core.flow import load_flow
 from myorch.core.inputs import start_labels
 from myorch.core.run import RunState
 from myorch.engines.temporal import TASK_QUEUE
-from myorch.engines.temporal.models import ApproveInput, ChangesInput, FlowInput, ReplyInput
+from myorch.engines.temporal.models import AnswerInput, ApproveInput, ChangesInput, FlowInput, ReplyInput
 from myorch.engines.temporal.workflow import FlowWorkflow
 
 
@@ -115,16 +115,32 @@ async def reject(client: Client, run_id: str, step_id: str, approver: str) -> No
 
 
 async def request_changes(client: Client, run_id: str, step_id: str, approver: str, text: str) -> None:
-    """Send the run back from an approval gate with change requests (the gate needs approval.changes)."""
-    if not text.strip():
-        raise ValueError("the change request is empty")
+    """Send the run back from an approval gate with change requests (the gate needs approval.changes). A gate
+    with approval.questions sends back the answers saved so far; the text is an optional note."""
     await _waiting(client, run_id, step_id, {"waiting_approval"})
     state = await get_status(client, run_id)
     step = state.step_of(step_id) if state else None
     if step is None or step.approval is None or step.approval.changes is None:
         raise ValueError(f"{step_id!r} does not accept change requests (approval.changes is not configured): approve or reject it")
+    if step.approval.questions is not None:
+        if not state.answer_sheet(step_id):
+            raise ValueError("No question has an answer yet: save at least one answer first")
+    elif not text.strip():
+        raise ValueError("Write your change requests.")
     await client.get_workflow_handle(run_id).signal(
         FlowWorkflow.request_changes, ChangesInput(step_id=step_id, approver=approver, text=text))
+
+
+async def answer(client: Client, run_id: str, step_id: str, question_id: str, approver: str, text: str) -> None:
+    """Save the answer to one question at a gate with approval.questions while it waits."""
+    state = await get_status(client, run_id)
+    if state is None:
+        raise ValueError(f"run {run_id!r} has not started yet")
+    problem = state.answer_problem(step_id, question_id, text)
+    if problem:
+        raise ValueError(problem)
+    await client.get_workflow_handle(run_id).signal(
+        FlowWorkflow.answer, AnswerInput(step_id=step_id, question_id=question_id, approver=approver, text=text))
 
 
 async def reply(client: Client, run_id: str, step_id: str, text: str) -> None:

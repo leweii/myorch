@@ -72,6 +72,15 @@ class ChangesInput(BaseModel):
     text: str
 
 
+class AnswerInput(BaseModel):
+    """The answer to one question at a gate with approval.questions, saved while the gate waits."""
+
+    step_id: str
+    question_id: str
+    approver: str
+    text: str
+
+
 class PublishInput(BaseModel):
     run_id: str
     events: list[RunEvent]

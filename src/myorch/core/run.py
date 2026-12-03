@@ -163,6 +163,63 @@ class ApprovalRecord(BaseModel):
     changes: list[ChangeRequest] = Field(default_factory=list)  # change requests before the final decision
 
 
+QUESTIONS_MAX = 50
+QUESTION_CHARS = 2000
+DETAIL_CHARS = 6000
+ANSWER_CHARS = 4000
+
+
+class GateQuestion(BaseModel):
+    """A question asked at a gate with approval.questions, as the `from` expression gave it."""
+
+    id: str
+    text: str
+    blocking: bool = False
+    refs: dict[str, str] = Field(default_factory=dict)  # label -> value, e.g. 相关裁决 -> D-2
+    detail: str = ""  # Markdown: background, the readings, their impact
+    answer: str = ""  # an answer the document already holds (from an earlier round), else ""
+
+
+class AnswerVersion(BaseModel):
+    answer: str
+    by: str
+    at: str
+
+
+class AnswerRecord(BaseModel):
+    """The current answer to one question at a gate; earlier answers stay in history."""
+
+    question_id: str
+    question: str  # the question's text when it was answered
+    answer: str
+    by: str
+    at: str
+    version: int = 1
+    history: list[AnswerVersion] = Field(default_factory=list)
+
+
+def gate_questions(value: Any) -> list[GateQuestion]:
+    """The questions an approval.questions `from` expression gave: items without an id are dropped, the first
+    of a repeated id is kept, texts are cut to size. Anything but a list is no questions."""
+    if not isinstance(value, list):
+        return []
+    out: list[GateQuestion] = []
+    for item in value:
+        if not isinstance(item, dict) or not str(item.get("id") or "").strip():
+            continue
+        qid = str(item["id"]).strip()[:64]
+        if any(q.id == qid for q in out):
+            continue
+        refs = item.get("refs") if isinstance(item.get("refs"), dict) else {}
+        out.append(GateQuestion(
+            id=qid, text=str(item.get("text") or "")[:QUESTION_CHARS], blocking=bool(item.get("blocking")),
+            refs={str(k)[:40]: str(v)[:200] for k, v in list(refs.items())[:8] if str(v).strip()},
+            detail=str(item.get("detail") or "")[:DETAIL_CHARS], answer=str(item.get("answer") or "")[:ANSWER_CHARS]))
+        if len(out) >= QUESTIONS_MAX:
+            break
+    return out
+
+
 class StartInstance(BaseModel):
     kind: Literal["start"] = "start"
     instance_id: str
@@ -206,6 +263,10 @@ class RunState(BaseModel):
     # The flow's `then:` entries once the run has ended: started or blocked (core/chain.py). A run that is
     # continued (reopen) and ends again appends again, with that resume's number (FollowUp.resume).
     follow_ups: list[FollowUp] = Field(default_factory=list)
+    # Gates with approval.questions (step id ->): the questions of the gate's current visit, fixed when it
+    # opens, and the answers given so far. Answers are kept by question id across visits.
+    questions: dict[str, list[GateQuestion]] = Field(default_factory=dict)
+    answers: dict[str, dict[str, AnswerRecord]] = Field(default_factory=dict)
 
     _flow: Flow | None = PrivateAttr(default=None)
 
@@ -459,6 +520,71 @@ class RunState(BaseModel):
         lr.error = None
         self._start_round(loop, lr)  # type: ignore[arg-type]
         return lr.round
+
+    # ---- questions at a gate (approval.questions) -------------------------------------
+
+    def open_questions(self, iid: str) -> list[GateQuestion]:
+        """Fix the questions of the gate's visit that opens now (approval.questions.from)."""
+        step = self.step_of(iid)
+        spec = step.approval.questions if step.approval else None
+        if spec is None:
+            return []
+        self.questions[step.id] = gate_questions(evaluate(spec.source, self.context(self.instances[iid])))
+        return self.questions[step.id]
+
+    def answer_problem(self, iid: str, question_id: str, text: str) -> str | None:
+        """Why this answer cannot be recorded now (None: it can)."""
+        inst = self.instances.get(iid)
+        if inst is None:
+            return f"no step {iid}"
+        step = self.step_of(iid)
+        if step.approval is None or step.approval.questions is None:
+            return f"{iid} asks no questions (approval.questions is not configured)"
+        if inst.status != "waiting_approval":
+            return f"{iid} is not waiting for answers (status {inst.status})"
+        if not any(q.id == question_id for q in self.questions.get(step.id, [])):
+            return f"{iid} has no question {question_id}"
+        if not text.strip():
+            return "the answer is empty"
+        if len(text) > ANSWER_CHARS:
+            return f"the answer is longer than {ANSWER_CHARS} characters"
+        return None
+
+    def record_answer(self, iid: str, question_id: str, text: str, by: str, at: str) -> AnswerRecord:
+        """Record (or change) the answer to one question while the gate waits. A changed answer keeps the earlier
+        one in history; the same text again changes nothing."""
+        problem = self.answer_problem(iid, question_id, text)
+        if problem:
+            raise ValueError(problem)
+        step_id = self.instances[iid].step_id
+        question = next(q for q in self.questions[step_id] if q.id == question_id)
+        answers = self.answers.setdefault(step_id, {})
+        prev, text = answers.get(question_id), text.strip()
+        if prev is not None and prev.answer == text:
+            return prev
+        record = AnswerRecord(question_id=question_id, question=question.text, answer=text, by=by, at=at,
+                              version=prev.version + 1 if prev else 1,
+                              history=[*prev.history, AnswerVersion(answer=prev.answer, by=prev.by, at=prev.at)] if prev else [])
+        answers[question_id] = record
+        return record
+
+    def answer_sheet(self, iid: str) -> list[dict[str, Any]]:
+        """Every answer the gate knows, for approval.questions.answers: the recorded ones (also to questions of an
+        earlier visit), then answers the current questions' document already held. In question order."""
+        step_id = self.instances[iid].step_id
+        records = self.answers.get(step_id, {})
+        current = self.questions.get(step_id, [])
+        order = [q.id for q in current] + [qid for qid in records if qid not in {q.id for q in current}]
+        out = []
+        for qid in order:
+            r = records.get(qid)
+            if r is not None:
+                out.append({"id": qid, "question": r.question, "answer": r.answer, "by": r.by, "at": r.at})
+                continue
+            q = next((q for q in current if q.id == qid), None)
+            if q is not None and q.answer:
+                out.append({"id": qid, "question": q.text, "answer": q.answer, "by": None, "at": None})
+        return out
 
     def reopen(self, only: set[str] | None = None) -> list[str]:
         """Continue a failed or cancelled run: the failed and cancelled steps (or only those named,

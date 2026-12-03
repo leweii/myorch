@@ -723,7 +723,12 @@ function renderConversation(d) {
   const box = $("#messages");
   const fresh = box.dataset.run !== d.run_id;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  const typing = document.activeElement?.dataset?.qkey ? document.activeElement : null;  // an answer box (questionsGate)
   box.replaceChildren(...conv.items.map(renderItem));
+  if (typing && box.contains(document.activeElement) === false) {
+    const again = [...box.querySelectorAll("textarea[data-qkey]")].find((t) => t.dataset.qkey === typing.dataset.qkey);
+    if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(typing.selectionStart, typing.selectionEnd); }
+  }
   if (fresh) box.scrollTop = SCROLL[d.run_id] ?? box.scrollHeight;
   else if (atBottom) box.scrollTop = box.scrollHeight;
   box.dataset.run = d.run_id;
@@ -776,6 +781,7 @@ function renderItem(it) {
         return el("a", { href: url, target: "_blank", rel: "noopener", title: "Open the image" }, el("img", { src: url, alt: "attached image", loading: "lazy" }));
       })) : null);
   }
+  if (it.kind === "approval" && it.questions?.length) return questionsGate(it);
   if (it.kind === "approval") {
     return bubble("agent asking", `${it.step} · waiting for your approval`, el("div", { text: it.missing || `${it.needed} approval(s) needed` }),
       el("div", { class: "small muted", text: `Approved by: ${it.approvals.join(", ") || "nobody"}` }),
@@ -804,6 +810,124 @@ function renderItem(it) {
   return el("div");
 }
 
+// ---- questions at a gate (approval.questions) -----------------------------------------------------------
+// Each question is answered and saved on its own (relay.answer): the answer stays with the run, with who
+// and when. "Update the cases" sends every saved answer back into the gate's loop (a change request);
+// "Done" approves. The boxes keep what was typed while the page redraws (QA.draft), and a saved answer
+// shows at once (QA.saved) until the run's own event brings it back.
+
+const QA = { draft: {}, editing: new Set(), saved: {}, open: new Set(), busy: new Set(), note: {} };
+const qaKey = (step, qid) => `${S.run}|${step}|${qid}`;
+function qaRedraw() { S.convKey = null; if (S.detail) renderConversation(S.detail); }
+
+// The answer to show: one just saved here, else the run's record, else what the document already held.
+function qaAnswer(it, q) {
+  const k = qaKey(it.step, q.id), rec = it.answers?.[q.id], mine = QA.saved[k];
+  if (mine && rec?.text === mine.text) delete QA.saved[k];
+  else if (mine) return { ...mine, pending: true };
+  if (rec) return rec;
+  return q.answer ? { text: q.answer, doc: true } : null;
+}
+
+function questionsGate(it) {
+  const may = S.detail?.can_act !== false;
+  const answers = it.questions.map((q) => qaAnswer(it, q));
+  const answered = answers.filter(Boolean).length;
+  const openBlocking = it.questions.filter((q, n) => q.blocking && !answers[n]).length;
+  const unsaved = it.questions.filter((q, n) => {
+    const t = (QA.draft[qaKey(it.step, q.id)] || "").trim();
+    return t && t !== answers[n]?.text;
+  }).length;
+  const counts = `${it.questions.length} question${it.questions.length === 1 ? "" : "s"} · ${answered} answered${openBlocking ? ` · ${openBlocking} blocking still open` : ""}`;
+  const foot = may
+    ? el("div", { class: "qa-foot" },
+      el("button", { type: "button", text: `Update the cases with these answers (${answered})`, disabled: answered ? null : "",
+        title: answered ? "The steps before this gate run again with every saved answer; then it asks again" : "Save at least one answer first",
+        onclick: () => qaSendBack(it, answered, unsaved) }),
+      el("button", { type: "button", class: "ghost", text: "Done, continue without updating", title: "Approve: the run goes on with the cases as they are",
+        onclick: () => qaDone(it, openBlocking, unsaved) }))
+    : el("div", { class: "small muted", text: `Only ${(S.detail?.deciders || []).join(", ") || "the initiator"} can answer.` });
+  return bubble("agent asking qa-gate", `${it.step} · waiting for answers`,
+    el("div", { class: "qa-intro" }, el("b", { text: counts }),
+      el("div", { class: "small muted", text: "Answer each question and save it on its own; saved answers stay with the run. When you have what you need, update the cases." })),
+    it.questions.map((q, n) => qaCard(it, q, answers[n], may)), foot);
+}
+
+function qaCard(it, q, ans, may) {
+  const k = qaKey(it.step, q.id);
+  const editing = may && (!ans || QA.editing.has(k));
+  const refs = Object.entries(q.refs || {}).map(([label, v]) => `${label} ${v}`).join(" · ");
+  let detail = null;
+  if (q.detail_html) {
+    const md = el("div", { class: "md" });
+    md.innerHTML = q.detail_html;  // rendered by the server without raw HTML (ui/app.py render_md)
+    detail = el("details", { class: "qa-detail", open: QA.open.has(k) ? "" : null,
+      ontoggle: (e) => (e.currentTarget.open ? QA.open.add(k) : QA.open.delete(k)) }, el("summary", { text: "Background" }), md);
+  }
+  let body;
+  if (editing) body = qaForm(it, q, ans, k);
+  else if (ans) {
+    const meta = ans.doc ? "In the document from an earlier round"
+      : [ans.by, fmtTime(ans.at), ans.version > 1 ? `edited (${ans.version})` : "", ans.pending ? "saving…" : ""].filter(Boolean).join(" · ");
+    body = el("div", { class: "qa-answer" }, el("div", { class: "pre", text: ans.text }),
+      el("div", { class: "qa-meta" }, el("span", { text: meta }),
+        may ? el("button", { type: "button", class: "ghost small", text: "Edit", onclick: () => { QA.editing.add(k); QA.draft[k] ??= ans.text; qaRedraw(); } }) : null));
+  } else body = el("div", { class: "qa-meta", text: "Not answered yet." });
+  return el("div", { class: `qa-card${q.blocking && !ans ? " blocking" : ""}`, "data-q": q.id },
+    el("div", { class: "qa-head" }, el("span", { class: "qa-id", text: q.id }),
+      el("span", { class: `tag${q.blocking ? " wait" : ""}`, text: q.blocking ? "blocking" : "not blocking" }),
+      ans ? el("span", { class: "tag ok", text: ans.pending ? "saving…" : "answered" }) : null),
+    el("div", { class: "qa-text", text: q.text }), refs ? el("div", { class: "qa-refs", text: refs }) : null, detail, body);
+}
+
+function qaForm(it, q, ans, k) {
+  const busy = QA.busy.has(k);
+  const ta = el("textarea", { class: "qa-input", rows: "3", maxlength: "4000", "data-qkey": k, placeholder: "The answer, in the PM's words", disabled: busy ? "" : null });
+  ta.value = QA.draft[k] ?? "";
+  const note = el("span", { class: `qa-note${QA.note[k] ? " err" : ""}`, text: QA.note[k] || "" });
+  const save = el("button", { type: "button", class: "small", text: busy ? "Saving…" : "Save answer", disabled: busy ? "" : null, onclick: () => qaSave(it.step, q.id, k) });
+  ta.addEventListener("input", () => { QA.draft[k] = ta.value; if (QA.note[k]) { delete QA.note[k]; note.textContent = ""; } });
+  ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save.click(); } });
+  const cancel = ans ? el("button", { type: "button", class: "ghost small", text: "Cancel", onclick: () => { QA.editing.delete(k); delete QA.draft[k]; delete QA.note[k]; qaRedraw(); } }) : null;
+  return el("div", { class: "qa-form" }, ta, el("div", { class: "qa-actions" }, save, cancel, note,
+    el("span", { class: "spacer" }), el("span", { class: "muted small", text: "⌘/Ctrl+Enter saves" })));
+}
+
+async function qaSave(step, qid, k) {
+  const text = (QA.draft[k] || "").trim(), run = S.run;
+  if (!text) { QA.note[k] = "Write the answer first."; qaRedraw(); return; }
+  QA.busy.add(k); qaRedraw();
+  try {
+    await api(`/api/runs/${enc(run)}/do/answer`, { method: "POST", body: { step, question: qid, text } });
+    QA.saved[k] = { text, by: ME.user, at: new Date().toISOString() };
+    delete QA.draft[k]; delete QA.note[k]; QA.editing.delete(k);
+  } catch (e) { QA.note[k] = `Not saved: ${e.message}`; }
+  QA.busy.delete(k);
+  if (run === S.run) { qaRedraw(); loadDetail(); }
+}
+
+async function qaSendBack(it, answered, unsaved) {
+  const warn = unsaved ? `\n\n${unsaved} box${unsaved === 1 ? " has" : "es have"} text that is not saved; it is not sent.` : "";
+  if (!confirm(`Send ${answered} answer${answered === 1 ? "" : "s"} back? The steps before ${it.step} run again and update the cases with every saved answer; then ${it.step} asks again.${warn}`)) return;
+  await qaDecide("changes", it.step);
+}
+
+async function qaDone(it, openBlocking, unsaved) {
+  const warn = [openBlocking ? `${openBlocking} blocking question${openBlocking === 1 ? " has" : "s have"} no answer.` : "",
+    unsaved ? `${unsaved} box${unsaved === 1 ? " has" : "es have"} text that is not saved.` : ""].filter(Boolean).join(" ");
+  if (!confirm(`Finish ${it.step} without updating the cases? The run goes on with the cases as they are.${warn ? `\n\n${warn}` : ""}`)) return;
+  await qaDecide("approve", it.step);
+}
+
+async function qaDecide(action, step) {
+  $("#sendError").textContent = "";
+  try {
+    await api(`/api/runs/${enc(S.run)}/do/${action}`, { method: "POST", body: { step, text: "" } });
+    S.convKey = null;
+    await loadDetail(); loadRuns();
+  } catch (e) { $("#sendError").textContent = `Not done: ${e.message}`; }
+}
+
 function renderComposer(d, target) {
   S.target = target;
   const input = $("#input"), send = $("#sendBtn"), hint = $("#composerHint");
@@ -811,8 +935,11 @@ function renderComposer(d, target) {
   // that names its deciders (started before 2026-12-02 on a signed-in server, or a project.yaml's
   // approvers without sign-in) lets only them; the server refuses the others too.
   const may = d.can_act !== false, deciders = (d.deciders || []).join(", ");
+  const asks = target.mode === "approve" && target.questions;  // approval.questions: sent back from the questions themselves
   $("#approveBar").hidden = target.mode !== "approve" || !may;
-  $("#changesBtn").hidden = !d.can_request_changes;
+  $("#changesBtn").hidden = !d.can_request_changes || asks;
+  $("#seeChanges").hidden = asks;
+  $("#approveBtn").textContent = asks ? "Done, continue" : "Approve";
   $("#cancelRunBtn").hidden = d.status !== "running" || !may;
   const retry = resumable(d);
   $("#resumeRunBtn").hidden = !retry.length || !may;
@@ -825,9 +952,10 @@ function renderComposer(d, target) {
     placeholder = target.options?.length ? `The reply goes verbatim to ${target.step}. Reply with an option number or write your own answer.` : `The reply goes verbatim to ${target.step}. It continues its earlier session.`;
     hint.textContent = target.others?.length ? `Also waiting on you: ${target.others.join(", ")}. Handle them after this one.` : "Enter sends. Shift+Enter adds a new line.";
   } else if (target.mode === "approve") {
-    label = `${target.step} waits for your approval: ${target.missing}`;
+    label = asks ? `${target.step} waits for answers: save each one in its question above, then update the cases or finish`
+      : `${target.step} waits for your approval: ${target.missing}`;
     placeholder = "Approval note (optional). Recorded with the approval or rejection.";
-    hint.textContent = "Look at Changes before you decide.";
+    hint.textContent = asks ? "Each answer is saved on its own, in the questions above." : "Look at Changes before you decide.";
     can = false;
   } else if (target.mode === "busy") {
     label = `Running: ${target.running.join(", ") || "scheduling"}`;
@@ -1673,7 +1801,8 @@ applySizes();
 // safety net: runs started before the event-detail patch, and a run terminated from outside, write no events.
 
 const EVENT_KINDS = ["run_started", "question", "approval", "approval_reminder", "pr_opened", "run_finished",
-  "step_started", "step_finished", "approval_progress", "loop_round", "replied", "changes_requested", "chain_started", "chain_blocked"];
+  "step_started", "step_finished", "approval_progress", "loop_round", "replied", "changes_requested", "chain_started", "chain_blocked",
+  "answered"];
 const LIVE = { timers: {}, ok: false };
 function liveSoon(key, fn, ms) { clearTimeout(LIVE.timers[key]); LIVE.timers[key] = setTimeout(fn, ms); }
 const watched = (run) => run === S.run || EXP.has(run) || TABS.list.some((t) => t.run === run) || PANEL.tabs.some((t) => t.run === run);

@@ -197,6 +197,9 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         d["role"] = role_of(d.get("flow") or "", d.get("role"))  # what the flow does: the page decides by role
         d["labels"] = await svc.run_labels(rid)
         d["conversation"] = await svc.conversation(rid, d)
+        for it in d["conversation"]["items"]:  # approval.questions: each question's background, as the page shows it
+            for q in it.get("questions") or []:
+                q["detail_html"] = render_md(q["detail"]) if q.get("detail") else ""
         if watchdog is not None and d["status"] == "running":
             items = d["conversation"]["items"]
             for a in watchdog.alerts(rid):
@@ -229,10 +232,13 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
             elif action == "resume":  # a failed or cancelled run: its failed steps run again
                 steps = [str(x) for x in b.get("steps") or []]
                 return JSONResponse({"ok": True, "reset": await svc.resume(rid, steps or None)})
-            elif action == "changes":
-                if not text.strip():
-                    return err("Write your change requests.")
+            elif action == "changes":  # a gate with approval.questions sends back its answers; text is a note
                 await svc.request_changes(rid, step, text)
+            elif action == "answer":  # one question at a gate with approval.questions
+                question = str(b.get("question") or "")
+                if not text.strip():
+                    return err("The answer cannot be empty.")
+                await svc.answer(rid, step, question, text)
             elif action == "dismiss":  # a watchdog alert, seen by the user
                 if watchdog is None or not any(a["id"] == text for a in watchdog.alerts(rid)) or not watchdog.dismiss(text, svc.user):
                     return err("No such alert, or it was already handled.", 404)

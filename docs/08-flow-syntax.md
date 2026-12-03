@@ -202,6 +202,7 @@ Any step can have an `approval`: it first waits for approval, and runs only afte
     subject: "{{steps.risk-rules.outputs.head_sha}}"   # fixed when the approval opens. Check it later with {{approvals.human-review.subject}}
     require_initiator: true       # default false: when true, the initiator must be one of the approvers
     changes: {loop: review-fix, rounds: 2}   # optional: approvers can request changes, which send the run back to this loop
+    # questions: {from: steps.x.outputs.questions, answers: docs/answers.json}   # optional: answered one by one, sent back with changes
     remind_after: 24h             # optional: if nobody acts for this long, an approval_reminder event is sent
     timeout: 7d                   # optional: if nobody acts for this long, this step fails ("approval timed out")
 ```
@@ -214,11 +215,14 @@ Any step can have an `approval`: it first waits for approval, and runs only afte
 | `require_initiator` | `false` | Only checked when `count` is greater than 0 |
 | `changes.loop` | — | Must be a top-level loop that comes before this approval step (the approval step depends on it directly or indirectly) |
 | `changes.rounds` | 2 | At most how many more rounds run after the run is sent back, 1–5 |
+| `questions.from` | — | An expression whose result is a list of questions `{id, text, blocking, refs, detail, answer}`, usually a step's output. Evaluated and fixed when the approval opens. Requires `changes` |
+| `questions.answers` | — | Where the answers are written on a send-back: a path relative to the workspace, such as `docs/qa/phase2/pm-answers.json` |
 | `remind_after`, `timeout` | no reminder, no timeout | Durations |
 
 - Short forms: `approval: required` equals `count: 1`. `approval: none` equals not setting it.
 - Reject: the step is recorded as `rejected`, downstream is `blocked`, and the run fails.
 - Request changes (only possible when `changes` is configured): the comments are written to `docs/review/round-<next round>/approver.json` (in the reviewer format), and the loop opens up to `rounds` more rounds. All top-level steps after the loop (including this approval step) go back to waiting and run again.
+- Questions (`questions`): while the approval waits, the console shows one card per question. Anyone who may decide saves an answer to one question at a time (`answer`, which keeps who and when; a changed answer keeps the earlier one as history). Requesting changes needs at least one saved answer and writes every answer to `questions.answers` as a JSON list `[{id, question, answer, by, at}]` instead of `approver.json`. That list includes answers already in the questions' own `answer` field, with `by` and `at` set to null. Answers are kept by question id across visits, so the step that writes the questions should keep its ids stable. Approving continues without sending anything back.
 - The approval record (who approved, who rejected, the requested changes, the times) is in `{{approvals.<step>.…}}`, bound to `subject`.
 
 ## Host actions

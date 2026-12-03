@@ -423,6 +423,29 @@ pre.err { color: var(--danger-text); background: var(--danger-soft); }
 .msg.agent .bubble button { margin-top: 10px; }
 .msg.note { font-size: 13px; color: var(--text-faint); text-align: center; padding: 28px 18px; max-width: 520px; margin-top: 48px; }
 .msg .err { color: var(--danger-text); font-size: 12.5px; margin-top: 4px; }
+/* questions at a gate (approval.questions): one card per question, each answer saved on its own */
+.msg.qa-gate .bubble { margin-right: 0; }
+.msg.agent.qa-gate .bubble button { margin-top: 0; }
+.qa-intro { display: grid; gap: 2px; margin-bottom: 10px; }
+.qa-card { background: var(--raised); box-shadow: var(--shadow-card); border-radius: var(--r-md); padding: 10px 12px; margin: 8px 0; display: grid; gap: 6px; }
+.qa-card.blocking { box-shadow: inset 3px 0 0 var(--warning), var(--shadow-card); }
+.qa-head { display: flex; align-items: center; gap: 6px; }
+.qa-id { font: 600 12px/1.4 var(--mono); color: var(--text-strong); }
+.qa-text { color: var(--text-strong); font-weight: 500; white-space: pre-wrap; }
+.qa-refs { font-size: 12px; color: var(--text-faint); }
+.qa-detail > summary { cursor: pointer; font-size: 12px; color: var(--accent-text); }
+.qa-detail .md { font-size: 13px; padding: 4px 0 2px 12px; border-left: 2px solid var(--line-strong); margin-top: 4px; max-height: 420px; overflow: auto; }
+.qa-answer { background: var(--success-soft); border-radius: var(--r-sm); padding: 6px 10px; display: grid; gap: 4px; }
+.qa-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-faint); }
+.qa-form { display: grid; gap: 6px; }
+.qa-input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 56px; font: inherit; color: var(--text-strong); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 6px 8px; }
+.qa-actions { display: flex; align-items: center; gap: 8px; }
+.qa-actions .spacer { flex: 1; }
+.qa-note { font-size: 12px; color: var(--text-faint); }
+.qa-note.err { color: var(--danger-text); }
+.qa-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.tag.ok { background: var(--success-soft); color: var(--success-text); }
 ol.opts { margin: 10px 0 0; padding-left: 0; list-style: none; counter-reset: o; }
 ol.opts li { counter-increment: o; display: grid; grid-template-columns: 24px 1fr; gap: 6px; padding: 3px 0; }
 ol.opts li::before { content: counter(o); width: 19px; height: 19px; border-radius: 50%; background: var(--raised); box-shadow: var(--shadow-card); font-size: 11px; font-weight: 600; color: var(--text-faint); display: grid; place-items: center; margin-top: 1px; }

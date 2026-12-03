@@ -31,7 +31,7 @@ from myorch.core.run import RunState
 
 EventKind = Literal["run_started", "question", "approval", "approval_reminder", "pr_opened", "run_finished",
                     "step_started", "step_finished", "approval_progress", "loop_round",
-                    "replied", "changes_requested", "run_resumed", "chain_started", "chain_blocked"]
+                    "replied", "changes_requested", "run_resumed", "chain_started", "chain_blocked", "answered"]
 
 FINISHED = ("succeeded", "failed", "rejected", "skipped", "blocked", "cancelled")
 SUMMARY_CHARS = 4000  # an event is a notice, not the document: the full text stays in the workspace
@@ -105,6 +105,11 @@ def _detail_events(state: RunState) -> list[RunEvent]:
             for n, c in enumerate(record.changes, 1):
                 out.append(RunEvent(key=f"changes:{inst.step_id}:{n}", kind="changes_requested", run_id=rid,
                                     step=inst.step_id, data={"by": c.by, "text": c.text, "at": c.at, "round": c.round}))
+    for step_id, answers in state.answers.items():
+        for a in answers.values():  # one event per saved version of an answer (approval.questions)
+            out.append(RunEvent(key=f"answer:{step_id}:{a.question_id}:{a.version}", kind="answered", run_id=rid,
+                                step=step_id, data={"question": a.question_id, "text": a.answer, "by": a.by,
+                                                    "at": a.at, "version": a.version}))
     for lr in state.loops.values():
         if lr.round >= 1 or lr.status != "pending":
             loop = _loop_def(state, lr.id)
@@ -146,9 +151,12 @@ def derive_events(state: RunState, finished: bool = False, detail: bool = False)
             # Each visit to the gate (after change requests) is a new decision with its own key.
             visit = f":{len(record.changes)}" if record is not None and record.changes else ""
             actions = ["approve", "reject"] + (["changes"] if approval is not None and approval.changes else [])
-            out.append(RunEvent(key=f"approve:{inst.id}{visit}", kind="approval", run_id=rid, step=inst.id,
-                                data={"needed": inst.approvals_needed, "risk": risk, "actions": actions,
-                                      "missing": state.approval_missing(inst.id, set(inst.approvals)) or ""}))
+            gate: dict[str, Any] = {"needed": inst.approvals_needed, "risk": risk, "actions": actions,
+                                     "missing": state.approval_missing(inst.id, set(inst.approvals)) or ""}
+            if approval is not None and approval.questions is not None:  # answered one by one ("answer"), then decided
+                gate["questions"] = [q.model_dump() for q in state.questions.get(inst.step_id, [])]
+                gate["actions"] = ["answer", *actions]
+            out.append(RunEvent(key=f"approve:{inst.id}{visit}", kind="approval", run_id=rid, step=inst.id, data=gate))
             if inst.reminded:
                 out.append(RunEvent(key=f"remind:{inst.id}{visit}", kind="approval_reminder", run_id=rid,
                                     step=inst.id, data={"needed": inst.approvals_needed,

@@ -88,6 +88,34 @@ class ApprovalChanges(BaseModel):
     rounds: int = Field(default=2, ge=1, le=5)
 
 
+class ApprovalQuestions(BaseModel):
+    """Questions people answer one by one at the gate, before they approve or send the run back.
+
+    from:    expression for a list of questions, evaluated when the gate opens (e.g.
+             steps.check-feedback.outputs.questions). Each item: {id, text, blocking?, refs?, detail?, answer?}
+    answers: workspace path (relative) of the JSON list the answers are written to when the gate sends the run
+             back into approval.changes.loop, so a step there can apply them"""
+
+    model_config = {"populate_by_name": True}
+
+    source: str = Field(alias="from")
+    answers: str
+
+    @field_validator("source")
+    @classmethod
+    def _source(cls, v: str) -> str:
+        compile_expr(v)
+        return v
+
+    @field_validator("answers")
+    @classmethod
+    def _answers(cls, v: str) -> str:
+        parts = v.split("/")
+        if not v or v.startswith("/") or any(p in ("", ".", "..") for p in parts):
+            raise ValueError(f"approval.questions.answers must be a relative path inside the workspace, not {v!r}")
+        return v
+
+
 class Approval(BaseModel):
     """Human approval before a step runs.
 
@@ -100,6 +128,8 @@ class Approval(BaseModel):
                        who may decide the run counts)
     changes: an approver may send change requests instead of approving: the run goes back into
              this loop, and every top-level item after the loop (including this gate) runs again
+    questions: questions answered one by one at the gate; sending back writes the answers for the loop
+             (needs changes)
     remind_after: publish one approval_reminder event when nobody has decided after this long
     timeout: end the gate as "expired" (the run fails) when nobody has decided after this long
     """
@@ -109,6 +139,7 @@ class Approval(BaseModel):
     subject: str | None = None
     require_initiator: bool = False
     changes: ApprovalChanges | None = None
+    questions: ApprovalQuestions | None = None
     remind_after: str | None = None
     timeout: str | None = None
 
@@ -412,6 +443,8 @@ class Flow(BaseModel):
         _check_acyclic({i.id: list(i.needs) for i in self.steps}, "flow")
         for item in self.steps:
             changes = item.approval.changes if isinstance(item, Step) and item.approval else None
+            if isinstance(item, Step) and item.approval and item.approval.questions and changes is None:
+                raise ValueError(f"{item.id!r}: approval.questions needs approval.changes (the loop the answers go back to)")
             if changes is None:
                 continue
             if not isinstance(next((i for i in self.steps if i.id == changes.loop), None), Loop):
