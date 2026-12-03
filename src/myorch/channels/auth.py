@@ -54,7 +54,10 @@ GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN = "https://github.com/login/oauth/access_token"
 GITHUB_API = "https://api.github.com"
 NOTIFY_KINDS = ("question", "approval", "finished", "failed")
-DEFAULT_PROFILE: dict[str, Any] = {"display_name": "", "email": "", "browser": True, "slack": True,
+# The language agents write their messages in (questions, options, summaries) for the runs a person starts
+# (core/prompt.py). "": not chosen, English.
+LANGUAGES = {"en": "English", "zh": "Chinese (Simplified)"}
+DEFAULT_PROFILE: dict[str, Any] = {"display_name": "", "email": "", "browser": True, "slack": True, "language": "",
                                    "notify": {k: True for k in NOTIFY_KINDS}}
 CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
@@ -158,6 +161,8 @@ def clean_profile(data: dict[str, Any], base: dict[str, Any] | None = None) -> d
     for k in ("browser", "slack"):
         if k in data:
             out[k] = bool(data[k])
+    if str(data.get("language", "?") or "") in ("", *LANGUAGES):  # an unknown one keeps what was there
+        out["language"] = str(data.get("language") or "")
     notify = data.get("notify")
     if isinstance(notify, dict):
         for k in NOTIFY_KINDS:

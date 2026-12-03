@@ -100,7 +100,7 @@ Click your picture at the bottom of the activity bar, or your name in the status
 
 - **Basic information**: your name in myorch, role, projects, GitHub account (with its numeric id) and Slack account, email, and how and since when you are signed in. Accounts and projects are set by an admin.
 - **Your runs**: the runs you started, with their status.
-- **Edit your profile**: display name, email, and which notifications you want.
+- **Edit your profile**: display name, email, language, and which notifications you want. **Language** (English or 中文) is the language agents use for their questions, answer options and step summaries in the runs you start; documents, code and commit messages stay in English. It is fixed when a run starts, so it applies to runs started after you save.
 - **Personal tokens**: for programs that call the console for you: the host CLI, the Claude Code channel, `deploy/update.sh`. Create one, copy it (it is shown once), and set `MYORCH_TOKEN` to it. A token acts as you but can never approve, reject or request changes. Revoke a token you no longer use.
 - **Use myorch from Claude Code on your computer**: below the tokens there is a prompt to paste into Claude Code. It clones myorch, downloads the console's certificate and registers the Claude Code channel (`claude mcp add --scope user myorch` with `MYORCH_URL`, `MYORCH_TOKEN` and `MYORCH_CA_FILE`). Right after you create a token, the prompt has that token in it. Then, in any new Claude Code session, ask for example "list my myorch runs". The tools work with any Claude login; the pushed notifications (a run finished, a question) need Anthropic authentication, see [deploy/README.md](../deploy/README.md#claude-code).
 

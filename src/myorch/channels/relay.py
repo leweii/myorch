@@ -247,6 +247,15 @@ class Relay:
                 if not await self.sees_run(rid, person) or (project and owner != project):
                     raise NotAllowed(f"No such run: {rid}")
 
+    def language_of(self, person: str) -> str:
+        """The language a person chose on their profile page ("": not chosen, or no profiles here)."""
+        if self.directory is None:
+            return ""
+        try:
+            return str(self.directory.store.profile(person).get("language") or "")
+        except Exception:  # noqa: BLE001 - a start never fails for a preference
+            return ""
+
     async def start(self, flow: str, project: str | None, inputs: dict[str, Any], message: str, *,
                     via: str, account: str, source: str = "", knowledge: list[str] | None = None,
                     labels: list[str] | None = None, attachments: dict[str, bytes] | None = None,
@@ -303,6 +312,10 @@ class Relay:
             from myorch.project import members_decide
 
             pub = members_decide(pub)
+        if pub is not None and (lang := self.language_of(person)):
+            # The initiator's language (their profile), fixed at start like the rest of the project: agents
+            # write their questions and summaries in it (core/prompt.py).
+            pub = {**pub, "initiator_language": lang}
         flow_yaml = read_flow_file(path, inputs, pub)
         files = {REQUEST_FILE: request_file(text, person, via)} if text else {}
         if meta["role"] == "learn":
