@@ -950,3 +950,27 @@ button.danger { color: var(--danger-text); }
 .me-prompt { white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; line-height: 1.5; padding: 10px 12px;
   margin: 6px 0; background: var(--well); border: 1px solid var(--line); border-radius: var(--r-md); max-height: 320px; overflow: auto; }
 
+
+/* ---- problem reports (feedback.js) and their review (admin.js, Issues) ------------------------------------ */
+.fb-tab { position: fixed; right: 0; top: 42%; z-index: 45; writing-mode: vertical-rl; padding: 12px 5px; font-size: 11.5px; letter-spacing: .02em;
+  border: 1px solid var(--line-strong); border-right: 0; border-radius: var(--r-md) 0 0 var(--r-md); background: var(--raised); color: var(--text-faint);
+  box-shadow: var(--shadow-card); cursor: pointer; }
+.fb-tab:hover, .fb-tab.on { color: var(--warning-text); border-color: var(--warning); }
+.fb-panel { position: fixed; right: 28px; top: 14vh; z-index: 46; width: 360px; max-height: 72vh; overflow: auto; padding: 18px 20px 20px;
+  background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-float); animation: dlgin .12s ease-out; }
+.fb-panel[hidden] { display: none; }
+.fb-panel h3 { margin: 0 0 6px; font-size: 15px; font-weight: 650; color: var(--text-strong); }
+.fb-hint { margin: 0 0 4px; font-size: 12px; line-height: 1.5; color: var(--text-faint); padding: 8px 10px; background: var(--warning-soft); border-radius: var(--r-md); }
+.fb-panel input, .fb-panel textarea, .adm-panel textarea { box-sizing: border-box; width: 100%; padding: 6px 10px; border: 1px solid var(--line-strong);
+  border-radius: var(--r-md); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.fb-panel textarea, .adm-panel textarea { resize: vertical; line-height: 1.5; }
+.fb-panel input:focus, .fb-panel textarea:focus, .adm-panel textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.fb-about { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; }
+.fb-err { margin-top: 10px; }
+.fb-err pre { margin: 4px 0 6px; max-height: 120px; overflow: auto; white-space: pre-wrap; font-size: 11.5px; color: var(--danger-text); background: var(--danger-soft);
+  padding: 6px 8px; border-radius: var(--r-md); }
+.fb-panel .warn:empty { display: none; }
+.vbtn.adm-hot { color: var(--warning-text); }
+.adm-issues .adm-problem { max-width: 420px; white-space: normal; line-height: 1.45; }
+.adm-issues .nowrap { white-space: nowrap; }
+.adm-panel .adm-err { color: var(--danger-text); background: var(--danger-soft); font-size: 11.5px; white-space: pre-wrap; max-height: 200px; overflow: auto; padding: 8px 10px; border-radius: var(--r-md); }

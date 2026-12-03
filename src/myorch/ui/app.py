@@ -49,6 +49,25 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 
 
 RUN_ROUTE = re.compile(r"^/api/runs/([^/]+)")  # a run's own routes; /api/runs itself lists and starts
+RUN_ID_TEXT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+
+
+def feedback_context(d: dict, step: str) -> dict:
+    """What a run looked like when someone reported a problem with it: for the review, after it moved on."""
+    out = {k: d.get(k) for k in ("status", "flow", "project")}
+    out["labels"] = (d.get("labels") or [])[:3]
+    out["initiator"] = (d.get("mandate") or {}).get("initiator")
+    insts = [i for t in d.get("tree") or [] for i in (t.get("instances") or [] if t.get("kind") == "step"
+                                                       else [x for r in t.get("rounds") or [] for x in r.get("instances") or []])]
+    i = next((x for x in insts if x.get("id") == step), None) or next((x for x in insts if x.get("step") == step), None)
+    if i is not None:
+        out["step_status"], out["attempts"] = i.get("status"), i.get("attempts")
+        out["step_error"] = (i.get("error") or "")[:1500]
+        out["step_summary"] = (i.get("summary") or "")[:500]
+    out["failed_steps"] = [x["id"] for x in insts if x.get("status") in ("failed", "waiting_input") and x.get("error")][:10]
+    return out
+
+
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+\.)\s")
 
 
@@ -122,6 +141,9 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         relay = Relay(client, store, EventLog(data_root / "events.db"), config, kb_root)
     # The person of each request comes from channels/auth.py (svc.user); without login, the host's user.
     svc = Service(relay, config, kb_root, getpass.getuser(), log_dir=data_root / "ui" / "runs", directory=directory)
+    from myorch.feedback import FeedbackStore
+
+    feedback_store = FeedbackStore(data_root / "feedback.db")
 
     def admin_only() -> JSONResponse | None:
         """None for an admin at a browser (channels/people.py); a 403 for anyone else, and for tokens."""
@@ -468,6 +490,48 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         return Response(data, media_type=AVATAR_TYPES[sniff_image(data) or "png"],
                         headers={"content-security-policy": "sandbox", "cache-control": "private, max-age=300"})
 
+    async def feedback(req: Request) -> Response:
+        """POST /api/feedback: report a problem (anyone). The run's state at this moment goes with it."""
+        from myorch.feedback import FeedbackError
+
+        b = await body_of(req)
+        run_id, step = str(b.get("run_id") or "").strip(), str(b.get("step") or "").strip()[:200]
+        if run_id and not RUN_ID_TEXT.match(run_id):
+            return err(f"Not a run id: {run_id[:80]}")
+        context: dict = {}
+        if run_id:
+            try:
+                d = await svc.run_detail(run_id)
+            except Exception:  # the report goes in without the run state, never fails for it
+                d = None
+            if d and svc.sees(d.get("project")):
+                context = feedback_context(d, step)
+        try:
+            issue = await asyncio.to_thread(feedback_store.add, svc.user, str(b.get("text") or ""), run_id, step,
+                                            str(b.get("page") or ""), context)
+        except FeedbackError as e:
+            return err(str(e))
+        return JSONResponse({"issue": issue})
+
+    async def admin_feedback(req: Request) -> Response:
+        """GET /api/admin/feedback?status=open|reviewed|resolved (none: all); POST .../{id}: review one."""
+        if (denied := admin_only()) is not None:
+            return denied
+        from myorch.feedback import FeedbackError
+
+        if req.method == "POST":
+            b = await body_of(req)
+            note = b.get("note")
+            try:
+                await asyncio.to_thread(feedback_store.review, int(req.path_params["iid"]), svc.user,
+                                        str(b.get("status") or ""), None if note is None else str(note))
+            except (FeedbackError, ValueError) as e:
+                return err(str(e))
+        status = req.query_params.get("status") or None
+        issues, counts = await asyncio.gather(asyncio.to_thread(feedback_store.list, status),
+                                              asyncio.to_thread(feedback_store.counts))
+        return JSONResponse({"issues": issues, "counts": counts})
+
     def admin_fields(b: dict, invite: bool) -> dict:
         """The admin page's fields, typed: strings, a dict of project roles, admin only when exactly true."""
         from myorch.channels.people import PeopleError
@@ -543,6 +607,9 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         Route("/api/flowdefs", flowdefs_overview),
         Route("/api/flowdefs/version", flowdefs_version),
         Route("/api/flowdefs/{flow}", flowdefs_graph),
+        Route("/api/feedback", feedback, methods=["POST"]),
+        Route("/api/admin/feedback", admin_feedback),
+        Route("/api/admin/feedback/{iid:int}", admin_feedback, methods=["POST"]),
         Route("/api/admin/people", admin_people, methods=["GET", "POST"]),
         Route("/api/admin/people/{person}", admin_person, methods=["POST"]),
         Route("/api/admin/people/{person}/avatar", admin_avatar),
