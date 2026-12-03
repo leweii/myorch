@@ -47,6 +47,9 @@ const enc = encodeURIComponent;
 
 const EXEC = { agent: ["AI", "agent"], script: ["SH", "script"], approval: ["USR", "human approval"], host: ["HOST", "host action"] };
 const ACTIVE = new Set(["running", "waiting_input", "waiting_approval"]);
+// A run stopped at a question or an approval reports "running" as a whole; show what it is waiting for instead.
+const shownStatus = (d) => (d && ACTIVE.has(d.status) && (d.waiting || []).length
+  ? (d.waiting.some((w) => w.kind === "approval") ? "waiting_approval" : "waiting_input") : d?.status);
 
 function toggle(panel, show) { panel.hidden = show === undefined ? !panel.hidden : !show; }
 document.addEventListener("click", (e) => {
@@ -406,7 +409,7 @@ function tabInfo(t) {
   const d = t.run ? DETAIL.get(t.run) : null, rl = t.run ? runLabel(t.run) : "";
   const icon = (text) => el("span", { class: "ti", text });
   switch (t.kind) {
-    case "run": return { icon: st(d?.status || runOf(t.run)?.status || "pending"), title: rl, tip: `${t.run} · conversation` };
+    case "run": return { icon: st(shownStatus(d) || runOf(t.run)?.status || "pending"), title: rl, tip: `${t.run} · conversation` };
     case "step": {
       const i = d && findInstanceIn(d, t.step), loop = d?.tree.find((x) => x.kind === "loop" && x.id === t.step);
       return { icon: st(i?.status || loop?.status || "pending"), title: t.step, sub: rl, tip: `${t.run} · ${t.step}` };
@@ -665,10 +668,13 @@ function renderRunHead(d) {
   const m = d.mandate || {};
   const all = allInstances(d);
   const done = all.filter((i) => i.status === "succeeded" || i.status === "skipped").length;
+  // While the run is active, later steps (after a gate, a when, a loop's next round) do not exist yet: no total then.
+  const active = ACTIVE.has(d.status);
+  const waits = d.waiting || [];
   const inputs = Object.entries(d.inputs || {}).filter(([, v]) => v !== "");
   const btn = (text, title, fn) => el("button", { type: "button", class: "ghost small", text, title, onclick: fn });
   $("#runHead").replaceChildren(...[
-    el("div", { class: "rh1" }, st(d.status), el("b", { text: d.labels?.[0] || d.flow }),
+    el("div", { class: "rh1" }, st(shownStatus(d)), el("b", { text: d.labels?.[0] || d.flow }),
       el("span", { class: "muted", text: `${d.labels?.[0] ? `${d.flow} · ` : ""}${d.project || "no project"}` }),
       m.initiator ? el("span", { class: `starter${isMe(m.initiator) ? " me" : ""}`, title: `Started this run (its initiator)${m.requested_at ? `, ${fmtTime(m.requested_at)}` : ""}` },
         el("span", { class: "av", text: m.initiator[0].toUpperCase() }), isMe(m.initiator) ? "started by you" : `started by ${m.initiator}`) : null,
@@ -683,7 +689,9 @@ function renderRunHead(d) {
       m.parent_run ? el("span", { title: `Started by the then: of ${m.parent_run} (depth ${m.depth} of chain ${m.chain_id})`, text: `follows ${m.parent_run}` }) : null,
       ...(d.follow_ups || []).map((f) => el("span", { class: `tag ${f.status === "blocked" ? "bad" : ""}`, title: f.reason || `Follow-up run, depth ${f.depth}`,
         text: f.status === "started" ? `then ${f.next_run}` : `then ${f.flow}: not started` })),
-      el("span", { text: `${done}/${all.length} steps done` }),
+      el("span", { text: active ? `${done} steps done` : `${done}/${all.length} steps done` }),
+      ...(active ? waits : []).map((w) => el("button", { type: "button", class: "tag wait", title: w.text || "", onclick: () => openTab({ kind: "step", run: d.run_id, step: w.step }),
+        text: `waiting for you · ${w.step}${w.questions ? ` (${w.questions} questions)` : ""}` })),
       ...(d.knowledge || []).map((k) => el("span", { class: `tag k-${k.kind}`, title: `Knowledge, fixed at start: ${k.kind === "mcp" ? k.url : k.version}`,
         text: k.kind === "mcp" ? `${k.name} · mcp` : `${k.name} · ${k.version.replace("sha256:", "").slice(0, 7)}` }))),
     inputs.length ? el("details", { class: "inputs", open: store.get("myorch.inputs.open", false) || null,
@@ -779,6 +787,12 @@ function attachmentsView(files) {
   }));
 }
 
+// A script step that crashed leaves no manifest; the generic fallback ("the agent did not write a valid
+// manifest.json") would blame an agent that is not there. Its log has the real error.
+const scriptCrashed = (i, exec) => exec === "script" && i.manifest_status === "manifest_missing" && !!i.exit_code;
+const stepSummary = (i, exec, onPage = false) => scriptCrashed(i, exec)
+  ? `The script exited with code ${i.exit_code} before writing its result.${onPage ? "" : " Open the step for the end of its log."}` : i.summary;
+
 function renderItem(it) {
   if (it.kind === "request") {
     const who = !it.by ? "The request" : isMe(it.by) ? "You started this run" : `Started by ${it.by}`;
@@ -798,7 +812,7 @@ function renderItem(it) {
         status === "running" ? el("button", { type: "button", class: "ghost small", text: "Live output", title: "See its output in the bottom panel",
           onclick: (e) => { e.stopPropagation(); panelOpen(S.run, insts.find((i) => i.status === "running")?.id || insts[0].id); } }) : null),
       insts.map((i) => (i.summary || i.error) ? el("div", { class: "es" }, insts.length > 1 ? el("span", { class: "muted", text: `x${i.replica} ` }) : null,
-        el("span", { class: i.error ? "err" : "", text: i.error || i.summary })) : null));
+        el("span", { class: i.error || scriptCrashed(i, it.exec) ? "err" : "", text: i.error || stepSummary(i, it.exec) })) : null));
   }
   if (it.kind === "question") {
     return bubble(`agent${it.answered ? " answered" : " asking"}`, `${it.step}${it.answered ? "" : " · waiting for your reply"}`,
@@ -1267,7 +1281,9 @@ function renderStep() {
   if (ask) main.push(stepAskBox(run, d, ask));
   if (i.error) main.push(el("h4", { text: "Error" }), el("pre", { class: "err", text: i.error }));
   if (i.question && ask?.kind !== "question") main.push(el("h4", { text: "Question" }), el("pre", { text: i.question.question + (i.question.options.length ? "\n" + i.question.options.map((o, n) => `${n + 1}. ${o}`).join("\n") : "") }));
-  if (i.summary) main.push(el("h4", { text: "Summary" }), el("div", { class: "pre", text: i.summary }));
+  if (i.summary) main.push(el("h4", { text: "Summary" }), el("div", { class: scriptCrashed(i, exec) ? "pre err" : "pre", text: stepSummary(i, exec, true) }));
+  const tail = scriptCrashed(i, exec) ? el("pre", { class: "err small", text: "Loading…" }) : null;
+  if (tail) main.push(el("h4", { text: "End of the log" }), tail);
   if (i.notes) main.push(el("h4", { text: "notes" }), el("div", { class: "pre small", text: i.notes }));
   if (Object.keys(i.outputs || {}).length) main.push(el("h4", { text: "outputs" }), fileView({ path: "outputs.json", title: `${i.id} · outputs`, text: JSON.stringify(i.outputs, null, 2), html: null }));
   if (!main.length) main.push(el("p", { class: "muted small", text: i.status === "running" ? "Running. The output is in the live output at the bottom; the summary shows here when it ends." : "No summary." }));
@@ -1284,6 +1300,7 @@ function renderStep() {
   const still = () => activeTab()?.kind === "step" && S.run === run && S.step === i.id;
   stepFiles(run, i).then((f) => {
     if (!still()) return;
+    if (tail) tail.textContent = (f.log || "").trimEnd().split("\n").slice(-15).join("\n") || "(the log is empty)";
     files.replaceChildren(
       el("div", { class: "f", title: "The full log of the last turn", onclick: () => openTab({ kind: "file", run, step: i.id, log: true }) }, el("span", { class: "fi", text: "≡" }), "Log (last turn)"),
       ...f.outputs.map((p) => el("div", { class: "f", title: p, onclick: () => openTab({ kind: "file", run, path: `${f.out_dir}/${p}` }) }, el("span", { class: "fi", text: "▢" }), p)));
