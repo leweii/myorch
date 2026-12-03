@@ -131,6 +131,30 @@ async def test_workspace_mounts_env_and_session(config_dir):
     assert os_.deleted == [name, name]
 
 
+async def test_a_long_prompt_goes_to_a_file_and_no_argument_passes_the_gateways_limit(config_dir):
+    class Store(FakeStore):
+        written = {}
+
+        def write_run_file(self, run_id, rel, text):
+            self.written[(run_id, rel)] = text
+
+    os_ = FakeOpenShell([SandboxStatus(phase="Completed", exit_code=0)])
+    store = Store()
+    runner = StepRunner(store, default_harnesses(), config_dir, openshell=os_, poll_interval=0)
+    long = STEP.model_copy(update={"prompt": "x" * 40_000})
+    await runner.run(req(step=long), NullRunContext())
+    argv = os_.created["argv"]
+    assert max(len(a.encode()) for a in argv) < 32768 and "-p" in argv
+    text = store.written[("r1", ".myorch/steps/verify.r2/logs/prompt-2-1.md")]
+    assert text.startswith("x" * 40_000) and "## Output requirements" in text
+    assert argv[argv.index("myorch-claude") + 2] == "/sandbox/logs/prompt-2-1.md"  # claude's stdin
+
+    short = make_runner(config_dir, [SandboxStatus(phase="Completed", exit_code=0)])
+    await short[0].run(req(), NullRunContext())
+    argv = short[1].created["argv"]
+    assert argv[argv.index("-p") + 1].startswith("round 2") and argv[argv.index("myorch-claude") + 2] == "/dev/null"
+
+
 async def test_read_only_profile_overlays_repo(config_dir):
     runner, os_ = make_runner(config_dir, [SandboxStatus(phase="Completed", exit_code=0)])
     await runner.run(req(step=STEP.model_copy(update={"profile": "ro"})), NullRunContext())
