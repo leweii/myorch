@@ -163,7 +163,7 @@ steps:
           set -euo pipefail
           node "$MYORCH_WORKSPACE/project/qa/bin/pm-answers.mjs" "$MYORCH_WORKSPACE/docs/qa" "{{loop.round}}" plan > /tmp/answers.json
           node -e 'const a = require("/tmp/answers.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
-            summary: `${a.answers} answer(s) in phase1/answers.md (${a.options} a reading, ${a.defaults} the plan default, ${a.no_default} a default the plan does not have); the documents before the update in ${a.archived}`,
+            summary: `${a.answers} answer(s) in phase1/answers.md (${a.options} a reading, ${a.defaults} the plan default, ${a.no_default} a default the plan does not have${a.settled ? `, ${a.settled} applied in an earlier update` : ""}); the documents before the update in ${a.archived}`,
             files: [], outputs: {answers: a.answers}}))'
 
       # Not with plan_run: that run's plan is already in phase1/.
