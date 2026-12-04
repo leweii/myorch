@@ -228,6 +228,8 @@ steps:
   # "Update the cases" sends every saved answer back into plan-loop (phase1/answers.json, read by apply-answers), and
   # the gate asks again about what still blocks; "Done" ends the run with the plan as it is (and writes the same
   # file). Until then the run is not finished, so Test cases ② cannot start on it. Not in an evaluation replay.
+  # changes.rounds is written as at test-case-verify's pm-answers and limits nothing here: plan-loop's `until` is "true",
+  # so every send-back runs exactly one round and comes back to this gate, as often as someone sends answers back.
   - id: plan-answers
     needs: [plan-loop]
     approval:
