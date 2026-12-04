@@ -6,9 +6,10 @@ It is a port of the cookbook team's qa-platform (`qa-platform/` in the project r
 
 ```sh
 uv run myorch run flows/test-case-plan.yaml --project cookbook -i ticket=18862
+uv run myorch run flows/test-case-plan.yaml --project cookbook -i plan_run=test-case-plan-1a2b3c4d   # answer that run's questions
 ```
 
-Console: project, then **Test cases ①**, the ticket number. The first message can stay empty.
+Console: project, then **Test cases ①**, the ticket number. The first message can stay empty. A plan with blocking questions waits for their answers at `plan-answers` (below) before the run ends.
 
 <!-- flow-graph -->
 
@@ -19,19 +20,36 @@ Console: project, then **Test cases ①**, the ticket number. The first message 
 | `requirement` | Reads the ticket through the Jira REST API (`ticket-read`): the description, the description of every sub-task whose title starts with "UI", and only the comments the PM wrote (`qa/config.json` `team.pm`). Developer and QA comments are left out: they can describe the implementation. Confluence pages the description links to are read too, as upstream's snapshots do | `docs/qa/input/requirement/requirement.md`, `linked-docs/` |
 | `replay` | Only in an evaluation replay (below): instead of `requirement`, copies round 1 of the staged snapshot | `docs/qa/input/requirement/`, `docs/qa/replay/r1.json` |
 | `snapshot` | [`lib/qa-code.yaml`](lib/qa-code.yaml): finds the ticket's PR or branch and exports develop just before the ticket's first merge (the current develop tip when it is not merged yet) as a plain folder, without `.git`, `.claude/` or `CLAUDE.md`. It works on a throwaway clone in its own sandbox and empties `repo/`, so no later step can read a history that holds the implementation | `code/pre/`, `docs/qa/context.json` |
-| `briefs` | Renders the plan step's brief (`qa/steps/plan.md`) with the run's paths and values | outputs |
-| `plan` | The agent: reads `qa/prompts/requirement-planner.md`, writes the scope first, then the plan, then a JSON summary that must fit `qa/schemas/plan.json`, with file tools only; the platform checks the outputs after it and gives one format repair turn when needed | `docs/qa/phase1/scope.md`, `plan.md`, `plan.json` |
-| `check-plan` | Runs the same check again (files written, the JSON fits the schema) and fails the run when it does not pass; keeps the planner's version in `docs/qa/phase1/.agent/` so round 2 can tell what QA changed | outputs: `scenarios`, `blocking_questions` |
+| `take-over` | Only with `plan_run` (below), instead of `requirement`, `snapshot` and `plan`: copies that run's requirement snapshot, context, `phase1/` documents and round-1 code (its workspace is mounted read-only with `observe_runs`), checks it is a round-1 run of the same ticket, and empties `repo/` | `docs/qa/input/`, `docs/qa/context.json`, `docs/qa/phase1/`, `code/pre/` |
+| `briefs` | Renders the briefs of `plan` and `replan` (`qa/steps/plan.md`, `replan.md`) with the run's paths and values | outputs |
+| `plan` | The agent: reads `qa/prompts/requirement-planner.md`, writes the scope first, then the plan, then a JSON summary that must fit `qa/schemas/plan.json`, with file tools only; the platform checks the outputs after it and gives one format repair turn when needed. Round 1 of `plan-loop` only | `docs/qa/phase1/scope.md`, `plan.md`, `plan.json` |
+| `apply-answers` | Only after `plan-answers` sent answers back (round 2 of `plan-loop` onward): `qa/bin/pm-answers.mjs … plan` writes the answers as the sheet `replan` reads, with what a short answer means for its question (`A` is the question's reading A; `采用 plan 默认` is the default expectation the plan already uses, or a note that the plan has none), and copies the documents as they were to `phase1/rerun/plan-r<n>/` | `docs/qa/phase1/answers.md`, `docs/qa/phase1/rerun/` |
+| `replan` | Only after answers: the planner again, in a new session that first reads the planner's rules, the requirement and its plan. It edits the documents in place and keeps the question and scenario ids. A settled question becomes `否（已答复）` in the scope's question table with the answer verbatim, its scenarios keep the branch that matches the answer, and the plan's last section `按答复更新` says what changed. A question the answer does not settle stays blocking, with the reason. The check after it also fails when an answer is not settled in the documents this way | `docs/qa/phase1/scope.md`, `plan.md`, `plan.json` |
+| `check-plan` | Runs the same check again (files written, the JSON fits the schema; after answers also that each one is settled) and fails the run when it does not pass; keeps the planner's version in `docs/qa/phase1/.agent/` so round 2 can tell what QA changed (it copies the current `scope.md` and `plan.md` there every time it runs, see the note under the next table); reads the blocking questions for `plan-answers` from the question table of `scope.md` (`qa/bin/check.mjs plan-questions`): the rows marked 是, and whatever else `plan.json` lists as blocking | outputs: `scenarios`, `blocking_questions`, `questions` |
+| `plan-answers` | Only when a question blocks and this is not a replay: waits for the answers, one question at a time (see below) | `docs/qa/phase1/answers.json` |
 
 ## Where you step in
 
-No questions, no approvals. Read `docs/qa/phase1/scope.md` (the blocking questions are for the PM and the developer while development runs) and `plan.md` in the **Docs** tab. When development is finished, start **Test cases ②** on this run.
+| When | What |
+|---|---|
+| The plan has blocking questions (`plan-answers`) | The run shows one card per blocking question: the question with its readings (A / B), where it is in `scope.md` (`来源 scope.md:<line>`), the readings to choose from, the plan's default and the scenarios it affects; **Background** has the default in full and why the requirement and the code do not answer it. Ask whoever owns the question (the PM, the developer), then save each answer under its question; you can edit a saved answer, and who saved it and when is kept. An answer is `A` or `B` (that reading), `采用 plan 默认` (keep what the plan already uses), or your own words. **Update the cases with these answers** sends every saved answer back: `replan` updates the scope, the plan and `plan.json` once, and only the questions that still block come back here, each with the reason. Each send-back is one update, and there is no limit on how many times you send answers back. **Done, continue without updating** ends the run with the plan as it is; the open questions stay in `scope.md`. **Reject** fails the run: nothing is updated, and the documents stay in `docs/qa/phase1/` as they are |
+| No blocking question | Nothing: the run ends after `check-plan`, as before |
+| After the run | Read `docs/qa/phase1/scope.md` and `plan.md` in the **Docs** tab; after an update, `docs/qa/phase1/rerun/plan-r<n>/` holds the documents before it. When development is finished, start **Test cases ②** on this run. Until `plan-answers` is settled the run is not finished, and Test cases ② cannot start on it |
+
+The flow writes nothing to Jira or GitHub and posts nowhere: the answers stay in the run (`docs/qa/phase1/answers.json`, and the run's record of who answered what and when). The only message is the platform's usual notice to the run's initiator that it waits, as at any approval.
+
+`check-plan` copies the current `scope.md` and `plan.md` over `docs/qa/phase1/.agent/` every time it runs, so after `take-over` and after every `replan` they count as the planner's original. What QA edited by hand before that (in the earlier run that `plan_run` takes over, or in this run while it waited at `plan-answers`) stays in the documents, but Test cases ② no longer reports it as a QA edit.
+
+### Answering the questions of an earlier run
+
+A Test cases ① run that finished before `plan-answers` existed, or that was finished with open questions, cannot be answered any more. Start a new run with `plan_run` set to it (console: **More options → Plan to take over**; the ticket comes from that run). It does not plan again: `take-over` copies that run's plan, `check-plan` reads its blocking questions, and `plan-answers` asks them. From there it is the same as above, and the updated plan is this run's: start Test cases ② on it.
 
 ## Differences from upstream
 
 - The requirement is read by a script, not by an agent with Jira tools. Wiki markup and Confluence pages are converted with the same rules as upstream's eval snapshots.
 - QA Mongo is not available: the brief says so, and the planner describes the data a scenario needs instead of querying it.
 - Agents get upstream's tools: file tools only (`tools`), no Bash. The platform runs the pack's check after the agent and, when it fails, gives the same session one turn to fix the format (`check`), as upstream does.
+- Upstream leaves round 1's blocking questions in `scope.md` for people to read. Here they are also asked at the answers gate, and the plan is updated with the answers before round 2 (`replan`, in a new session).
 
 ## Evaluation replay
 
