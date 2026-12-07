@@ -4,6 +4,7 @@ exemption, run-trail and run_trail, collect's selection, and the learned-runs le
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -450,8 +451,9 @@ def test_takeaway_redact_uses_the_shared_rules(tmp_path: Path):
     step = Step(id="takeaway-redact", action="takeaway-redact", args={"files": "docs/takeaway/task.md docs/takeaway/takeaway.md"})
     out = ActionRunner(store, tmp_path).run(ActionRequest(key=StepKey(run_id=RUN, step_id="takeaway-redact", attempt=1),
                                                           step=step, context={}))
-    assert out.result.ok and out.manifest.outputs == {"files": 2, "redacted": 3}
     text = store.files[f"runs/{RUN}/docs/takeaway/task.md"] + store.files[f"runs/{RUN}/docs/takeaway/takeaway.md"]
+    assert out.result.ok and out.manifest.outputs == {"files": 2, "redacted": 3,
+                                                      "digest": "sha256:" + hashlib.sha256(text.encode()).hexdigest()}
     assert "hunter22" not in text and "abcdefghijklmnop1234" not in text and pat not in text
     assert "0123456789abcdef" * 2 in text  # a hash is not a secret
     empty = Store({f"runs/{RUN}/docs/takeaway/task.md": "", f"runs/{RUN}/docs/takeaway/takeaway.md": "  \n"})
