@@ -2,7 +2,16 @@
 # (scope, plan, open questions) before the implementation is known, so round 2 (test-case-verify) can check the
 # plan against the implementation independently. Reads Jira and the repository; writes nothing outside the run.
 #
+# A plan with blocking questions stops at the plan-answers gate: each question is answered on its own card (a
+# reading A / B, "采用 plan 默认", or free text), and the saved answers go back into plan-loop, where replan updates
+# scope.md, plan.md and plan.json with them. The run ends when no question blocks any more, or when someone finishes
+# the gate with the plan as it is. A plan without blocking questions never stops there.
+#
 #   uv run myorch run flows/test-case-plan.yaml --project cookbook -i ticket=18862
+#   uv run myorch run flows/test-case-plan.yaml --project cookbook -i plan_run=test-case-plan-1a2b3c4d
+#
+# plan_run: no new plan; the run takes over the plan of a finished Test cases ① run of the ticket (its requirement
+# snapshot, round-1 code and phase1/ documents), so the blocking questions that run left open can be answered here.
 #
 # The flow is the structure; the content is the project pack's qa/ (prompts, step briefs, schemas, checks,
 # config: project/qa/ in the sandbox). A project without qa/ cannot run it.
@@ -20,6 +29,16 @@ inputs:
     hint: e.g. 18862 or MD-18862
     prefix: "{{project.jira.key}}-"
     required: true
+  # Take over the plan of a finished Test cases ① run instead of planning again (above). The ticket comes from it.
+  plan_run:
+    type: run
+    label: Plan to take over
+    role: qa
+    empty: Write a new plan
+    option: "{run_id} · {inputs.ticket} · {status}"
+    carry: [ticket]
+    more: true
+    default: ""
   # Evaluation replay (set by the eval runner, not on the form): the ticket is a qa-platform snapshot staged in the
   # project's shared dir qa-eval (project/qa/eval/stage.mjs). Its inputs and commits replace Jira and the branches.
   replay:
@@ -31,7 +50,7 @@ model: claude-opus-5-5
 steps:
   # The requirement as the test designer may see it: description, UI sub-tasks and PM comments only.
   - id: requirement
-    when: "inputs.replay == ''"
+    when: "inputs.replay == '' and inputs.plan_run == ''"
     harness: script
     profile: ticket-read
     limits: { timeout: 5m, retries: 1 }
@@ -74,55 +93,146 @@ steps:
   - use: lib/qa-code.yaml
     id: snapshot
     needs: [requirement, replay]
+    when: "inputs.plan_run == ''"
     with: {command: snapshot}
+
+  # plan_run instead: the earlier run's requirement snapshot, context, phase1/ documents and round-1 code, copied (that
+  # run's workspace is mounted read only). repo/ is emptied as snapshot does (the only reason for dev-git: no provider
+  # is called), so replan sees no git history either.
+  - id: take-over
+    when: "inputs.replay == '' and inputs.plan_run != ''"
+    harness: script
+    profile: dev-git
+    observe_runs: "{{inputs.plan_run}}"
+    limits: { timeout: 10m }
+    outputs:
+      ticket: "The full ticket key"
+    prompt: |
+      set -euo pipefail
+      src="$MYORCH_WORKSPACE/observed/{{inputs.plan_run}}"; T="$MYORCH_WORKSPACE/docs/qa"
+      for f in docs/qa/phase1/scope.md docs/qa/phase1/plan.md docs/qa/phase1/plan.json docs/qa/context.json docs/qa/input/requirement/requirement.md; do
+        [ -f "$src/$f" ] || { echo "{{inputs.plan_run}} has no round-1 plan ($f): pick a finished Test cases ① run" >&2; exit 1; }
+      done
+      [ ! -e "$src/docs/qa/phase2" ] || { echo "{{inputs.plan_run}} is a Test cases ② run: pick the Test cases ① run of the ticket" >&2; exit 1; }
+      [ -d "$src/code/pre" ] || { echo "{{inputs.plan_run}} has no round-1 code (code/pre)" >&2; exit 1; }
+      ticket=$(node -e 'console.log(require(process.argv[1]).ticket || "")' "$src/docs/qa/context.json")
+      want="{{project.jira.key}}-$MYORCH_INPUT_TICKET"; case "$MYORCH_INPUT_TICKET" in *-*) want="$MYORCH_INPUT_TICKET";; esac
+      [ "$ticket" = "$want" ] || { echo "{{inputs.plan_run}} is round 1 of $ticket, not $want" >&2; exit 1; }
+      mkdir -p "$T" "$MYORCH_WORKSPACE/code"
+      rm -rf "$T/input" "$T/phase1" "$MYORCH_WORKSPACE/code/pre"
+      cp -r "$src/docs/qa/input" "$T/input"
+      cp -r "$src/docs/qa/phase1" "$T/phase1"
+      cp "$src/docs/qa/context.json" "$T/context.json"
+      cp -r "$src/code/pre" "$MYORCH_WORKSPACE/code/pre"
+      find "$MYORCH_WORKSPACE/repo" -mindepth 1 -delete 2>/dev/null || true
+      printf '{"status":"ok","summary":"the round-1 plan of %s from {{inputs.plan_run}}","files":[],"outputs":{"ticket":"%s"}}' "$ticket" "$ticket" > /sandbox/out/manifest.json
 
   # The briefs of the agent steps, rendered with the run's values (project/qa/steps/*.md).
   - id: briefs
-    needs: [snapshot]
+    needs: [snapshot, take-over]
     harness: script
     profile: dev-read
     limits: { timeout: 5m }
     outputs:
       plan: "The plan step's brief"
+      replan: "The brief of the update with the answers"
       repair: "The prompt of the one format repair"
     prompt: |
       set -euo pipefail
-      node "$MYORCH_WORKSPACE/project/qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" plan repair > /tmp/briefs.json
+      node "$MYORCH_WORKSPACE/project/qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" plan replan repair > /tmp/briefs.json
       node -e 'const b = require("/tmp/briefs.json"); require("fs").writeFileSync("/sandbox/out/manifest.json",
-        JSON.stringify({status: "ok", summary: "briefs rendered: plan, repair", files: [], outputs: b}))'
+        JSON.stringify({status: "ok", summary: "briefs rendered: plan, replan, repair", files: [], outputs: b}))'
 
-  - id: plan
+  # The plan. One round, plus one more each time plan-answers sends answers back: then apply-answers and replan run
+  # instead of plan.
+  - loop: plan-loop
     needs: [briefs]
-    harness: claude-code
-    profile: dev-read
-    knowledge: false
-    limits: { timeout: 60m, retries: 1 }
-    # upstream's tools for this step (pipeline/steps/plan.yaml; an eval run keeps only file tools) and its one
-    # format repair: the check runs after the agent, a failure gets one more turn in the same session
-    tools: [Read, Grep, Glob, Write, Edit]
-    check:
-      run: node /sandbox/workspace/project/qa/bin/check.mjs plan /sandbox/workspace/docs/qa
-      repair: "{{steps.briefs.outputs.repair}}"
-    prompt: |
-      {{steps.briefs.outputs.plan}}
+    max_rounds: 1
+    until: "true"
+    steps:
+      # Sent back with answers: the answers as the sheet replan reads (phase1/answers.md: what "A" or "采用 plan 默认"
+      # means for each question), and a copy of the documents as they were in phase1/rerun/plan-r<round-1>/.
+      - id: apply-answers
+        when: "loop.round > 1"
+        harness: script
+        profile: dev-read
+        limits: { timeout: 5m }
+        outputs:
+          answers: "Number of answers"
+        prompt: |
+          set -euo pipefail
+          node "$MYORCH_WORKSPACE/project/qa/bin/pm-answers.mjs" "$MYORCH_WORKSPACE/docs/qa" "{{loop.round}}" plan > /tmp/answers.json
+          node -e 'const a = require("/tmp/answers.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+            summary: `${a.answers} answer(s) in phase1/answers.md (${a.options} a reading, ${a.defaults} the plan default, ${a.no_default} a default the plan does not have${a.settled ? `, ${a.settled} applied in an earlier update` : ""}); the documents before the update in ${a.archived}`,
+            files: [], outputs: {answers: a.answers}}))'
 
-  # The platform's check of the plan step's outputs (the agent ran it too); keeps the planner's version in
-  # docs/qa/phase1/.agent/, so round 2 can tell what QA changed.
-  - id: check-plan
-    needs: [plan]
-    harness: script
-    profile: dev-read
-    limits: { timeout: 5m }
-    outputs:
-      scenarios: "Number of scenarios"
-      blocking_questions: "Number of blocking questions"
-    prompt: |
-      set -euo pipefail
-      qa="$MYORCH_WORKSPACE/project/qa"; T="$MYORCH_WORKSPACE/docs/qa"
-      node "$qa/bin/check.mjs" plan "$T"
-      node "$qa/bin/check.mjs" keep "$T" > /dev/null
-      node -e 'const p = require(process.argv[1]); const s = p.scenarios || {}, q = p.questions || {};
-        const blocking = (q.blocking || []).length;
-        require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
-          summary: `${p.acceptance_points} acceptance points, ${s.total} scenarios (P0 ${s.p0}, P1 ${s.p1}, P2 ${s.p2}), ${q.total} questions, ${blocking} blocking`,
-          files: [], outputs: {scenarios: s.total, blocking_questions: blocking}}))' "$T/phase1/plan.json"
+      # Not with plan_run: that run's plan is already in phase1/.
+      - id: plan
+        needs: [apply-answers]
+        when: "loop.round == 1 and inputs.plan_run == ''"
+        harness: claude-code
+        profile: dev-read
+        knowledge: false
+        limits: { timeout: 60m, retries: 1 }
+        # upstream's tools for this step (pipeline/steps/plan.yaml; an eval run keeps only file tools) and its one
+        # format repair: the check runs after the agent, a failure gets one more turn in the same session
+        tools: [Read, Grep, Glob, Write, Edit]
+        check:
+          run: node /sandbox/workspace/project/qa/bin/check.mjs plan /sandbox/workspace/docs/qa
+          repair: "{{steps.briefs.outputs.repair}}"
+        prompt: |
+          {{steps.briefs.outputs.plan}}
+
+      # The planner again, in a new session that rebuilds its context from the files (its brief says how): edits the
+      # documents in place for each answer; a question the answer does not settle stays blocking, with the reason.
+      - id: replan
+        needs: [apply-answers]
+        when: "loop.round > 1"
+        harness: claude-code
+        profile: dev-read
+        knowledge: false
+        limits: { timeout: 60m, retries: 1 }
+        tools: [Read, Grep, Glob, Write, Edit]
+        check:
+          run: node /sandbox/workspace/project/qa/bin/check.mjs replan /sandbox/workspace/docs/qa
+          repair: "{{steps.briefs.outputs.repair}}"
+        prompt: |
+          {{steps.briefs.outputs.replan}}
+
+      # The platform's check of the planner's outputs (the agent step ran it too; after answers also that each one is
+      # settled in the documents); keeps the planner's version in docs/qa/phase1/.agent/, so round 2 can tell what QA
+      # changed; and reads the blocking questions for plan-answers from scope.md's 待澄清问题 table.
+      - id: check-plan
+        needs: [plan, replan]
+        harness: script
+        profile: dev-read
+        limits: { timeout: 5m }
+        outputs:
+          scenarios: "Number of scenarios"
+          blocking_questions: "Number of blocking questions"
+          questions: "The blocking questions for plan-answers: [{id, text, blocking, refs, detail, answer}]"
+        prompt: |
+          set -euo pipefail
+          qa="$MYORCH_WORKSPACE/project/qa"; T="$MYORCH_WORKSPACE/docs/qa"
+          step=plan; if [ "{{loop.round}}" -gt 1 ]; then step=replan; fi
+          node "$qa/bin/check.mjs" "$step" "$T"
+          node "$qa/bin/check.mjs" keep "$T" > /dev/null
+          node "$qa/bin/check.mjs" plan-questions "$T" > /tmp/questions.json
+          node -e 'const p = require(process.argv[1]); const s = p.scenarios || {}, q = p.questions || {};
+            const questions = require("/tmp/questions.json");
+            require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+              summary: `${p.acceptance_points} acceptance points, ${s.total} scenarios (P0 ${s.p0}, P1 ${s.p1}, P2 ${s.p2}), ${q.total} questions, ${questions.length} blocking`,
+              files: [], outputs: {scenarios: s.total, blocking_questions: questions.length, questions}}))' "$T/phase1/plan.json"
+
+  # The blocking questions, one by one: whoever has the answer saves it under its question (who and when are kept).
+  # "Update the cases" sends every saved answer back into plan-loop (phase1/answers.json, read by apply-answers), and
+  # the gate asks again about what still blocks; "Done" ends the run with the plan as it is (and writes the same
+  # file). Until then the run is not finished, so Test cases ② cannot start on it. Not in an evaluation replay.
+  # changes.rounds is written as at test-case-verify's pm-answers and limits nothing here: plan-loop's `until` is "true",
+  # so every send-back runs exactly one round and comes back to this gate, as often as someone sends answers back.
+  - id: plan-answers
+    needs: [plan-loop]
+    approval:
+      when: "inputs.replay == '' and steps.check-plan.outputs.blocking_questions > 0"
+      questions: {from: steps.check-plan.outputs.questions, answers: docs/qa/phase1/answers.json}
+      changes: {loop: plan-loop, rounds: 5}
