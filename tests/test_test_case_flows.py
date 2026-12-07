@@ -168,7 +168,7 @@ def test_plan_gate_shape_and_no_gate_in_a_replay():
     f = load_flow(read_flow_file(PLAN, {"ticket": "1"}, PROJECT))
     assert [i.id for i in f.steps] == ["requirement", "replay", "snapshot", "take-over", "briefs", "plan-loop", "plan-answers"]
     loop, gate = item(f, "plan-loop"), item(f, "plan-answers").approval
-    assert isinstance(loop, Loop) and [s.id for s in loop.steps] == ["apply-answers", "plan", "replan", "check-plan"]
+    assert isinstance(loop, Loop) and [s.id for s in loop.steps] == ["apply-answers", "plan", "replan", "revise", "check-plan"]
     assert gate.changes.loop == "plan-loop" and gate.questions.source == "steps.check-plan.outputs.questions"
     assert gate.questions.answers == "docs/qa/phase1/answers.json" and gate.remind_after is None and gate.timeout is None
     # the two planner steps: file tools only, the pack's check with one repair; nothing in the flow can write to Jira

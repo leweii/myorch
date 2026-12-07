@@ -1,0 +1,89 @@
+# The hand-over documents a flow reads before its agents start: the files `docs` names, from <dir>/<ticket key>/ on
+# origin/<branch> of the project repository, copied into docs/handoff/. Which documents a flow may read is decided
+# here, by name, and nowhere else: the code the test-case rounds see leaves <dir>/ out (the pack's qa/bin/code.mjs).
+# A document the ticket does not have yet (an earlier flow has not delivered it) is only reported in the summary and
+# in outputs.missing: the step does not fail, so a flow can run for a ticket the earlier flows never saw.
+#
+#   - use: lib/handoff-read.yaml
+#     id: handoff
+#     if: "project.flows.handoff.dir"
+#     with: {docs: "01-ra-review.md", dir: "{{project.flows.handoff.dir}}", branch: "{{project.flows.handoff.read_from}}",
+#            key: "{{project.jira.key}}"}
+#
+# It works on a throwaway clone in /tmp of its own sandbox (objects borrowed from the shared git mirror) and leaves
+# nothing of the repository in the workspace. The documents and the delivery: lib/handoff-deliver.yaml.
+#
+# Docs: https://leweii.github.io/myorch/workflows/#fragments--handoff-read
+fragment: handoff-read
+description: Copies the ticket's hand-over documents this flow may read from the repository into docs/handoff/
+
+params:
+  docs:   {type: string, required: true}   # space-separated file names in the ticket's folder, e.g. "01-ra-review.md"
+  dir:    {type: string, required: true}   # the project's flows.handoff.dir, e.g. myorch
+  branch: {type: string, default: ""}      # read from origin/<branch> (the project's flows.handoff.read_from); empty: the base branch
+  key:    {type: string, required: true}   # the project's Jira key, put before a bare ticket number (18862 -> MD-18862)
+
+item:
+  harness: script
+  profile: dev-git
+  shared: [git-mirror]
+  limits: { timeout: 10m, retries: 1 }
+  outputs:
+    found: "Number of documents copied into docs/handoff/"
+    missing: "The documents the ticket does not have on that branch yet: [file name]"
+  prompt: |
+    set -euo pipefail
+    export HANDOFF_DOCS="{{params.docs}}" HANDOFF_DIR="{{params.dir}}" HANDOFF_BRANCH="{{params.branch}}" HANDOFF_KEY="{{params.key}}"
+    [ -n "$HANDOFF_BRANCH" ] || HANDOFF_BRANCH="$MYORCH_PROJECT_BASE"
+    auth="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"  # placeholder; see sync-base
+    url="https://github.com/$MYORCH_PROJECT_REPO.git"
+    mirror_dir="$MYORCH_WORKSPACE/shared/git-mirror"; mirror="$mirror_dir/repo.git"
+    tmp=$(mktemp -d); export HANDOFF_GIT="$tmp/git"
+    if [ -d "$mirror_dir" ] && (
+      flock -w 600 9 || exit 1
+      [ -d "$mirror/objects" ] || git -c "http.extraHeader=$auth" clone --quiet --bare "$url" "$mirror"
+      git -c "http.extraHeader=$auth" -C "$mirror" fetch --quiet --prune origin '+refs/heads/*:refs/heads/*'
+    ) 9>"$mirror_dir/.lock"; then
+      git -c "http.extraHeader=$auth" clone --quiet --bare --reference "$mirror" --single-branch --branch "$HANDOFF_BRANCH" "$url" "$HANDOFF_GIT"
+    else
+      echo "git mirror unavailable, cloning from GitHub" >&2
+      git -c "http.extraHeader=$auth" clone --quiet --bare --single-branch --branch "$HANDOFF_BRANCH" "$url" "$HANDOFF_GIT"
+    fi
+    python3 - <<'PY'
+    import json, os, re, subprocess, sys
+    ws, git_dir = os.environ["MYORCH_WORKSPACE"], os.environ["HANDOFF_GIT"]
+    prefix, folder, branch = os.environ["HANDOFF_KEY"], os.environ["HANDOFF_DIR"], os.environ["HANDOFF_BRANCH"]
+    ticket = os.environ.get("MYORCH_INPUT_TICKET", "").strip()
+    key = (ticket if "-" in ticket else f"{prefix}-{ticket}").upper()
+    if not re.fullmatch(r"[A-Z][A-Z0-9]*-[0-9]+", key):
+        sys.exit(f"no ticket to read hand-over documents for (ticket input {ticket!r})")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,62}", folder):
+        sys.exit(f"unexpected hand-over directory {folder!r}")
+    docs = os.environ["HANDOFF_DOCS"].split()
+    bad = [d for d in docs if not re.fullmatch(r"[0-9]{2}-[a-z0-9-]+\.md", d)]
+    if not docs or bad:
+        sys.exit(f"hand-over document names are NN-name.md: {' '.join(bad) or '(none given)'}")
+    out = os.path.join(ws, "docs", "handoff")
+    os.makedirs(out, exist_ok=True)
+    head = subprocess.run(["git", "--git-dir", git_dir, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    found, missing = [], []
+    for name in docs:
+        dest = os.path.join(out, name)
+        if os.path.exists(dest):
+            os.remove(dest)  # what an earlier attempt copied: only what the branch has now
+        r = subprocess.run(["git", "--git-dir", git_dir, "show", f"{head}:{folder}/{key}/{name}"], capture_output=True)
+        if r.returncode != 0:
+            missing.append(name)
+            continue
+        open(dest, "wb").write(r.stdout)
+        found.append(name)
+    where = f"{folder}/{key}/ on {branch} ({head[:12]})"
+    summary = (f"{key}: copied {', '.join(found)} from {where} into docs/handoff/" if found else f"{key}: nothing to copy from {where}")
+    if missing:
+        summary += f"; {key} has no {', '.join(missing)} yet (the flow that delivers it has not run, or its document is not merged into {branch}): continuing without it"
+    json.dump({"status": "ok", "summary": summary, "files": [f"docs/handoff/{n}" for n in found],
+               "outputs": {"found": len(found), "missing": missing}},
+              open(os.path.join(os.environ.get("MYORCH_OUT_DIR", "/sandbox/out"), "manifest.json"), "w"), ensure_ascii=False)
+    print(summary)
+    PY
+    rm -rf "$tmp"

@@ -1,11 +1,17 @@
 # Test cases, round 1: from a ticket's requirement and the code QA runs without the ticket, write test cases
 # (scope, plan, open questions) before the implementation is known, so round 2 (test-case-verify) can check the
-# plan against the implementation independently. Reads Jira and the repository; writes nothing outside the run.
+# plan against the implementation independently. Reads Jira and the repository. Writes nothing outside the run,
+# except, for a project with hand-over documents (flows.handoff), the approved cases (below).
 #
 # A plan with blocking questions stops at the plan-answers gate: each question is answered on its own card (a
 # reading A / B, "采用 plan 默认", or free text), and the saved answers go back into plan-loop, where replan updates
 # scope.md, plan.md and plan.json with them. The run ends when no question blocks any more, or when someone finishes
 # the gate with the plan as it is. A plan without blocking questions never stops there.
+#
+# With flows.handoff (cookbook): the run first reads the ticket's 01-ra-review.md from the repository (a note when it
+# has none), and ends at cases-review, where QA approves the cases or sends change requests back into plan-loop
+# (revise). Approved, they are delivered as <dir>/<ticket key>/02-test-cases.md: merged into develop, and a PR with
+# only that file into the base, which a person merges (lib/handoff-deliver.yaml).
 #
 #   uv run myorch run flows/test-case-plan.yaml --project cookbook -i ticket=18862
 #   uv run myorch run flows/test-case-plan.yaml --project cookbook -i plan_run=test-case-plan-1a2b3c4d
@@ -88,6 +94,16 @@ steps:
       cp -r "$src/input" "$T/input"; cp "$src/replay.json" "$T/replay/r1.json"
       printf '{"status":"ok","summary":"replay: round 1 of the snapshot %s","files":[]}' "$key" > /sandbox/out/manifest.json
 
+  # The ticket's RA review (01-ra-review.md) when the project keeps hand-over documents: from the repository's
+  # <dir>/<ticket key>/ on the branch the project reads them from, into docs/handoff/. Missing only gives a note.
+  # Never 03 or 04: the cases are written without having seen the implementation. Not in an evaluation replay.
+  - use: lib/handoff-read.yaml
+    id: handoff
+    if: "project.flows.handoff.dir"
+    when: "inputs.replay == ''"
+    with: {docs: "01-ra-review.md", dir: "{{project.flows.handoff.dir}}", branch: "{{project.flows.handoff.read_from}}",
+           key: "{{project.jira.key}}"}
+
   # Round 1 code: develop without the ticket, as a plain folder (code/pre). repo/ is emptied: the agents of this
   # run never see a git history that could already hold the implementation.
   - use: lib/qa-code.yaml
@@ -127,24 +143,27 @@ steps:
       find "$MYORCH_WORKSPACE/repo" -mindepth 1 -delete 2>/dev/null || true
       printf '{"status":"ok","summary":"the round-1 plan of %s from {{inputs.plan_run}}","files":[],"outputs":{"ticket":"%s"}}' "$ticket" "$ticket" > /sandbox/out/manifest.json
 
-  # The briefs of the agent steps, rendered with the run's values (project/qa/steps/*.md).
+  # The briefs of the agent steps, rendered with the run's values (project/qa/steps/*.md). revise only when the pack
+  # has its brief (an empty one otherwise: only cases-review sends a run there).
   - id: briefs
-    needs: [snapshot, take-over]
+    needs: [snapshot, take-over, handoff]
     harness: script
     profile: dev-read
     limits: { timeout: 5m }
     outputs:
       plan: "The plan step's brief"
       replan: "The brief of the update with the answers"
+      revise: "The brief of the update with QA's change requests"
       repair: "The prompt of the one format repair"
     prompt: |
       set -euo pipefail
-      node "$MYORCH_WORKSPACE/project/qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" plan replan repair > /tmp/briefs.json
-      node -e 'const b = require("/tmp/briefs.json"); require("fs").writeFileSync("/sandbox/out/manifest.json",
-        JSON.stringify({status: "ok", summary: "briefs rendered: plan, replan, repair", files: [], outputs: b}))'
+      qa="$MYORCH_WORKSPACE/project/qa"; revise=""; [ ! -f "$qa/steps/revise.md" ] || revise=revise
+      node "$qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" plan replan $revise repair > /tmp/briefs.json
+      node -e 'const b = {revise: "", ...require("/tmp/briefs.json")}; require("fs").writeFileSync("/sandbox/out/manifest.json",
+        JSON.stringify({status: "ok", summary: `briefs rendered: ${Object.keys(b).filter(k => b[k]).join(", ")}`, files: [], outputs: b}))'
 
-  # The plan. One round, plus one more each time plan-answers sends answers back: then apply-answers and replan run
-  # instead of plan.
+  # The plan. One round, plus one more each time plan-answers sends answers back (then apply-answers and replan run
+  # instead of plan) or cases-review sends change requests back (then apply-answers and revise).
   - loop: plan-loop
     needs: [briefs]
     max_rounds: 1
@@ -152,19 +171,30 @@ steps:
     steps:
       # Sent back with answers: the answers as the sheet replan reads (phase1/answers.md: what "A" or "采用 plan 默认"
       # means for each question), and a copy of the documents as they were in phase1/rerun/plan-r<round-1>/.
+      # Sent back by cases-review instead (the platform wrote its change requests to docs/review/round-<round>/
+      # approver.json): every request so far as the sheet revise reads (phase1/review.md), and the same copy.
       - id: apply-answers
         when: "loop.round > 1"
         harness: script
         profile: dev-read
         limits: { timeout: 5m }
         outputs:
-          answers: "Number of answers"
+          answers: "Number of answers (plan-answers) or change requests (cases-review)"
+          kind: "answers: plan-answers sent the run back; review: cases-review did"
         prompt: |
           set -euo pipefail
-          node "$MYORCH_WORKSPACE/project/qa/bin/pm-answers.mjs" "$MYORCH_WORKSPACE/docs/qa" "{{loop.round}}" plan > /tmp/answers.json
+          qa="$MYORCH_WORKSPACE/project/qa"; T="$MYORCH_WORKSPACE/docs/qa"
+          if [ -f "$MYORCH_WORKSPACE/docs/review/round-{{loop.round}}/approver.json" ]; then
+            node "$qa/bin/pm-answers.mjs" "$T" "{{loop.round}}" review > /tmp/answers.json
+            node -e 'const a = require("/tmp/answers.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+              summary: `${a.requests} change request(s) from cases-review in phase1/review.md (${a.new} new); the documents before the update in ${a.archived}`,
+              files: [], outputs: {answers: a.requests, kind: "review"}}))'
+            exit 0
+          fi
+          node "$qa/bin/pm-answers.mjs" "$T" "{{loop.round}}" plan > /tmp/answers.json
           node -e 'const a = require("/tmp/answers.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
             summary: `${a.answers} answer(s) in phase1/answers.md (${a.options} a reading, ${a.defaults} the plan default, ${a.no_default} a default the plan does not have${a.settled ? `, ${a.settled} applied in an earlier update` : ""}); the documents before the update in ${a.archived}`,
-            files: [], outputs: {answers: a.answers}}))'
+            files: [], outputs: {answers: a.answers, kind: "answers"}}))'
 
       # Not with plan_run: that run's plan is already in phase1/.
       - id: plan
@@ -187,7 +217,7 @@ steps:
       # documents in place for each answer; a question the answer does not settle stays blocking, with the reason.
       - id: replan
         needs: [apply-answers]
-        when: "loop.round > 1"
+        when: "loop.round > 1 and steps.apply-answers.outputs.kind != 'review'"
         harness: claude-code
         profile: dev-read
         knowledge: false
@@ -199,11 +229,26 @@ steps:
         prompt: |
           {{steps.briefs.outputs.replan}}
 
+      # The same, for QA's change requests at cases-review: edits the cases as asked, keeps the ids, logs each request.
+      - id: revise
+        needs: [apply-answers]
+        when: "loop.round > 1 and steps.apply-answers.outputs.kind == 'review'"
+        harness: claude-code
+        profile: dev-read
+        knowledge: false
+        limits: { timeout: 60m, retries: 1 }
+        tools: [Read, Grep, Glob, Write, Edit]
+        check:
+          run: node /sandbox/workspace/project/qa/bin/check.mjs revise /sandbox/workspace/docs/qa
+          repair: "{{steps.briefs.outputs.repair}}"
+        prompt: |
+          {{steps.briefs.outputs.revise}}
+
       # The platform's check of the planner's outputs (the agent step ran it too; after answers also that each one is
       # settled in the documents); keeps the planner's version in docs/qa/phase1/.agent/, so round 2 can tell what QA
       # changed; and reads the blocking questions for plan-answers from scope.md's 待澄清问题 table.
       - id: check-plan
-        needs: [plan, replan]
+        needs: [plan, replan, revise]
         harness: script
         profile: dev-read
         limits: { timeout: 5m }
@@ -215,6 +260,7 @@ steps:
           set -euo pipefail
           qa="$MYORCH_WORKSPACE/project/qa"; T="$MYORCH_WORKSPACE/docs/qa"
           step=plan; if [ "{{loop.round}}" -gt 1 ]; then step=replan; fi
+          [ ! -f "$MYORCH_WORKSPACE/docs/review/round-{{loop.round}}/approver.json" ] || step=revise
           node "$qa/bin/check.mjs" "$step" "$T"
           node "$qa/bin/check.mjs" keep "$T" > /dev/null
           node "$qa/bin/check.mjs" plan-questions "$T" > /tmp/questions.json
@@ -236,3 +282,53 @@ steps:
       when: "inputs.replay == '' and steps.check-plan.outputs.blocking_questions > 0"
       questions: {from: steps.check-plan.outputs.questions, answers: docs/qa/phase1/answers.json}
       changes: {loop: plan-loop, rounds: 5}
+
+  # With hand-over documents (project.flows.handoff.dir), the run ends with QA's review of the cases and delivers them as
+  # <dir>/<ticket key>/02-test-cases.md. Not in an evaluation replay: a replay delivers nothing.
+  # The document as it will be delivered, made by the pack from phase1/ (qa/bin/handoff.mjs).
+  - id: cases-doc
+    if: "project.flows.handoff.dir"
+    needs: [plan-answers]
+    when: "inputs.replay == ''"
+    harness: script
+    profile: dev-read
+    limits: { timeout: 5m }
+    prompt: |
+      set -euo pipefail
+      node "$MYORCH_WORKSPACE/project/qa/bin/handoff.mjs" cases "$MYORCH_WORKSPACE" "$MYORCH_RUN_ID" docs/handoff/out/02-test-cases.md > /tmp/doc.json
+      node -e 'const d = require("/tmp/doc.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
+        summary: `docs/handoff/out/02-test-cases.md: ${d.scenarios} scenario(s), ${d.unconfirmed} default expectation(s) still unconfirmed, ${d.answers} answer(s)`,
+        files: ["docs/handoff/out/02-test-cases.md"]}))'
+
+  # Host action: lines that look like secrets go (knowledge.SECRET_RULES), before the gate, so the digest QA approves is
+  # that of the file that leaves.
+  - id: cases-redact
+    if: "project.flows.handoff.dir"
+    action: takeaway-redact
+    needs: [cases-doc]
+    when: "inputs.replay == ''"
+    args: {files: docs/handoff/out/02-test-cases.md}
+    limits: { timeout: 2m }
+
+  # QA reviews the cases (docs/handoff/out/02-test-cases.md, or scope.md and plan.md in docs/qa/phase1/). Approve: the
+  # document is delivered. Request changes: QA's words go back into plan-loop, revise edits the cases, the questions
+  # gate asks again if anything blocks, and this gate opens again with the new document. Reject: nothing is delivered.
+  - id: cases-review
+    if: "project.flows.handoff.dir"
+    needs: [cases-redact]
+    approval:
+      when: "inputs.replay == ''"
+      subject: "{{steps.cases-redact.outputs.digest}}"
+      changes: {loop: plan-loop, rounds: 5}
+      remind_after: 24h
+
+  # The approved document onto its own branch, the PR into the base for a person, and the merge into develop.
+  - use: lib/handoff-deliver.yaml
+    id: deliver-cases
+    if: "project.flows.handoff.dir"
+    needs: [cases-review]
+    when: "inputs.replay == ''"
+    with: {doc: 02-test-cases, title: "02 test cases", source: docs/handoff/out/02-test-cases.md,
+           approved: "{{approvals.cases-review.subject}}", approved_by: "{{approvals.cases-review.approvers}}",
+           dir: "{{project.flows.handoff.dir}}", key: "{{project.jira.key}}",
+           merge_into: "{{project.flows.handoff.merge_into}}", open_pr: "{{project.flows.handoff.open_pr}}"}

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 
+import hashlib
 import json
 import os
 import subprocess
@@ -318,11 +319,13 @@ class ActionRunner:
     def takeaway_redact(self, key: StepKey, args: dict[str, str]) -> tuple[str, dict[str, Any]]:
         """Before what an agent wrote leaves the sandbox (development commits it to the repository):
         replace lines that look like secrets (knowledge.SECRET_RULES, the one list). Fails when none of
-        the files has content, so the commit that depends on outputs.files does not run."""
+        the files has content, so the commit that depends on outputs.files does not run. outputs.digest is
+        "sha256:<hex>" of the files' contents after it, in order (one file: its sha256), so a gate can bind
+        to exactly what leaves (test-case-plan's cases-review, lib/handoff-deliver.yaml)."""
         from myorch.knowledge import redact_text
 
         files = [self._workspace_path(f, "takeaway-redact") for f in args.get("files", "").split()]
-        kept, redacted = [], 0
+        kept, redacted, digest = [], 0, hashlib.sha256()
         for rel in files:
             text = self.store.read_file(f"{run_dir(key.run_id)}/{rel}")
             if not text or not text.strip():
@@ -332,10 +335,11 @@ class ActionRunner:
                 self.store.write_run_file(key.run_id, rel, clean)
             kept.append(rel)
             redacted += n
+            digest.update(clean.encode("utf-8"))
         if not kept:
             raise ActionError(f"no content: {' '.join(files) or '(no files given)'}")
         return (f"checked {len(kept)} file(s)" + (f", removed {redacted} line(s) that look like secrets" if redacted else ", nothing that looks like a secret"),
-                {"files": len(kept), "redacted": redacted})
+                {"files": len(kept), "redacted": redacted, "digest": f"sha256:{digest.hexdigest()}"})
 
     def takeaways_learned(self, key: StepKey, project: str, args: dict[str, str]) -> tuple[str, dict[str, Any]]:
         """learn took in the takeaways listed in docs/learn/takeaways.json (its collect step): record their

@@ -97,6 +97,7 @@ The final authority for the fields is the `Project` model in `src/myorch/project
 | `policy` | | Name of the policy file in the project pack. Used when a profile says `policy: project` |
 | `shared` | | Read-write directories (caches) shared across runs and mounted in every step, e.g. `[gradle]` → `/sandbox/workspace/shared/gradle`. The data is in `shared/<project>/gradle` on the volume |
 | `flows.development` | | How the shared development flow runs: `reviewers`, `max_rounds`, `security`, `on_exhausted`, `takeaway`, `incident`, `open_pr`, `merge_into`, `auto_publish`. See "Project settings for the shared flows" |
+| `flows.handoff` | | Hand-over documents between flows, in the project repository: `dir`, `read_from`, `merge_into`, `open_pr`. Off unless `dir` is set. See "Hand-over documents (flows.handoff)" |
 | `approvers` | | People who can approve changes in this project. The number of approvers that development's risk verdict asks for is capped at the size of this list. Empty means no cap |
 | `review` | | Only one value, `local` (default): no pull request is opened and nothing is merged before approval (the run's branch is pushed as work goes on). Can be left out |
 | `allow` | | Reserved field (GitHub accounts that can command myorch). No code uses it now |
@@ -158,6 +159,19 @@ Flows are shared by all projects. The project decides their shape. `flows.develo
 | `open_pr` | `false` | | After approval, `deliver` also opens the pull request with the project's GitHub provider (or reuses the branch's open one) and outputs `pr_url`. The console shows it in the run's conversation, and Slack and the run list show it too. The provider needs `POST /repos/<repo>/pulls` (`myorch project github-profile` allows it). Off: people open the PR themselves. myorch never merges the PR |
 | `merge_into` | empty | a branch that is not the base and not `master` | After approval, `deliver` merges the run's branch into this branch (cookbook: `develop`, the shared test branch) with `POST /repos/<repo>/merges`; the generated GitHub profile allows that only when this is set. The PR into the base stays open: merging into `master` is always a person's job. Empty: nothing is merged |
 | `auto_publish` | `false` | | **No human approval.** `human-review` is skipped, whoever started the run, and `deliver` pushes the reviewed commit (the one `risk-rules` fixed) to the run's branch and then to the base branch, fast-forward only. If the base moved or is protected the step fails and nothing is published. Risk rules are still computed and shown, they just do not gate. Meant for a repository where the owner wants every change live (blog). The provider token needs push access to the base branch |
+
+### Hand-over documents (flows.handoff)
+
+A flow can leave a document for the flows after it, and read the ones before it, in the project repository: one file per flow and ticket, `<dir>/<KEY>-<n>/<NN>-<name>.md` (e.g. `myorch/MD-18862/02-test-cases.md`). `flows.handoff` (`Handoff` in `src/myorch/project.py`) turns this on; for now test-case-plan reads `01-ra-review.md` and delivers `02-test-cases.md`, see [test-case-plan](../flows/test-case-plan.md#hand-over-documents).
+
+| Field | Default | Range | Effect |
+|---|---|---|---|
+| `dir` | empty | one top-level directory name | Where the documents live. Empty: no flow reads or delivers any, and their steps do not exist |
+| `read_from` | empty | a branch | Where the read step looks. Empty: the base branch. cookbook: `develop`, where the documents arrive first |
+| `merge_into` | empty | a branch that is not the base and not `master` | After approval the document's commit is merged into this branch at once with `POST /repos/<repo>/merges` (the generated GitHub profile allows it). Empty: nothing is merged |
+| `open_pr` | `true` | | Opens (or reuses) the PR of the document's branch to the base branch. A person merges it |
+
+A document's branch is `<dir>-docs/<n>-<NN>-<name>`, its commit subject and PR title `<dir> docs <n>: <title>`: the ticket's number without the Jira key, so a flow that finds a ticket's implementation by its key (test-case-verify) never takes a document for it. The branch changes nothing but that one file.
 
 - Templates can set these. The project overrides the template (`project.yaml` is deep-merged).
 - Flows pass `{{project.flows.development.x}}` to fragment parameters (passed with its type, see [8. Flow syntax · Fragments](08-flow-syntax.md#fragments-use)), and use expressions such as `if: "project.flows.development.takeaway"` to decide whether some steps and inputs exist (see [8. Flow syntax · Per-project trimming](08-flow-syntax.md#per-project-trimming-if)).
