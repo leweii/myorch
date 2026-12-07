@@ -21,7 +21,7 @@ params:
   docs:   {type: string, required: true}   # space-separated file names in the ticket's folder, e.g. "01-ra-review.md"
   dir:    {type: string, required: true}   # the project's flows.handoff.dir, e.g. myorch
   branch: {type: string, default: ""}      # read from origin/<branch> (the project's flows.handoff.read_from); empty: the base branch
-  key:    {type: string, required: true}   # the project's Jira key, put before a bare ticket number (18862 -> MD-18862)
+  key:    {type: string, required: true}   # the project's Jira key, put before a bare ticket number (18862 -> MD-18862); a full key must have it
 
 item:
   harness: script
@@ -57,6 +57,8 @@ item:
     key = (ticket if "-" in ticket else f"{prefix}-{ticket}").upper()
     if not re.fullmatch(r"[A-Z][A-Z0-9]*-[0-9]+", key):
         sys.exit(f"no ticket to read hand-over documents for (ticket input {ticket!r})")
+    if key.split("-", 1)[0] != prefix.strip().upper():
+        sys.exit(f"{key} is not a {prefix} ticket (the project's Jira key): not reading hand-over documents for it")
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,62}", folder):
         sys.exit(f"unexpected hand-over directory {folder!r}")
     docs = os.environ["HANDOFF_DOCS"].split()

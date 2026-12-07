@@ -15,28 +15,39 @@
 #            merge_into: "{{project.flows.handoff.merge_into}}", open_pr: "{{project.flows.handoff.open_pr}}"}
 #
 # It refuses to deliver anything but the approved document: the source's sha256 must be the approved digest, and the
-# document needs a line that is not one of the redaction's notes. The branch is <dir>-docs/<number>-<doc> (from the
-# base, or the same branch again when an earlier run of the flow made it), with one commit titled
-# "<dir> docs <number>: <title>". The ticket key (MD-18862) is in none of them, only in the path and the PR's body: the
-# test-case rounds find a ticket's implementation by the key in PR titles, branch names and commit subjects, and a
-# document is not one. Before pushing it checks that the branch changes only that one file against the base.
-# With open_pr it opens (or reuses) the PR into the base; a person merges it, myorch never does. With merge_into
-# (develop) it then merges the branch into that branch with GitHub's merges API, as development's deliver does; a
-# conflict fails the step (on_failed: ask) with nothing merged. Each part is idempotent: no change commits nothing,
-# the push is the same commit again, the open PR is reused, a merge already there is a 204.
+# document needs a line that is not one of the redaction's notes. The branch is <dir>-docs/<number>-<doc>, with one
+# commit titled "<dir> docs <number>: <title>". The ticket key (MD-18862) is in none of them, only in the path and the
+# PR's body: the test-case rounds find a ticket's implementation by the key in PR titles, branch names and commit
+# subjects, and a document is not one; the ticket's prefix must be the project's Jira key.
+#
+# A new branch starts at the merge base of the base and merge_into (master and develop), not at the base's tip: master
+# often has commits develop does not have yet, and merging a branch made from master's tip into develop would carry
+# them along. Before anything is pushed, every commit the branch has that the base lacks, and every one merge_into
+# lacks, must change that one file and nothing else (no merges); else the step fails with nothing pushed. An earlier
+# run's branch is continued under the same rule.
+#
+# Then, in this order: push the branch; with merge_into (develop), merge it into that branch with GitHub's merges API,
+# as development's deliver does; with open_pr, open (or reuse) the PR into the base, which a person merges, myorch
+# never does. When the merge call fails, merge_into is fetched again: when it has the commit after all (GitHub merged,
+# the answer got lost) the step carries on; when that cannot be told, it stops with the branch left as it is; else (a
+# conflict is a 409) the branch is put back as it was (removed when this step made it, never over someone else's push)
+# and no PR is opened. When opening the PR fails after the merge, merge_into has the document and a retry opens the PR.
+# The PR says only what happened. Each part is idempotent: no change commits nothing, the push is the same commit
+# again, a commit or document merge_into already has is not merged again, the open PR is reused. A document already on
+# both the base and merge_into as approved is not delivered again.
 #
 # Docs: https://leweii.github.io/myorch/workflows/#fragments--handoff-deliver
 fragment: handoff-deliver
-description: After approval, commits one hand-over document on its own branch, opens its PR into the base and merges it into merge_into
+description: After approval, commits one hand-over document on its own branch, merges it into merge_into and opens its PR into the base
 
 params:
   doc:         {type: string, required: true}   # NN-name: the file <dir>/<ticket key>/<doc>.md, e.g. 02-test-cases
   title:       {type: string, required: true}   # how the PR and the commit name it, e.g. "02 test cases"
   source:      {type: string, required: true}   # the document in the workspace, e.g. docs/handoff/out/02-test-cases.md
   approved:    {type: string, required: true}   # the approved digest, "sha256:<hex>" of source
-  approved_by: {type: string, default: ""}      # who approved (written into the PR and the commit)
+  approved_by: {type: string, default: ""}      # who approved: the gate's approvers list (written into the PR and the commit)
   dir:         {type: string, required: true}   # the project's flows.handoff.dir, e.g. myorch
-  key:         {type: string, required: true}   # the project's Jira key, put before a bare ticket number
+  key:         {type: string, required: true}   # the project's Jira key: a bare ticket number gets it, a full key must have it
   merge_into:  {type: string, default: ""}      # merge the branch into this branch (never the base, never master)
   open_pr:     {type: bool, default: true}      # open (or reuse) the PR into the base and output pr_url
 
@@ -48,12 +59,18 @@ item:
   limits: { timeout: 15m, retries: 1 }
   outputs:
     handoff: "What was delivered: {ticket, path, branch, commit, title, pr_url, merged_into: {branch, commit} or null}"
-    pr_url: "The document's pull request into the base (empty without open_pr)"
+    pr_url: "The document's pull request into the base (empty without open_pr, or when the base already has it)"
   prompt: |
     set -euo pipefail
     export HANDOFF_DOC="{{params.doc}}" HANDOFF_TITLE="{{params.title}}" HANDOFF_SOURCE="{{params.source}}"
-    export HANDOFF_APPROVED="{{params.approved}}" HANDOFF_APPROVED_BY="{{params.approved_by}}" HANDOFF_DIR="{{params.dir}}"
+    export HANDOFF_APPROVED="{{params.approved}}" HANDOFF_DIR="{{params.dir}}"
     export HANDOFF_KEY="{{params.key}}" HANDOFF_MERGE_INTO="{{params.merge_into}}" HANDOFF_OPEN_PR="{{params.open_pr}}"
+    # People's names: never expanded by the shell (a quoted here-document; the list renders on one line).
+    HANDOFF_APPROVED_BY=$(cat <<'MYORCH_APPROVED_BY'
+    {{params.approved_by}}
+    MYORCH_APPROVED_BY
+    )
+    export HANDOFF_APPROVED_BY
     # Merging into the base branch (master) is always a person's job: refuse before anything is pushed.
     if [ -n "$HANDOFF_MERGE_INTO" ] && { [ "$HANDOFF_MERGE_INTO" = "$MYORCH_PROJECT_BASE" ] || [ "$HANDOFF_MERGE_INTO" = master ]; }; then
       echo "merge_into is ${HANDOFF_MERGE_INTO}: myorch never merges into the base branch or master. Not pushing." >&2
@@ -85,13 +102,20 @@ item:
         r = subprocess.run(["git", "--git-dir", git_dir, *args], input=input, capture_output=True, text=True, encoding="utf-8",
                            env={**env, **(extra or {})})
         if r.returncode != 0:
-            sys.exit(f"git {args[0]} failed: {r.stderr.strip()[-600:]}")
+            sys.exit(f"git {args[0]} failed: {r.stderr.strip()[-600:]}. Nothing was pushed.")
         return r.stdout.strip()
 
+    def rev(spec):
+        return subprocess.run(["git", "--git-dir", git_dir, "rev-parse", "--verify", "--quiet", spec],
+                              capture_output=True, text=True).stdout.strip()
+
     ticket = env.get("MYORCH_INPUT_TICKET", "").strip()
-    key = (ticket if "-" in ticket else f"{env['HANDOFF_KEY']}-{ticket}").upper()
+    prefix = env["HANDOFF_KEY"].strip().upper()
+    key = (ticket if "-" in ticket else f"{prefix}-{ticket}").upper()
     if not re.fullmatch(r"[A-Z][A-Z0-9]*-[0-9]+", key):
         sys.exit(f"no ticket to deliver a hand-over document for (ticket input {ticket!r})")
+    if key.split("-", 1)[0] != prefix:
+        sys.exit(f"{key} is not a {prefix} ticket (the project's Jira key): not delivering a hand-over document for it")
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,62}", folder) or not re.fullmatch(r"[0-9]{2}-[a-z0-9-]+", doc):
         sys.exit(f"unexpected hand-over directory or document name: {folder!r}, {doc!r}")
     number = key.split("-", 1)[1]
@@ -115,22 +139,36 @@ item:
     redacted = re.compile(r"^\(this line looked like a .* and was removed\)$")
     if not any(line.strip() and not redacted.match(line.strip()) for line in data.decode("utf-8").splitlines()):
         sys.exit(f"{env['HANDOFF_SOURCE']} has no content left after the lines that look like secrets were removed: not delivering it")
+    raw = env["HANDOFF_APPROVED_BY"].strip()
     try:
-        approvers = ast.literal_eval(env["HANDOFF_APPROVED_BY"]) if env["HANDOFF_APPROVED_BY"].startswith("[") else env["HANDOFF_APPROVED_BY"]
+        approvers = ast.literal_eval(raw) if raw.startswith("[") else raw
     except (ValueError, SyntaxError):
-        approvers = env["HANDOFF_APPROVED_BY"]
-    approvers = ", ".join(approvers) if isinstance(approvers, (list, tuple)) else str(approvers)
+        approvers = raw
+    names = approvers if isinstance(approvers, (list, tuple)) else [approvers] if approvers else []
+    # Into the commit and the PR as plain text: only what account names are made of.
+    approvers = ", ".join(n for n in (re.sub(r"[^A-Za-z0-9._@+-]", "", str(n))[:64] for n in names) if n)
 
-    # The same branch again when an earlier run made it (no second copy of the file on develop to conflict with),
-    # else a new one from the base.
-    remote = subprocess.run(["git", "--git-dir", git_dir, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}" + "^{commit}"],
-                            capture_output=True, text=True).stdout.strip()
     base_sha = git("rev-parse", f"refs/heads/{base}" + "^{commit}")
-    parent = remote or base_sha
+    into_sha = git("rev-parse", f"refs/heads/{into}" + "^{commit}") if into else ""
+    blob = git("hash-object", "-w", "--no-filters", "--", src)
+    on_base = rev(f"{base_sha}:{path}") == blob
+    on_into = bool(into) and rev(f"{into_sha}:{path}") == blob
+    out = os.path.join(env.get("MYORCH_OUT_DIR", "/sandbox/out"), "manifest.json")
+    if on_base and (on_into or not into):
+        summary = f"{path} is already on {base}" + (f" and {into}" if into else "") + " as approved: nothing to deliver"
+        json.dump({"status": "ok", "summary": summary, "files": [], "outputs": {"handoff": {
+            "ticket": key, "path": path, "branch": "", "commit": base_sha, "title": subject, "pr_url": "", "merged_into": None}, "pr_url": ""}},
+            open(out, "w"), ensure_ascii=False)
+        print(summary)
+        sys.exit(0)
+
+    # The same branch again when an earlier run made it (no second copy of the file on develop to conflict with), else
+    # a new one from where the base and merge_into last met.
+    remote = rev(f"refs/heads/{branch}" + "^{commit}")
+    parent = remote or (git("merge-base", base_sha, into_sha) if into else base_sha)
     index = os.path.join(os.path.dirname(git_dir), "index")
     idx = {"GIT_INDEX_FILE": index}
     git("read-tree", parent, extra=idx)
-    blob = git("hash-object", "-w", "--no-filters", "--", src)
     git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", extra=idx)
     tree = git("write-tree", extra=idx)
     commit = parent
@@ -139,70 +177,122 @@ item:
         who.update({"GIT_COMMITTER_NAME": who["GIT_AUTHOR_NAME"], "GIT_COMMITTER_EMAIL": who["GIT_AUTHOR_EMAIL"]})
         body = f"{subject}\n\nApproved by {approvers or 'the approval gate'}.\n\nmyorch-run: {run_id} step: {step}\n"
         commit = git("commit-tree", tree, "-p", parent, "-F", "-", input=body, extra=who)
-    out = os.path.join(env.get("MYORCH_OUT_DIR", "/sandbox/out"), "manifest.json")
-    # Only that one file may differ from the base.
-    point = git("merge-base", base_sha, commit)
-    changed = [f for f in git("diff", "--name-only", "--no-renames", point, commit).splitlines() if f]
-    on_base = subprocess.run(["git", "--git-dir", git_dir, "rev-parse", "--verify", "--quiet", f"{base_sha}:{path}"],
-                             capture_output=True, text=True).stdout.strip()
-    if not changed and on_base == blob:
-        summary = f"{path} is already on {base} as approved: nothing to deliver"
-        json.dump({"status": "ok", "summary": summary, "files": [], "outputs": {"handoff": {
-            "ticket": key, "path": path, "branch": "", "commit": base_sha, "title": subject, "pr_url": "", "merged_into": None}, "pr_url": ""}},
-            open(out, "w"), ensure_ascii=False)
-        print(summary)
-        sys.exit(0)
-    if changed != [path]:
-        sys.exit(f"{branch} would change {', '.join(changed) or 'nothing'} against {base}, not only {path}. Not pushing.")
+
+    # What merging the branch brings into the base or merge_into is its commits that branch lacks: each one must be a
+    # plain commit that changes that one file only.
+    def beyond(target_sha):
+        for c in git("rev-list", f"{target_sha}..{commit}").split():
+            parents = git("rev-list", "--parents", "-n", "1", c).split()[1:]
+            if len(parents) != 1:
+                return f"{c[:12]} is a merge commit"
+            other = [f for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", parents[0], c).splitlines()
+                     if f and f != path]
+            if other:
+                return f"{c[:12]} changes {', '.join(other[:5])}"
+        return ""
+    for target, sha in ((base, base_sha), (into, into_sha)):
+        why = target and beyond(sha)
+        if why:
+            sys.exit(f"{branch} would bring more than {path} into {target} ({why}). Nothing was pushed, merged or opened. "
+                     f"Look at {branch} on GitHub (delete it if it is an old one), then retry, or stop.")
+
     auth = ["-c", f"http.extraHeader={env['HANDOFF_AUTH']}"]
     r = subprocess.run(["git", *auth, "--git-dir", git_dir, "push", "--quiet", "origin", f"{commit}:refs/heads/{branch}"],
                        capture_output=True, text=True)
     if r.returncode != 0:
-        sys.exit(f"could not push {branch} (it moved since this step fetched it, or the token cannot push there): {r.stderr.strip()[-300:]}")
+        sys.exit(f"could not push {branch} (it moved since this step fetched it, or the token cannot push there): {r.stderr.strip()[-300:]}. "
+                 "Nothing was merged or opened.")
+
+    def put_back():
+        """The branch as it was before this step: removed when this step made it. Never over someone else's push."""
+        if remote == commit:
+            return (f"{branch} was already at {commit[:12]} when this step started (an earlier attempt or run pushed it) "
+                    "and is left as it is")
+        r = subprocess.run(["git", *auth, "--git-dir", git_dir, "push", "--quiet", f"--force-with-lease=refs/heads/{branch}:{commit}",
+                            "origin", f"{remote}:refs/heads/{branch}" if remote else f":refs/heads/{branch}"], capture_output=True, text=True)
+        if r.returncode == 0:
+            return f"{branch} was put back as it was" if remote else f"{branch} was removed again"
+        if "stale info" in r.stderr:
+            return (f"{branch} was left alone: someone pushed to it after this step did. Look at what is on it on GitHub "
+                    "before you retry or delete anything")
+        return (f"{branch} is still on GitHub at {commit[:12]}, this step's commit (putting it back failed: {r.stderr.strip()[-200:]}); "
+                "delete it by hand if nobody else uses it")
 
     def gh(*args, body=None):
         return subprocess.run(["gh", "api", *args] + (["--input", "-"] if body is not None else []),
                               input=None if body is None else json.dumps(body), capture_output=True, text=True, encoding="utf-8")
 
+    def has(c, ref):
+        return subprocess.run(["git", "--git-dir", git_dir, "merge-base", "--is-ancestor", c, ref], capture_output=True).returncode == 0
+
+    def into_now():
+        """merge_into fetched again from GitHub; None when that fails."""
+        r = subprocess.run(["git", *auth, "--git-dir", git_dir, "fetch", "--quiet", "origin", f"+refs/heads/{into}:refs/heads/{into}"],
+                           capture_output=True, text=True)
+        return rev(f"refs/heads/{into}" + "^{commit}") if r.returncode == 0 else None
+
+    # 201: merged; 204: merge_into already has the commit; 409: a conflict, nothing merged. Any failure: merge_into is
+    # fetched again first, since GitHub may have merged and only the answer got lost; a retry never merges twice.
+    merged, already = None, "document" if on_into else "commit" if into and has(commit, into_sha) else ""
+    if into and not already:
+        r = gh(f"repos/{repo}/merges", "--method", "POST",
+               body={"base": into, "head": commit, "commit_message": f"Merge branch '{branch}' into {into}"})
+        if r.returncode != 0:
+            err, now = (r.stderr or r.stdout).strip(), into_now()
+            if now is None:
+                sys.exit(f"merging {branch} into {into} failed ({err[-300:]}), and fetching {into} again failed too: whether GitHub "
+                         f"merged it is not known. {branch} is left as it is and no pull request was opened. Look at {into} on GitHub, "
+                         "then retry (a retry does not merge twice) or stop.")
+            if has(commit, now):
+                first = subprocess.run(["git", "--git-dir", git_dir, "rev-list", "--ancestry-path", "--merges", "--reverse", f"{commit}..{now}"],
+                                       capture_output=True, text=True).stdout.split()
+                merged = {"branch": into, "commit": first[0] if first else ""}
+                print(f"the merges API answered {err[-200:]!r}, but {into} has {commit[:12]}: it was merged; carrying on", file=sys.stderr)
+            else:
+                left = put_back()
+                if "409" in err:
+                    sys.exit(f"merging {branch} into {into} conflicts on {path}: {into} has another version of it. Nothing was merged "
+                             f"into {into}, no pull request was opened, and {left}. Either someone changed it on {into}, or an earlier "
+                             f"version of this document reached {into} and its branch is gone (its PR was squash-merged into {base} and "
+                             f"the branch deleted before {base} was merged into {into}). A retry conflicts again until that changes: look "
+                             f"at {path} on {into}; in the second case restore the deleted branch on GitHub (Restore branch, on its PR) "
+                             f"or wait until {base} is merged into {into}. Then retry, skip or stop.")
+                sys.exit(f"merging {branch} into {into} failed: {err[-300:]}. {into} does not have it (fetched again), no pull request "
+                         f"was opened, and {left}.")
+        elif r.stdout.strip():
+            merged = {"branch": into, "commit": (json.loads(r.stdout) or {}).get("sha", "")}
+        else:
+            already = "commit"
+    done = f"pushed {branch}" + (f" and merged it into {into}" if merged else f" ({into} already has it)" if already else "")
+
     pr_url = ""
-    if open_pr:
+    if open_pr and not on_base:
         owner = repo.split("/")[0]
         r = gh(f"repos/{repo}/pulls?state=open&head={owner}:{branch}&per_page=1")
         if r.returncode != 0:
-            sys.exit(f"pushed {branch}, but could not look up its pull request: {(r.stderr or r.stdout).strip()[-300:]}. Nothing was merged.")
+            sys.exit(f"{done}, but could not look up its pull request: {(r.stderr or r.stdout).strip()[-300:]}. Retry to open it.")
         existing = json.loads(r.stdout or "[]")
         if existing:
             pr_url = existing[0]["html_url"]
         else:
+            where = (f"- myorch merged this branch into `{into}`" + (f" ({merged['commit'][:12]})" if merged["commit"] else "") + ".\n" if merged else
+                     f"- `{into}` already has this document as approved.\n" if already == "document" else
+                     f"- `{into}` already has this branch's commit.\n" if already else "")
             text = (f"Hand-over document of {key} from myorch: `{path}`, and nothing else.\n\n"
                     f"- Delivered by run `{run_id}` after its approval" + (f" by {approvers}" if approvers else "") + ".\n"
-                    + (f"- myorch merged this branch into `{into}`. Merging it into `{base}` is a person's job: merge this pull request.\n" if into else
-                       f"- Merging it into `{base}` is a person's job: merge this pull request.\n")
+                    + where + f"- Merging it into `{base}` is a person's job: merge this pull request.\n"
                     + f"- The branch, this title and the commit title leave out `{key}` on purpose: the test-case flows find a ticket's "
                       f"implementation by the key, and this is not one. Change the document by running the flow again, not here.\n\n"
                     f"<!-- myorch-handoff run={run_id} path={path} -->\n")
             r = gh(f"repos/{repo}/pulls", "--method", "POST", body={"title": subject, "head": branch, "base": base, "body": text})
             if r.returncode != 0:
-                sys.exit(f"pushed {branch}, but could not open its pull request into {base}: {(r.stderr or r.stdout).strip()[-300:]}. Nothing was merged.")
+                sys.exit(f"{done}, but could not open its pull request into {base}: {(r.stderr or r.stdout).strip()[-300:]}. Retry to open it.")
             pr_url = json.loads(r.stdout)["html_url"]
-
-    # 201: merged; 204: the branch already had it; 409: a conflict, nothing merged.
-    merged = None
-    if into:
-        r = gh(f"repos/{repo}/merges", "--method", "POST",
-               body={"base": into, "head": commit, "commit_message": f"Merge branch '{branch}' into {into}"})
-        if r.returncode != 0:
-            err = (r.stderr or r.stdout).strip()
-            if "409" in err:
-                sys.exit(f"merging {branch} into {into} conflicts (someone changed {path} on {into}): nothing was merged into {into}. "
-                         f"Merge {branch} into {into} by hand, then answer 2 (skip); or stop.")
-            sys.exit(f"pushed {branch}" + (f" and opened {pr_url}" if pr_url else "") + f", but merging it into {into} failed: {err[-300:]}")
-        sha = (json.loads(r.stdout) or {}).get("sha", "") if r.stdout.strip() else ""
-        merged = {"branch": into, "commit": sha}
 
     handoff = {"ticket": key, "path": path, "branch": branch, "commit": commit, "title": subject, "pr_url": pr_url, "merged_into": merged}
     summary = (f"{path} at {commit[:12]} on {branch}" + ("" if commit != parent else " (no change)")
-               + (f"; pull request {pr_url}" if pr_url else "") + (f"; merged into {into}" if merged else ""))
+               + (f"; merged into {into}" if merged else f"; already on {into}" if already else "")
+               + (f"; pull request {pr_url}" if pr_url else f"; already on {base}" if on_base else ""))
     json.dump({"status": "ok", "summary": summary, "files": [], "outputs": {"handoff": handoff, "pr_url": pr_url}},
               open(out, "w"), ensure_ascii=False)
     print(summary)
