@@ -322,7 +322,8 @@ steps:
       changes: {loop: plan-loop, rounds: 5}
       remind_after: 24h
 
-  # The approved document onto its own branch, the PR into the base for a person, and the merge into develop.
+  # The approved document onto its own branch (from where master and develop last met), merged into develop, and the
+  # PR into the base for a person.
   - use: lib/handoff-deliver.yaml
     id: deliver-cases
     if: "project.flows.handoff.dir"
