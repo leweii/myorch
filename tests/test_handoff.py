@@ -112,6 +112,16 @@ class World:
         f = self.tmp / "calls.jsonl"
         return [json.loads(line) for line in f.read_text().splitlines()] if f.exists() else []
 
+    def wrap_gh(self, before_merges: str):
+        """bin/gh runs this shell snippet first on POST /merges (it may exit), then the fake."""
+        gh, real = self.tmp / "bin" / "gh", self.tmp / "bin" / "gh-real"
+        gh.rename(real)
+        gh.write_text(f'#!/bin/bash\ncase "$*" in *repos/o/r/merges*) {before_merges} ;; esac\nexec "{real}" "$@"\n')
+        gh.chmod(0o755)
+
+    def unwrap_gh(self):
+        (self.tmp / "bin" / "gh-real").replace(self.tmp / "bin" / "gh")
+
     def write_doc(self, text):
         (self.ws / "docs/handoff/out/02-test-cases.md").write_text(text, encoding="utf-8")
 
@@ -212,6 +222,19 @@ def test_a_branch_someone_updated_with_master_is_refused(world):
     assert world.rev("develop") == develop and not git(world.origin, "ls-tree", "develop", "hotfix.txt")
 
 
+def test_a_branch_rebased_onto_develop_is_refused_for_master(world):
+    # someone rebased the document's branch onto develop (no merge commit): its PR would carry dev.txt into master
+    git(world.seed, "fetch", "-q", "origin")
+    git(world.seed, "checkout", "-q", "-B", BRANCH, "origin/develop")
+    (world.seed / "myorch/MD-18862").mkdir(parents=True)
+    (world.seed / PATH).write_text("an older version\n")
+    git(world.seed, "add", "."), git(world.seed, "commit", "-qm", "myorch docs 18862: 02 test cases"), git(world.seed, "push", "-q", "origin", BRANCH)
+    before = world.rev(BRANCH)
+    res, _ = world.run("deliver-cases")
+    assert res.returncode != 0 and f"would bring more than {PATH} into master" in res.stderr and "changes dev.txt" in res.stderr
+    assert world.rev(BRANCH) == before and world.calls() == []
+
+
 def test_a_branch_that_holds_anything_else_is_not_pushed(world):
     git(world.seed, "fetch", "-q", "origin")
     start = git(world.origin, "merge-base", "master", "develop")
@@ -259,6 +282,92 @@ def test_a_failed_merge_puts_an_earlier_runs_branch_back(world):
     res, _ = world.run("deliver-cases", approvals=approved(doc2))
     assert res.returncode != 0 and "merging" in res.stderr and f"{BRANCH} was put back as it was" in res.stderr
     assert world.rev(BRANCH) == first and git(world.origin, "show", f"develop:{PATH}") + "\n" == DOC
+
+
+def test_a_push_by_someone_else_survives_a_failed_merge(world):
+    # between this step's push and its failed merge, someone adds a commit to the document's branch
+    o = world.origin
+    world.wrap_gh(f"""tip=$(git --git-dir "{o}" rev-parse refs/heads/{BRANCH})
+c=$(GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@x git --git-dir "{o}" commit-tree "$tip^{{tree}}" -p "$tip" -m theirs)
+git --git-dir "{o}" update-ref refs/heads/{BRANCH} "$c" "$tip"; echo "$c" > "{world.tmp}/theirs"
+echo 'gh: Server Error (HTTP 502)' >&2; exit 1""")
+    res, _ = world.run("deliver-cases")
+    assert res.returncode != 0 and "someone pushed to it after this step did" in res.stderr and "delete it by hand" not in res.stderr
+    assert world.rev(BRANCH) == (world.tmp / "theirs").read_text().strip()  # neither removed nor overwritten
+
+
+def test_a_retry_says_when_the_branch_was_already_there(world):
+    # an earlier attempt pushed this very commit and could not put it back; this attempt's merge fails too
+    git(world.seed, "fetch", "-q", "origin")
+    git(world.seed, "checkout", "-q", "-B", BRANCH, git(world.origin, "merge-base", "master", "develop"))
+    (world.seed / "myorch/MD-18862").mkdir(parents=True)
+    (world.seed / PATH).write_text(DOC, encoding="utf-8")
+    git(world.seed, "add", "."), git(world.seed, "commit", "-qm", "myorch docs 18862: 02 test cases"), git(world.seed, "push", "-q", "origin", BRANCH)
+    (world.tmp / "fail-merges").write_text("gh: Server Error (HTTP 502)")
+    res, _ = world.run("deliver-cases")
+    assert res.returncode != 0 and "when this step started (an earlier attempt or run pushed it) and is left as it is" in res.stderr
+    assert world.rev(BRANCH) == git(world.seed, "rev-parse", "HEAD")
+
+
+def test_a_merge_github_made_without_saying_so_is_found_and_not_made_twice(world):
+    develop = world.rev("develop")
+    world.wrap_gh(f"""out=$("{world.tmp}/bin/gh-real" "$@" < /dev/stdin); echo 'gh: HTTP 504 Gateway Timeout' >&2; exit 1""")
+    res, m = world.run("deliver-cases")
+    assert res.returncode == 0, res.stderr
+    assert "but develop has" in res.stderr and world.changed(develop, "develop") == [PATH]
+    merge = world.rev("develop")
+    assert m["outputs"]["handoff"]["merged_into"] == {"branch": "develop", "commit": merge}
+    pr = [c for c in world.calls() if c["args"][0] == "repos/o/r/pulls"][-1]["body"]["body"]
+    assert f"myorch merged this branch into `develop` ({merge[:12]})" in pr
+    world.unwrap_gh()
+    res, m = world.run("deliver-cases")
+    assert res.returncode == 0 and world.rev("develop") == merge
+    assert [c["args"][0] for c in world.calls()].count("repos/o/r/merges") == 1
+
+
+def test_a_commit_develop_already_has_is_not_merged_again(world):
+    assert world.run("deliver-cases")[0].returncode == 0
+    world.push("develop", {PATH: "edited on develop afterwards\n"}, "edit on develop")  # develop has the commit, not the file
+    develop = world.rev("develop")
+    res, m = world.run("deliver-cases")
+    assert res.returncode == 0 and "already on develop" in m["summary"] and world.rev("develop") == develop
+    assert [c["args"][0] for c in world.calls()].count("repos/o/r/merges") == 1
+
+
+def test_when_develop_cannot_be_checked_after_a_failed_merge_the_branch_stays(world):
+    # GitHub merged, the answer got lost, and GitHub cannot be reached to check: nothing is undone, nothing more is done
+    away = world.tmp / "origin.away"
+    world.wrap_gh(f"""out=$("{world.tmp}/bin/gh-real" "$@" < /dev/stdin); mv "{world.origin}" "{away}"; echo 'gh: HTTP 504' >&2; exit 1""")
+    res, _ = world.run("deliver-cases")
+    away.rename(world.origin)
+    assert res.returncode != 0 and "whether GitHub merged it is not known" in res.stderr and f"{BRANCH} is left as it is" in res.stderr
+    assert world.branches() and "repos/o/r/pulls" not in [c["args"][0] for c in world.calls()]
+    world.unwrap_gh()
+    develop = world.rev("develop")
+    res, m = world.run("deliver-cases")  # the retry finds the merge, opens the PR
+    assert res.returncode == 0, res.stderr
+    assert world.rev("develop") == develop and m["outputs"]["pr_url"]
+    assert [c["args"][0] for c in world.calls()].count("repos/o/r/merges") == 1
+
+
+def test_after_a_squash_merged_pr_a_rerun_conflicts_until_the_branch_is_restored(world):
+    first = world.run("deliver-cases")[1]["outputs"]["handoff"]["commit"]
+    # a person squash-merges the PR into master and GitHub deletes the branch; master is not merged into develop yet
+    world.push("master", {PATH: DOC}, "myorch docs 18862: 02 test cases (#9)")
+    git(world.origin, "update-ref", "-d", f"refs/heads/{BRANCH}")
+    (world.tmp / "open-prs.json").unlink()
+    doc2 = DOC + "- expect: 另一条（需求 AC-2）\n"
+    world.write_doc(doc2)
+    develop = world.rev("develop")
+    res, _ = world.run("deliver-cases", approvals=approved(doc2))
+    assert res.returncode != 0 and "its PR was squash-merged into master" in res.stderr and "Restore branch" in res.stderr
+    assert world.branches() == "" and world.rev("develop") == develop
+    # as the message says: restore the branch, retry
+    git(world.origin, "update-ref", f"refs/heads/{BRANCH}", first)
+    res, m = world.run("deliver-cases", approvals=approved(doc2))
+    assert res.returncode == 0, res.stderr
+    assert world.changed(develop, "develop") == [PATH] and git(world.origin, "show", f"develop:{PATH}") + "\n" == doc2
+    assert git(world.origin, "diff", "--name-only", f"master...{BRANCH}") == PATH and m["outputs"]["pr_url"]
 
 
 def test_when_the_pr_cannot_be_opened_develop_keeps_the_document_and_a_retry_opens_it(world):
