@@ -138,3 +138,66 @@ def test_a_run_that_never_delivered_continues_from_its_branch(tmp_path: Path):
     r = _checkout(tmp_path, s)
     assert r.returncode == 0, r.stderr
     assert _git(s["ws"] / "repo", "rev-parse", "HEAD") == s["delivered"]
+
+
+# ---- from_branch: start from any existing branch ---------------------------------------------------------
+
+def _from_branch(tmp_path: Path, s: dict, name: str, **extra) -> subprocess.CompletedProcess:
+    inputs = {"task": "t", "ticket": "18987", "from_run": "", "from_branch": name, "at": "", "ticket_as_of": ""}
+    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, PROJECT))
+    step = next(x for x in flow.all_steps() if x.id == "checkout-branch")
+    script = render_template(step.prompt, {"inputs": inputs, "project": PROJECT, "run": {"id": "r"}, "steps": {}})
+    script = script.replace("/sandbox/out/manifest.json", str(tmp_path / "manifest.json"))
+    env = {**os.environ, "MYORCH_WORKSPACE": str(s["ws"]), "MYORCH_BRANCH": "MD-1-myorch-r", "MYORCH_PROJECT_BASE": "master",
+           "MYORCH_PROJECT_SUBMODULES": "", "MYORCH_PROJECT_REPO": "o/r", "MYORCH_GIT_NAME": "myorch", "MYORCH_GIT_EMAIL": "m@x",
+           "MYORCH_INPUT_AT": "", "MYORCH_INPUT_FROM_RUN": "", "MYORCH_INPUT_FROM_BRANCH": name, "GITHUB_TOKEN": "x", **extra}
+    return subprocess.run(["bash", "-c", script], cwd=s["ws"] / "repo", env=env, capture_output=True, text=True)
+
+
+def test_from_branch_cuts_the_runs_own_branch_from_the_chosen_one(tmp_path: Path):
+    s = _scenario(tmp_path)
+    r = _from_branch(tmp_path, s, BRANCH)
+    assert r.returncode == 0, r.stderr
+    repo = s["ws"] / "repo"
+    assert _git(repo, "branch", "--show-current") == "MD-1-myorch-r"      # never the chosen branch itself
+    assert _git(repo, "rev-parse", "HEAD") == s["delivered"]
+    out = json.loads((tmp_path / "manifest.json").read_text())["outputs"]
+    assert out == {"branch": "MD-1-myorch-r", "since": ""}                # not a continuation
+    assert f"branch {BRANCH}, 1 commit(s) ahead of origin/master" in (s["ws"] / "memory/MEMORY.md").read_text()
+
+
+def test_from_branch_accepts_origin_prefix_and_refs_heads(tmp_path: Path):
+    s = _scenario(tmp_path)
+    assert _from_branch(tmp_path, s, f"origin/{BRANCH}").returncode == 0
+    assert _from_branch(tmp_path, s, f"refs/heads/{BRANCH}").returncode == 0
+
+
+def test_from_branch_that_does_not_exist_says_so(tmp_path: Path):
+    s = _scenario(tmp_path)
+    r = _from_branch(tmp_path, s, "no-such-branch")
+    assert r.returncode == 3
+    assert "Branch 'no-such-branch' does not exist in o/r" in r.stderr
+    assert _git(s["ws"] / "repo", "branch", "--show-current") == "master"  # nothing was checked out
+
+
+def test_from_branch_with_a_bad_name_is_refused(tmp_path: Path):
+    s = _scenario(tmp_path)
+    r = _from_branch(tmp_path, s, "a..b")
+    assert r.returncode == 3 and "not a valid branch name" in r.stderr
+
+
+def test_from_branch_far_ahead_of_the_base_is_refused(tmp_path: Path):
+    s = _scenario(tmp_path)
+    ahead = _git(s["origin"], "rev-list", "--count", "master..develop")
+    assert ahead == str(DEVELOP_ONLY)
+    for i in range(70):  # make develop 110 commits ahead
+        _git(s["origin"], "checkout", "-q", "develop"); _commit(s["origin"], f"more{i}")
+    _git(s["origin"], "checkout", "-q", "master")
+    r = _from_branch(tmp_path, s, "develop")
+    assert r.returncode == 3 and "110 commits ahead of origin/master" in r.stderr
+
+
+def test_from_branch_cannot_be_combined_with_from_run(tmp_path: Path):
+    s = _scenario(tmp_path)
+    r = _from_branch(tmp_path, s, BRANCH, MYORCH_INPUT_FROM_RUN=PREV)
+    assert r.returncode == 3 and "choose one starting point" in r.stderr
