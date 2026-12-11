@@ -106,6 +106,8 @@
 | `<id> is not a development run; cannot continue from it` | `from_run` can only name a run of the same role (development) |
 | `<id> belongs to project A, not B` | The `from_run` run must belong to the same project as `--project` |
 | `<id> has not finished yet. Wait for it to finish, or cancel it first` | The run you continue from must have ended |
+| `checkout-branch` fails with `Not continuing: the start ... commits ahead of origin/<base>, but what <id> delivered was ... ahead` | The branch to continue has far more commits than the previous run delivered, usually develop's history merged into it. Nothing was pushed. Look at the branch and its PR. If the PR is polluted, close it and start a new run without `from_run`, from the base; if the extra commits are wanted, sort the branch out by hand first |
+| A PR into master suddenly shows hundreds of develop commits after a continued run | A run started before 2026-12-11 may have continued from the `-into-develop` merge commit instead of the delivered commit (MD-18987). Close the PR (do not merge it), delete or reset the branch to the delivered commit if you want to keep it, and start a new run from the base |
 
 ### Knowledge sources
 
