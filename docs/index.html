@@ -7184,6 +7184,14 @@ deploy/update.sh
 <td><code>&lt;id&gt; has not finished yet. Wait for it to finish, or cancel it first</code></td>
 <td>The run you continue from must have ended</td>
 </tr>
+<tr>
+<td><code>checkout-branch</code> fails with <code>Not continuing: the start ... commits ahead of origin/&lt;base&gt;, but what &lt;id&gt; delivered was ... ahead</code></td>
+<td>The branch to continue has far more commits than the previous run delivered, usually develop's history merged into it. Nothing was pushed. Look at the branch and its PR. If the PR is polluted, close it and start a new run without <code>from_run</code>, from the base; if the extra commits are wanted, sort the branch out by hand first</td>
+</tr>
+<tr>
+<td>A PR into master suddenly shows hundreds of develop commits after a continued run</td>
+<td>A run started before 2026-12-11 may have continued from the <code>-into-develop</code> merge commit instead of the delivered commit (MD-18987). Close the PR (do not merge it), delete or reset the branch to the delivered commit if you want to keep it, and start a new run from the base</td>
+</tr>
 </tbody>
 </table>
 <h3 id="11-troubleshooting--knowledge-sources">Knowledge sources</h3>

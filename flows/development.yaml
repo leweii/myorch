@@ -118,8 +118,34 @@ steps:
       fi
       if [ -n "$MYORCH_INPUT_FROM_RUN" ]; then
         prev="$MYORCH_WORKSPACE/observed/$MYORCH_INPUT_FROM_RUN"
-        git -c safe.directory='*' fetch --quiet "$prev/repo" HEAD
-        since=$(git rev-parse FETCH_HEAD)
+        # Where the previous run's change is: the commit its deliver pushed to the run's branch (the PR's
+        # head), else the tip of its working branch. Never its repo's HEAD: after deliver, merge-prepare and
+        # merge-resolve leave HEAD on <branch>-into-<merge_into>, a merge commit with develop's history
+        # (MD-18987, development-0ac33a30 started there and pushed 1106 develop commits into the PR to master).
+        read -r prev_branch delivered < <(python3 - "$prev" "$MYORCH_BRANCH" <<'PY'
+      import json, os, sys
+      prev, branch = sys.argv[1:]
+      def outputs(step):
+          try:
+              return json.load(open(os.path.join(prev, ".myorch/steps", step, "out/manifest.json"))).get("outputs") or {}
+          except (OSError, ValueError):
+              return {}
+      delivery = outputs("deliver").get("delivery") or {}
+      print(outputs("checkout-branch").get("branch") or delivery.get("branch") or branch, delivery.get("commit") or "-")
+      PY
+        )
+        [ "$delivered" = - ] && delivered=""
+        git -c safe.directory='*' fetch --quiet "$prev/repo" "+refs/heads/*:refs/myorch-prev/*"
+        if [ -n "$delivered" ]; then
+          git cat-file -e "$delivered^{commit}" 2>/dev/null \
+            || { echo "The commit ${delivered:0:12} that $MYORCH_INPUT_FROM_RUN delivered is on none of its branches; a person must sort it out first." >&2; exit 3; }
+          since="$delivered"
+        else
+          since=$(git rev-parse --verify --quiet "refs/myorch-prev/$prev_branch^{commit}") \
+            || { echo "$MYORCH_INPUT_FROM_RUN has no branch $prev_branch in its workspace, so there is nothing to continue from. Start a new run instead." >&2; exit 3; }
+        fi
+        git for-each-ref --format='%(refname)' refs/myorch-prev/ | while read -r ref; do git update-ref -d "$ref"; done
+        prev_ahead=$(git rev-list --count "origin/$MYORCH_PROJECT_BASE..$since")
         git checkout --quiet -B "$MYORCH_BRANCH" "$since"
         auth=(-c "http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)")
         if git "${auth[@]}" fetch --quiet origin "refs/heads/$MYORCH_BRANCH" 2>/dev/null; then
@@ -128,6 +154,13 @@ steps:
           elif ! git merge-base --is-ancestor FETCH_HEAD "$since"; then
             echo "The remote branch $MYORCH_BRANCH has diverged from the previous run's commits; a person must sort it out first." >&2; exit 3
           fi
+        fi
+        # Guard: the start must not bring a pile of other commits into the PR into the base (a merge of develop
+        # pushed onto the branch, or a wrong start like MD-18987's). People add a few commits to a PR, not dozens.
+        ahead=$(git rev-list --count "origin/$MYORCH_PROJECT_BASE..$since")
+        if [ $((ahead - prev_ahead)) -gt 30 ]; then
+          echo "Not continuing: the start ${since:0:12} is $ahead commits ahead of origin/$MYORCH_PROJECT_BASE, but what $MYORCH_INPUT_FROM_RUN delivered was $prev_ahead ahead: $((ahead - prev_ahead)) commits more, probably another branch's history (for example a merge of develop) on $MYORCH_BRANCH. Nothing was pushed. Check the branch and its PR; if it is polluted, close the PR and start a new run from $MYORCH_PROJECT_BASE." >&2
+          exit 3
         fi
         mkdir -p "$MYORCH_WORKSPACE/docs/previous"
         for f in requirements.md design.md implementation.md risk.md delivery.md external/request.md; do
