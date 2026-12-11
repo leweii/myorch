@@ -194,7 +194,7 @@ def test_the_start_form_offers_each_project_flow_pair_and_draws_the_flows_fields
     assert mo["project"] == "myorch" and not any(c["role"] == "eval" for c in choices)
     view = start_view(choices, mo, [])
     fields = {b["block_id"]: b for b in view["blocks"] if b["block_id"].startswith("in:")}
-    assert set(fields) == {"in:task", "in:incident"}  # from_run has no earlier run to offer yet
+    assert set(fields) == {"in:task", "in:incident", "in:from_branch"}  # from_run has no earlier run to offer yet
     assert fields["in:task"]["optional"] is False and fields["in:incident"]["optional"] is True
     blocks = {b["block_id"]: b for b in view["blocks"] if b["type"] == "input"}
     assert blocks["project"]["element"]["initial_option"]["value"] == "p:myorch"

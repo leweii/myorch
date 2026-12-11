@@ -189,6 +189,16 @@ uv run myorch run flows/development.yaml --project cookbook -i from_run=developm
 - What people said to that run (questions and answers, change requests, approval notes) is written to the new run's `docs/previous/conversation.md`.
 - **Continue on this branch** in the console does the same thing.
 
+**Starting from another branch.** development-type flows also have a `from_branch` input (a branch name, under "More options" in the console), for a change that depends on a branch that is not merged yet:
+
+```sh
+uv run myorch run flows/development.yaml --project cookbook -i ticket=18990 -i from_branch=MD-18700-myorch-development-1f29e33a
+```
+
+- The run's own new branch is cut from the tip of that branch. The chosen branch is never pushed to, and it is not a continuation (no `docs/previous/`).
+- The pull request still goes into the project's base (and, for cookbook, the merge into develop still happens after approval; the PR into master stays a person's merge). It therefore also shows the commits of the chosen branch.
+- A name that does not exist in the repository fails `checkout-branch` with "Branch '...' does not exist". A branch more than 100 commits ahead of the base (usually develop) is refused. `from_branch` cannot be combined with `from_run` or `at`.
+
 **learn and postmortem.** When `runs` is not given, or with `-i runs=auto`:
 
 - learn: the finished development and review runs of this project since the last learn. The picked runs are printed to standard error. If there are none, the command reports an error.

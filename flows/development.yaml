@@ -12,6 +12,13 @@
 #   uv run myorch run flows/development.yaml --project myorch -i task="..." -i incident=development-1a2b3c4d
 #   uv run myorch run flows/development.yaml --project cookbook -i task="..." -i from_run=development-1a2b3c4d
 #
+# from_branch: start the run's own new branch from the tip of any existing branch of the repository instead of the
+# base (a ticket that depends on another branch that is not merged yet). Not a continuation: the run pushes only its
+# own branch, never the chosen one, and the pull request keeps its target, the project's base (and merge_into). The
+# pull request therefore also contains the commits of the chosen branch. Fails with a clear message when the branch
+# does not exist, or is more than 100 commits ahead of the base (almost certainly develop: it would drag its history
+# into the pull request to master). Cannot be combined with from_run or at.
+#
 # from_run: continue a finished development run on its branch (same branch name, so the same PR):
 # the new run starts from that branch's commits, sees the previous requirement, design and
 # implementation record in docs/previous/, and changes on top of them. The CLI and the console
@@ -54,6 +61,11 @@ inputs:
       ended: This run has ended. If your own testing found a problem, or you want to change more on top of this change, click "Continue on this branch" at the bottom right.
       note: "Continue on the branch of {run_id}: the new run starts from that branch's commits and does the requirement analysis, technical design, implementation and review again. The previous requirements, design and implementation record are put in docs/previous/."
       hint: "What to change on top of {run_id}: problems your own testing found, cases that were missed. The existing changes are kept, and work continues on the same branch and PR."
+  from_branch:
+    type: string
+    label: Start from branch
+    more: true
+    hint: "Normally empty. The name of an existing branch of the repository (for example the branch of a ticket this one depends on): the new run's own branch is cut from its tip. The pull request still goes into {{project.base}}, so it also shows the commits of that branch"
   task:
     type: message
     from_message: first_line        # the run's task input is the first line; the whole text is in docs/external/request.md
@@ -87,6 +99,7 @@ inputs:
 defaults:
   ticket: ""
   from_run: ""
+  from_branch: ""
   task: ""
   incident: ""
   at: ""
@@ -113,8 +126,12 @@ steps:
     prompt: |
       set -euo pipefail
       since=""
+      MYORCH_INPUT_FROM_BRANCH="${MYORCH_INPUT_FROM_BRANCH:-}"   # runs of an older flow snapshot have no such input
       if [ -n "$MYORCH_INPUT_FROM_RUN" ] && [ -n "$MYORCH_INPUT_AT" ]; then
         echo "from_run and at cannot both be given: a replay always starts a new branch from the base commit" >&2; exit 3
+      fi
+      if [ -n "$MYORCH_INPUT_FROM_BRANCH" ] && { [ -n "$MYORCH_INPUT_FROM_RUN" ] || [ -n "$MYORCH_INPUT_AT" ]; }; then
+        echo "from_branch cannot be combined with from_run or at: choose one starting point" >&2; exit 3
       fi
       if [ -n "$MYORCH_INPUT_FROM_RUN" ]; then
         prev="$MYORCH_WORKSPACE/observed/$MYORCH_INPUT_FROM_RUN"
@@ -170,6 +187,22 @@ steps:
         [ -n "$last" ] && [ -f "$last/summary.md" ] && cp "$last/summary.md" "$MYORCH_WORKSPACE/docs/previous/review-summary.md"
         [ -d "$prev/docs/previous" ] && cp -r "$prev/docs/previous" "$MYORCH_WORKSPACE/docs/previous/earlier"
         echo "$MYORCH_INPUT_FROM_RUN" > "$MYORCH_WORKSPACE/docs/previous/RUN"
+      elif [ -n "$MYORCH_INPUT_FROM_BRANCH" ]; then
+        # Any existing branch of the repository as the start. The run's own branch is new, so nothing but the
+        # run's own branch is ever pushed; the pull request target stays the project's base.
+        from="${MYORCH_INPUT_FROM_BRANCH#refs/heads/}"; from="${from#origin/}"
+        git check-ref-format --branch "$from" >/dev/null 2>&1 \
+          || { echo "'$MYORCH_INPUT_FROM_BRANCH' is not a valid branch name. Give the name of an existing branch of $MYORCH_PROJECT_REPO, for example MD-18700-myorch-development-1a2b3c4d." >&2; exit 3; }
+        auth=(-c "http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)")
+        git "${auth[@]}" fetch --quiet origin "+refs/heads/$from:refs/remotes/origin/$from" 2>/dev/null \
+          || { echo "Branch '$from' does not exist in $MYORCH_PROJECT_REPO (or the token cannot read it). Check the name; branches already merged and deleted are gone. Nothing was started from it." >&2; exit 3; }
+        git checkout --quiet -B "$MYORCH_BRANCH" "origin/$from"
+        ahead=$(git rev-list --count "origin/$MYORCH_PROJECT_BASE..HEAD")
+        if [ "$ahead" -gt 100 ]; then
+          echo "Not starting from '$from': it is $ahead commits ahead of origin/$MYORCH_PROJECT_BASE, and the pull request into $MYORCH_PROJECT_BASE would carry all of them (for example develop's history). Start from the branch of the change you depend on, or from $MYORCH_PROJECT_BASE." >&2; exit 3
+        fi
+        if [ -n "$MYORCH_PROJECT_SUBMODULES" ]; then git "${auth[@]}" submodule update --init --recursive --quiet; fi
+        from_what="branch $from, $ahead commit(s) ahead of origin/$MYORCH_PROJECT_BASE; the pull request into $MYORCH_PROJECT_BASE also shows them"
       elif [ -n "$MYORCH_INPUT_AT" ]; then
         # Replay (eval): the code as it was at commit `at`. Everything after it is removed (later
         # commits would give the answer away), and so is the origin remote: nothing can be pushed.
@@ -236,6 +269,8 @@ steps:
       if [ -f "$MYORCH_WORKSPACE/project/setup.sh" ]; then bash "$MYORCH_WORKSPACE/project/setup.sh"; fi
       if [ -n "$since" ]; then
         what="continues the branch of $MYORCH_INPUT_FROM_RUN, changes after ${since:0:12}"
+      elif [ -n "$MYORCH_INPUT_FROM_BRANCH" ]; then
+        what="starts from $from_what"
       elif [ -n "$MYORCH_INPUT_AT" ]; then
         what="$replay"
       else
