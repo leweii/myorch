@@ -1736,16 +1736,21 @@ document.addEventListener("keydown", (e) => {
 
 
 // The changes tab: one drawn page per run, kept until Refresh (the diff takes a helper container, ~2 s).
-const CH = new Map();
+const CH = new Map(), CHMODE = new Map();  // CHMODE: run -> "base" when the person chose the whole pull request
 async function loadChanges(force = false) {
   const pane = $("#pane-changes"), runId = S.run;
   if (!runId) return;
   if (!force && CH.has(runId)) { pane.replaceChildren(CH.get(runId)); return; }
   pane.replaceChildren(el("p", { class: "muted small pad", text: "Loading the changes (about 2 s)…" }));
   let d;
-  try { d = await api(`/api/runs/${enc(runId)}/changes`); }
+  try { d = await api(`/api/runs/${enc(runId)}/changes${CHMODE.get(runId) === "base" ? "?against=base" : ""}`); }
   catch (e) { if (runId === S.run) pane.replaceChildren(el("p", { class: "muted small pad", text: `Could not read the changes: ${e.message}` })); return; }
-  const kids = [el("div", { class: "row" }, el("h4", { text: `Changes against ${d.base}` }), el("span", { class: "spacer" }),
+  const fromStart = d.mode === "start";
+  const kids = [el("div", { class: "row" },
+    el("h4", { text: fromStart ? `Changes since this run started (${d.start})` : `Changes against ${d.base}` }), el("span", { class: "spacer" }),
+    d.has_start ? el("button", { class: "ghost small", text: fromStart ? `Show all against ${d.base}` : "Show only this run's changes",
+      title: fromStart ? "The whole pull request, including the commits of the branch this run started from" : "Only what this run changed on top of the branch it started from",
+      onclick: () => { CHMODE.set(runId, fromStart ? "base" : "start"); loadChanges(true); } }) : null,
     el("button", { class: "ghost small", text: "Refresh", onclick: () => loadChanges(true) }))];
   if (d.no_diff_reason || !d.files.length) {
     kids.push(el("p", { class: "muted small", text: d.no_diff_reason ? "This run has no code repository, or has not fetched the code yet." : "No changes." }));

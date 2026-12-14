@@ -516,9 +516,9 @@ class Service:
         rel = step_dir(run_id, instance).removeprefix(run_dir(run_id) + "/")
         return {"out_dir": f"{rel}/out", "outputs": f.get("files") or [], "log": f.get("log") or ""}
 
-    async def _base(self, run_id: str) -> str:
+    async def _base(self, run_id: str, view: dict[str, Any] | None = None) -> str:
         """The branch the run's change is compared against: its project's base."""
-        view = await self.run_detail(run_id)
+        view = view or await self.run_detail(run_id)
         if view and view.get("base"):
             return view["base"]
         name = (view or {}).get("project")
@@ -531,11 +531,27 @@ class Service:
                 pass
         return "main"
 
-    async def changes(self, run_id: str) -> dict[str, Any]:
-        """What the run changed (git diff against the project's base) and what review concluded."""
+    @staticmethod
+    def _start(view: dict[str, Any] | None) -> str:
+        """The commit a run that started from another branch (from_branch) began at; "" for other runs."""
+        for t in (view or {}).get("tree") or []:
+            if t.get("kind") == "step" and t.get("id") == "checkout-branch":
+                for i in t.get("instances") or []:
+                    start = str((i.get("outputs") or {}).get("start") or "")
+                    if re.fullmatch(r"[0-9a-f]{40}", start):
+                        return start
+        return ""
+
+    async def changes(self, run_id: str, against: str | None = None) -> dict[str, Any]:
+        """What the run changed and what review concluded. The diff is against the project's base; for a run
+        started from another branch (from_branch) the default is the commit it started from, so the branch's
+        earlier commits do not drown the run's own. against="base" gives the whole pull request."""
         check_run_id(run_id)
-        base = await self._base(run_id)
-        bundle = await self.relay.changes(run_id, base)
+        view = await self.run_detail(run_id)
+        base = await self._base(run_id, view)
+        start = self._start(view)
+        mode = "start" if start and against != "base" else "base"
+        bundle = await self.relay.changes(run_id, start if mode == "start" else base)
         raw = bundle.get("git/diff", "")
         stat, _, diff = raw.partition("\ndiff --git ")
         diff = ("diff --git " + diff) if diff else ""
@@ -558,7 +574,8 @@ class Service:
                 findings = []
             summary = bundle.get(f"docs/review/round-{rnd}/summary.md", "")
         no_repo = "not a git repository" in raw or "unknown revision" in raw
-        return {"base": base, "stat": stat.strip() if not no_repo else "", "files": files if not no_repo else [],
+        return {"base": base, "mode": mode, "has_start": bool(start), "start": start[:12],
+                "stat": stat.strip() if not no_repo else "", "files": files if not no_repo else [],
                 "log": bundle.get("git/log", "") if not no_repo else "", "no_diff_reason": raw.strip()[:300] if no_repo else "",
                 "review_round": rnd, "findings": findings if isinstance(findings, list) else [], "summary": summary,
                 "risk": bundle.get("docs/risk.md", "")}

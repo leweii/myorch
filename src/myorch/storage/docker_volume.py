@@ -247,9 +247,10 @@ class DockerVolumeStore:
 
     def review_bundle(self, run_id: str, base: str) -> dict[str, str]:
         """What a reviewer needs from one run, in one helper call: the docs, the Mandate, every step's
-        manifest, and `git diff origin/<base>...HEAD` of the run's repository (path -> text)."""
+        manifest, and `git diff origin/<base>...HEAD` of the run's repository (path -> text). A `base` that is a
+        full commit id (40 hex digits: the commit a run started from) is used as it is, without `origin/`."""
         r = shlex.quote(f"/v/{run_dir(run_id)}")
-        b = shlex.quote(f"origin/{base}")
+        b = shlex.quote(base if re.fullmatch(r"[0-9a-f]{40}", base) else f"origin/{base}")
         # The repository was written by agents and by the project's own code: its config must not run
         # anything here (diff.external, textconv, fsmonitor, hooks), and the volume is mounted read-only.
         script = (

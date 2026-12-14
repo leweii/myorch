@@ -124,9 +124,11 @@ steps:
     observe_runs: "{{inputs.from_run}}"
     outputs:
       since: "When continuing: the last commit of the previous run (this change starts after it); empty for a new branch"
+      start: "When starting from another branch (from_branch): the commit this run started from, so the console can show only this run's own changes; empty otherwise"
     prompt: |
       set -euo pipefail
       since=""
+      start=""
       MYORCH_INPUT_FROM_BRANCH="${MYORCH_INPUT_FROM_BRANCH:-}"   # runs of an older flow snapshot have no such input
       if [ -n "$MYORCH_INPUT_FROM_RUN" ] && [ -n "$MYORCH_INPUT_AT" ]; then
         echo "from_run and at cannot both be given: a replay always starts a new branch from the base commit" >&2; exit 3
@@ -198,6 +200,7 @@ steps:
         git "${auth[@]}" fetch --quiet origin "+refs/heads/$from:refs/remotes/origin/$from" 2>/dev/null \
           || { echo "Branch '$from' does not exist in $MYORCH_PROJECT_REPO (or the token cannot read it). Check the name; branches already merged and deleted are gone. Nothing was started from it." >&2; exit 3; }
         git checkout --quiet -B "$MYORCH_BRANCH" "origin/$from"
+        start=$(git rev-parse HEAD)
         ahead=$(git rev-list --count "origin/$MYORCH_PROJECT_BASE..HEAD")
         if [ "$ahead" -gt 100 ]; then
           echo "Not starting from '$from': it is $ahead commits ahead of origin/$MYORCH_PROJECT_BASE, and the pull request into $MYORCH_PROJECT_BASE would carry all of them (for example develop's history). Start from the branch of the change you depend on, or from $MYORCH_PROJECT_BASE." >&2; exit 3
@@ -278,8 +281,8 @@ steps:
         what="new branch from origin/$MYORCH_PROJECT_BASE"
       fi
       echo "- checkout-branch: working branch ${MYORCH_BRANCH} (${what})" >> "$MYORCH_WORKSPACE/memory/MEMORY.md"
-      python3 -c 'import json,sys; json.dump({"status":"ok","summary":f"On branch {sys.argv[1]} ({sys.argv[2]})","outputs":{"branch":sys.argv[1],"since":sys.argv[3]}},open("/sandbox/out/manifest.json","w"),ensure_ascii=False)' \
-        "$MYORCH_BRANCH" "$what" "$since"
+      python3 -c 'import json,sys; json.dump({"status":"ok","summary":f"On branch {sys.argv[1]} ({sys.argv[2]})","outputs":{"branch":sys.argv[1],"since":sys.argv[3],"start":sys.argv[4]}},open("/sandbox/out/manifest.json","w"),ensure_ascii=False)' \
+        "$MYORCH_BRANCH" "$what" "$since" "$start"
 
   # ①b The ticket from Jira (read only), when the project has a Jira and a ticket is given.
   - id: fetch-ticket
