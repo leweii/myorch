@@ -97,7 +97,7 @@ class FakeRelay:
     def events(self, after, run_id, limit):
         return [e for e in self.evs if e.seq > after][:limit]
 
-    async def runs(self, limit):
+    async def runs(self, limit, *, include_active=False):
         return [{"run_id": "r1", "status": "RUNNING", **STARTED[2]}]
 
     async def read_file(self, run_id, rel):
@@ -137,7 +137,7 @@ def test_the_console_reads_and_writes_through_the_relay(tmp_path: Path):
 
 def test_a_label_search_lists_the_hits_and_keeps_the_inbox(tmp_path: Path):
     class R(FakeRelay):
-        async def runs(self, limit, label=None):
+        async def runs(self, limit, label=None, *, include_active=False):
             if label:
                 self.searched = (limit, label)
                 return [{"run_id": "eval-x", "status": "COMPLETED", "flow": "eval-x", "project": "mdm",
@@ -162,7 +162,7 @@ def test_a_label_search_lists_the_hits_and_keeps_the_inbox(tmp_path: Path):
 
 def test_mine_lists_only_the_runs_you_started_and_keeps_the_inbox(tmp_path: Path):
     class R(FakeRelay):
-        async def runs(self, limit, label=None):
+        async def runs(self, limit, label=None, *, include_active=False):
             return [{"run_id": "r1", "status": "RUNNING", **STARTED[2], "initiator": "felix", "labels": []},
                     {"run_id": "r2", "status": "COMPLETED", **STARTED[2], "labels": []}]
 

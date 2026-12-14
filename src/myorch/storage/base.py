@@ -162,11 +162,15 @@ class ArtifactStore(Protocol):
         """Move jobs/<key>/out/tree/ (a snapshot built in a sandbox job) to knowledge/<name>/<version>/."""
         ...
 
+    def knowledge_select(self, name: str, version: str) -> None: ...
+
     def knowledge_versions(self, name: str) -> list[dict]:
-        """Stored snapshots, newest first: {version, synced_at, files, bytes}."""
+        """Stored snapshots, selected first: {version, synced_at, files, bytes}."""
         ...
 
     def job_source(self, key: str) -> MountSource: ...
+
+    def discard_job(self, key: str) -> None: ...
 
     def prepare_job(self, key: str, files: dict[str, str]) -> None:
         """Fresh jobs/<key>/ with in/<files> and an empty out/, writable by the sandbox user."""

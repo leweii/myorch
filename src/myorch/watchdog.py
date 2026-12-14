@@ -90,9 +90,9 @@ Output only one JSON object, nothing else. Write reason and evidence in English,
 """
 
 
-def running_steps(events: list) -> dict[str, dict[str, Any]]:
+def running_steps(events: list, previous: dict | None = None) -> dict[str, dict[str, Any]]:
     """instance id -> {step, since, attempt, turn} for steps whose last event is step_started."""
-    out: dict[str, dict[str, Any]] = {}
+    out = dict(previous or {})
     for e in events:
         if e.kind == "step_started":
             out[e.step] = {"step": e.data.get("step") or e.step, "since": e.at,
@@ -122,6 +122,7 @@ class Watchdog:
         self.job_runner = job_runner
         self.now = now
         self.state = self._load()
+        self._live: dict[str, tuple[int, bool, dict]] = {}
 
     def _load(self) -> dict[str, Any]:
         try:
@@ -166,13 +167,23 @@ class Watchdog:
     async def tick(self) -> list[dict[str, Any]]:
         """One check of every running step. Returns the alerts it raised."""
         raised = []
-        live = {r["run_id"] for r in await self.relay.runs(200) if r.get("status") == "RUNNING"}
+        live = await self.relay.running_ids()
+        self._live = {rid: v for rid, v in self._live.items() if rid in live}
         for run_id in sorted(live):
-            evs = await asyncio.to_thread(self.relay.events, 0, run_id, 5000)
-            if not any(e.kind == "run_started" and e.data.get("flow_file") for e in evs):
+            after, detailed, steps = self._live.get(run_id, (0, False, {}))
+            while True:
+                batch = await asyncio.to_thread(self.relay.events, after, run_id, 2000)
+                if batch:
+                    detailed |= any(e.kind == "run_started" and e.data.get("flow_file") for e in batch)
+                    steps = running_steps(batch, steps)
+                    after = batch[-1].seq
+                if len(batch) < 2000:
+                    break
+            self._live[run_id] = after, detailed, steps
+            if not detailed:
                 continue  # no detail events: cannot tell what is running
             flow_yaml = None
-            for iid, s in running_steps(evs).items():
+            for iid, s in steps.items():
                 elapsed = self.now() - s["since"]
                 if elapsed < self.cfg.min_elapsed:
                     continue

@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
@@ -376,12 +377,49 @@ class SlackAdapter:
             latest = await asyncio.to_thread(self._latest_seq)
             self.state.data["cursor"] = latest
             self.state.save()
-        async for e in self.relay.follow(after=self.state.data["cursor"]):
+        while True:
+            await self._retry_pending()
+            batch = await asyncio.to_thread(self.relay.events, self.state.data["cursor"])
+            for event in batch:
+                await self._deliver(event)
+            if not batch:
+                await asyncio.sleep(0.5)
+
+    async def _deliver(self, event) -> None:
+        # Only store event ids. The event log remains the source of message content.
+        pending = self.state.data.setdefault("pending", {})
+        rid = event.run_id
+        if rid in pending:
+            pending[rid]["seqs"].append(event.seq)
+        else:
             try:
-                await self.handle_event(e.model_dump())
-            except Exception:  # one bad event must not stop the adapter
-                log.exception("slack: event %s %s failed", e.run_id, e.kind)
-            self.state.data["cursor"] = e.seq
+                await self.handle_event(event.model_dump())
+            except Exception:
+                log.exception("slack: queued event %s for %s", event.seq, rid)
+                pending[rid] = {"seqs": [event.seq], "attempt": 0, "due": time.time() + 2}
+        self.state.data["cursor"] = event.seq
+        self.state.save()
+
+    async def _retry_pending(self) -> None:
+        pending = self.state.data.get("pending", {})
+        for rid, item in list(pending.items()):
+            if item["due"] > time.time():
+                continue
+            seq = item["seqs"][0]
+            try:
+                batch = await asyncio.to_thread(self.relay.events, seq - 1, rid, 1)
+                if not batch or batch[0].seq != seq:
+                    raise RuntimeError(f"Missing Slack event {seq}")
+                await self.handle_event(batch[0].model_dump())
+            except Exception:
+                log.exception("slack: retry failed for %s event %s", rid, seq)
+                item["attempt"] = min(9, item["attempt"] + 1)
+                item["due"] = time.time() + min(600, 2 ** (item["attempt"] + 1))
+            else:
+                item["seqs"].pop(0)
+                item.update(attempt=0, due=0)
+                if not item["seqs"]:
+                    del pending[rid]
             self.state.save()
 
     def _latest_seq(self) -> int:
@@ -429,10 +467,11 @@ class SlackAdapter:
             ts = await self._post(rid, text, blocks, broadcast=True)
             r["questions"][e["step"]] = {"ts": ts, "event": e}
         elif kind == "replied":
-            q = r["questions"].pop(e["step"], None)
+            q = r["questions"].get(e["step"])
             if q:
                 text, blocks = question_message(q["event"], answered=e["data"].get("text", ""))
                 await self.web.chat_update(channel=r["channel"], ts=q["ts"], text=text, blocks=blocks)
+                r["questions"].pop(e["step"], None)
         elif kind == "approval":
             risk = first_section(await self.relay.read_file(rid, "docs/risk.md") or "", "Verdict")
             text, blocks = approval_message(e, risk, self.console)

@@ -493,3 +493,13 @@ These come from the open and to-be-verified items in `ARCHITECTURE.md`, and are 
 - [ ] Approver authentication (identity is self-reported now; after item 6 approves through GitHub comments, the identity is guaranteed by the GitHub account)
 - [x] Knowledge version: the run records which snapshot version it used (2026-11-03, Mandate.knowledge)
 - [x] Live view of sandbox output (2026-11-03, see item 4)
+
+## 2026-12-14 · Mac mini reliability release
+
+1. Reproduce snapshot rollback, concurrent event reads and approvals outside the first page. Add regressions before changing those paths.
+2. Track the selected knowledge version and last successful refresh independently of snapshot creation. Serialize refreshes per source and isolate Git jobs.
+3. Separate active workflows from recent history. Page watchdog events, serialize console reads and update the relay summary incrementally from the event log.
+4. Persist Slack retries in order per run. Check recovery after a transient failure.
+5. Run the full test suite and import contracts. Deploy the tested commit with deploy/update.sh, check smoke, container revisions and console availability. Preserve the previous deploy tag for rollback.
+
+Keep workflow replay semantics, judge rules and sandbox policies unchanged. Defer broad file reorganizations until the behavior changes have settled.

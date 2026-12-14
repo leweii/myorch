@@ -27,6 +27,8 @@ import os
 import re
 import shutil
 import tempfile
+import threading
+import uuid
 from pathlib import Path
 from typing import Any, Literal
 
@@ -295,7 +297,17 @@ def _scan_failure(name: str, findings: list[str]) -> KnowledgeError:
                           f"add \"file:line\" to allow_findings:\n{shown}")
 
 
+_source_locks: dict[str, threading.RLock] = {}
+
+
 def sync(store, kb_root: Path, name: str, project: str | None = None, job_runner=None) -> dict[str, Any]:
+    with _source_locks.setdefault(name, threading.RLock()):
+        result = _sync(store, kb_root, name, project, job_runner)
+        store.knowledge_select(name, result["version"])
+        return result
+
+
+def _sync(store, kb_root: Path, name: str, project: str | None = None, job_runner=None) -> dict[str, Any]:
     """Snapshot one source. Returns {name, version, files, bytes, unchanged}. A source with
     secret-scan findings is not stored."""
     sources = load_sources(kb_root, project)
@@ -363,7 +375,7 @@ def _helpers_source() -> str:
 
 
 def _sync_git(store, kb_root: Path, s: Source, project: str | None, job_runner, known: set[str]) -> dict[str, Any]:
-    from myorch.runner.jobs import JobRunner
+    from myorch.runner.jobs import JobError, JobRunner
 
     image = s.image
     if not image and project:
@@ -374,22 +386,27 @@ def _sync_git(store, kb_root: Path, s: Source, project: str | None, job_runner, 
         raise KnowledgeError(f"Git knowledge source {s.name} needs an image with git and python3: set image in the registration file, or pass --project")
     spec = {"repo": s.repo, "ref": s.ref, "include": s.include, "exclude": s.exclude,
             "allow": s.allow_findings, "max_size": s.max_size}
-    key = f"knowledge-{s.name}-{hashlib.sha1(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:8]}"
+    key = f"knowledge-{s.name}-{uuid.uuid4().hex[:8]}"
     runner = job_runner or JobRunner(store, image)
     import asyncio
 
-    res = asyncio.run(runner.run(key, GIT_JOB.replace("__HELPERS__", _helpers_source()), [s.provider],
-                                 files={"spec.json": json.dumps(spec)}, timeout=600))
-    if res.get("error"):
-        raise KnowledgeError(f"Knowledge source {s.name}: {res['error']}")
-    if res.get("findings"):
-        raise _scan_failure(s.name, res["findings"])
-    if not res.get("files"):
-        raise KnowledgeError(f"Knowledge source {s.name} has no files after filtering ({s.repo}@{s.ref})")
-    version = res["version"]
-    if version not in known:
-        store.knowledge_adopt_job(key, s.name, version, KEEP_VERSIONS)
-    return {"name": s.name, "version": version, "files": res["files"], "bytes": res["bytes"], "unchanged": version in known}
+    try:
+        res = asyncio.run(runner.run(key, GIT_JOB.replace("__HELPERS__", _helpers_source()), [s.provider],
+                                     files={"spec.json": json.dumps(spec)}, timeout=600))
+        if res.get("error"):
+            raise KnowledgeError(f"Knowledge source {s.name}: {res['error']}")
+        if res.get("findings"):
+            raise _scan_failure(s.name, res["findings"])
+        if not res.get("files"):
+            raise KnowledgeError(f"Knowledge source {s.name} has no files after filtering ({s.repo}@{s.ref})")
+        version = res["version"]
+        if version not in known:
+            store.knowledge_adopt_job(key, s.name, version, KEEP_VERSIONS)
+        return {"name": s.name, "version": version, "files": res["files"], "bytes": res["bytes"], "unchanged": version in known}
+    except JobError as exc:
+        raise KnowledgeError(f"Knowledge source {s.name}: {exc}") from exc
+    finally:
+        store.discard_job(key)
 
 
 # ---- a run's knowledge -------------------------------------------------------------------
@@ -440,18 +457,19 @@ def refresh(store, kb_root: Path, project: str | None, names: list[str] | None, 
         s = sources.get(n)
         if s is None or s.kind == "mcp":
             continue  # resolve() reports unknown names; mcp has no snapshot
-        versions = store.knowledge_versions(n) if s.kind == "git" else []
-        if s.kind == "git" and versions and _age(versions[0]["synced_at"]) < GIT_REFRESH:
-            continue
-        try:
-            r = sync(store, kb_root, n, project, job_runner)
-        except KnowledgeError as e:
-            if s.kind == "git" and versions:
-                notes.append(f"Knowledge source {n} failed to sync; using the last snapshot {versions[0]['version']}: {e}")
+        with _source_locks.setdefault(n, threading.RLock()):
+            versions = store.knowledge_versions(n) if s.kind == "git" else []
+            if s.kind == "git" and versions and _age(versions[0].get("checked_at") or versions[0]["synced_at"]) < GIT_REFRESH:
                 continue
-            raise
-        if not r.get("unchanged"):
-            notes.append(f"Knowledge source {n} changed and was synced: {r['version']} ({r['files']} files)")
+            try:
+                r = sync(store, kb_root, n, project, job_runner)
+            except KnowledgeError as e:
+                if s.kind == "git" and versions:
+                    notes.append(f"Knowledge source {n} failed to sync; using the last snapshot {versions[0]['version']}: {e}")
+                    continue
+                raise
+            if not r.get("unchanged"):
+                notes.append(f"Knowledge source {n} changed and was synced: {r['version']} ({r['files']} files)")
     return notes
 
 

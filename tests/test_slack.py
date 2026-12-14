@@ -345,3 +345,22 @@ async def test_a_refused_change_request_is_said_in_the_runs_thread(adapter):
     await adapter._changes("blog-development-1", "human", "redo", "U0BOB")
     last = adapter.web.named("chat_postMessage")[-1]
     assert "Change request not delivered: bob may not act" in last["text"] and last["thread_ts"] == "1.2"
+
+
+async def test_failed_root_survives_restart_and_preserves_order(adapter):
+    from unittest.mock import AsyncMock
+    from myorch.channels.slack import SlackState
+    from myorch.storage.events import LoggedEvent
+
+    events = [LoggedEvent(seq=i, key=str(i), at=0, **ev(kind)) for i, kind in
+              enumerate(["run_started", "approval"], 1)]
+    adapter.handle_event = AsyncMock(side_effect=[TimeoutError(), None, None])
+    adapter.relay.events = lambda after, rid, limit: events[after:after + limit]
+    for event in events:
+        await adapter._deliver(event)
+    adapter.state = SlackState(adapter.state.path)
+    adapter.state.data["pending"][events[0].run_id]["due"] = 0
+    await adapter._retry_pending()
+    await adapter._retry_pending()
+    assert not adapter.state.data["pending"]
+    assert [c.args[0]["seq"] for c in adapter.handle_event.await_args_list] == [1, 1, 2]

@@ -34,11 +34,11 @@ class Relay:
     def __init__(self, events, logs):
         self.evs, self.logs = events, logs
 
-    async def runs(self, limit):
-        return [{"run_id": "r1", "status": "RUNNING"}, {"run_id": "r2", "status": "COMPLETED"}]
+    async def running_ids(self):
+        return {"r1"}
 
     def events(self, after, run_id, limit):
-        return [e for e in self.evs if e.run_id == run_id]
+        return [e for e in self.evs if e.run_id == run_id and e.seq > after][:limit]
 
     async def step_files(self, run_id, iid, log_bytes):
         return {"log": self.logs[iid]}
@@ -117,3 +117,14 @@ def test_schedule_helpers():
     assert schedule_id("nightly-sweep") == "myorch-nightly-sweep"
     with pytest.raises(ValueError):
         schedule_id("Bad Name")
+
+
+async def test_watchdog_pages_and_remembers_finished_step(tmp_path):
+    wd = make(tmp_path, Judge("looping"), {}, [5000])
+    wd.relay.evs += [ev(i, "note") for i in range(3, 5001)]
+    wd.relay.evs.append(ev(5001, "step_finished", "implement"))
+    assert await wd.tick() == []
+    assert wd._live["r1"] == (5001, True, {})
+    wd.relay.evs.append(ev(5002, "step_started", "next", at=5000))
+    await wd.tick()
+    assert list(wd._live["r1"][2]) == ["next"]

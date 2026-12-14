@@ -281,7 +281,7 @@ def test_schedules_show_the_runs_they_started_and_can_be_paused_resumed_and_fire
     class Relay:
         client = store = None
 
-        async def runs(self, limit, label=None):
+        async def runs(self, limit, label=None, *, include_active=False):
             return [{"run_id": "development-2", "status": "RUNNING", "source": "schedule:weekly", "requested_at": "b"},
                     {"run_id": "development-1", "status": "COMPLETED", "source": "console", "requested_at": "a"},
                     {"run_id": "development-0", "status": "COMPLETED", "source": "schedule:weekly", "requested_at": "z"}]

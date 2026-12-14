@@ -87,6 +87,7 @@ class Service:
         self.default_user = user  # without login (channels/auth.py) every request acts as this person
         self.log_dir = log_dir
         self._requests: dict[str, str | None] = {}  # run id -> request.md text (it never changes)
+        self._event_locks = [asyncio.Lock() for _ in range(64)]
         self._events: dict[str, list[LoggedEvent]] = {}  # run id -> its events so far (appended by seq)
         self._flows: dict[str, Flow] = {}  # run id -> its flow snapshot (never changes)
         self._runs: tuple[float, list[dict[str, Any]]] = (0.0, [])
@@ -158,12 +159,19 @@ class Service:
 
     async def events(self, run_id: str) -> list[LoggedEvent]:
         """The run's events, read incrementally: only those after the last seq seen are fetched."""
-        have = self._events.setdefault(check_run_id(run_id), [])
+        async with self._event_locks[hash(run_id) % len(self._event_locks)]:
+            return await self._read_events(check_run_id(run_id))
+
+    async def _read_events(self, run_id: str) -> list[LoggedEvent]:
+        have = self._events.pop(run_id, [])
         while True:
             batch = await asyncio.to_thread(self.relay.events, have[-1].seq if have else 0, run_id, 2000)
             have += batch
             if len(batch) < 2000:
-                return have
+                self._events[run_id] = have
+                if len(self._events) > 256:
+                    self._events.pop(next(iter(self._events)))
+                return have.copy()
 
     async def flow(self, run_id: str) -> Flow | None:
         """The run's own flow, as it was expanded at start (the files in flows/ may have changed since)."""
@@ -178,7 +186,7 @@ class Service:
         """relay.runs(): run_started data with the engine's status of each run (briefly cached)."""
         at, cached = self._runs
         if time.monotonic() - at > max_age:
-            cached = await self.relay.runs(500 if self.directory is not None else 200)  # members: enough after filtering
+            cached = await self.relay.runs(500 if self.directory is not None else 200, include_active=True)  # members: enough after filtering
             self._runs = (time.monotonic(), cached)
         return cached
 
@@ -203,7 +211,7 @@ class Service:
                    mine: bool = False) -> dict[str, Any]:
         """Recent runs, plus everything that waits for the user across running runs.
         `label`: a search (relay.runs): every run with that label or whose id contains it, not only recent
-        ones. `mine`: only the runs this person started. The inbox stays that of the recent runs: neither
+        ones. `mine`: only the runs this person started. The inbox covers all active runs: neither
         hides what waits for the user."""
         engine = await self.engine_runs()
         recent = await self._rows(engine, project, limit)
@@ -211,7 +219,9 @@ class Service:
             rows = await self._rows(await self.relay.runs(SEARCH_LIMIT, label=label), project, limit, mine)
         else:
             rows = await self._rows(engine, project, limit, mine) if mine else recent
-        running = list(dict.fromkeys(r["run_id"] for r in recent + rows if r["status"] == "RUNNING"))
+        active = [r for r in engine if r["status"] == "RUNNING"]
+        pending = {r["run_id"] for r in await self._rows(active, project, len(active))}
+        running = sorted(pending | {r["run_id"] for r in rows if r["status"] == "RUNNING"})
         views = await asyncio.gather(*(self.run_detail(rid) for rid in running))
         inbox, prog = [], {}
         for rid, v in zip(running, views):
@@ -219,7 +229,7 @@ class Service:
                 continue
             prog[rid] = runview.progress(v)
             # Only what this person may act on waits on them (the run page shows the same).
-            if any(r["run_id"] == rid for r in recent) and self.can_act(v):
+            if rid in pending and self.can_act(v):
                 inbox += [{**w, "run_id": rid, "project": v.get("project"), "flow": v.get("flow")} for w in v["waiting"]]
         return {"runs": [{**r, **({"progress": prog[r["run_id"]]} if r["run_id"] in prog else {})} for r in rows],
                 "inbox": inbox, "volume_error": self.volume_error}

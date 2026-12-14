@@ -1,6 +1,6 @@
 """The channel relay: what every platform adapter (the console, GitHub, Slack, ...) uses.
 
-The relay only forwards, in three directions, and keeps no run state of its own:
+The relay forwards in three directions. Its in-memory summaries rebuild from the event log.
 
     events    myorch-data/events.db (written by the worker) -> adapters, in seq order
     commands  adapters -> Temporal client (start / reply / approve / reject / request_changes / cancel),
@@ -18,6 +18,7 @@ import itertools
 import logging
 import re
 import secrets
+import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,9 @@ class Relay:
         self.client = client
         self.store = store
         self.events_log = events
+        self._summary_lock = threading.Lock()
+        self._summary_seq = 0
+        self._summary = ({}, {}, {})
         self.config_dir = config_dir
         self.kb_root = kb_root
         self._cfg = cfg or load_config(config_dir / "channels.yaml")
@@ -158,7 +162,12 @@ class Relay:
             if not batch:
                 await asyncio.sleep(FOLLOW_INTERVAL)
 
-    async def runs(self, limit: int = 60, label: str | None = None) -> list[dict[str, Any]]:
+    async def running_ids(self) -> set[str]:
+        query = (f"TaskQueue = '{tc.TASK_QUEUE}' AND WorkflowType = 'FlowWorkflow' "
+                 "AND ExecutionStatus = 'Running'")
+        return {wf.id async for wf in self.client.list_workflows(query)}
+
+    async def runs(self, limit: int = 60, label: str | None = None, *, include_active: bool = False) -> list[dict[str, Any]]:
         """Recent runs: what each run_started event said, with the engine's status and the run's labels
         (myorch/runs.py). The status comes from Temporal because a run terminated from outside (temporal
         workflow terminate) never writes run_finished. Runs Temporal no longer keeps (closed longer ago
@@ -184,7 +193,11 @@ class Relay:
         gone = (rid for rid in reversed(started) if rid not in known and wanted(rid))
         rows += [row(rid, ENDED_STATUS.get(ended.get(rid, ""), "UNKNOWN"))
                  for rid in itertools.islice(gone, max(0, limit - len(rows)))]
-        return rows[:limit]
+        rows = rows[:limit]
+        if include_active and len(live) >= limit:
+            missing = await self.running_ids() - known
+            rows.extend(row(rid, "RUNNING") for rid in sorted(missing))
+        return rows
 
     def run_labels(self, run_id: str) -> list[str]:
         """One run's labels, from its run_started and those of the runs its inputs name."""
@@ -197,14 +210,17 @@ class Relay:
     def _started_events(self) -> tuple[dict[str, dict[str, Any]], dict[str, str], dict[str, str]]:
         """run id -> run_started data (oldest first), run id -> the status of its last run_finished, and
         run id -> the pull request it opened (pr_opened, from a step's pr_url output)."""
-        started: dict[str, dict[str, Any]] = {}
-        ended: dict[str, str] = {}
-        prs: dict[str, str] = {}
-        after = 0
+        with self._summary_lock:
+            return self._refresh_summary()
+
+    def _refresh_summary(self):
+        started, ended, prs = self._summary
+        after = self._summary_seq
         while True:
             batch = self.events_log.read(after=after, limit=2000)
             if not batch:
-                return started, ended, prs
+                self._summary_seq = after
+                return started.copy(), ended.copy(), prs.copy()
             for e in batch:
                 if e.kind == "run_started":
                     started.setdefault(e.run_id, e.data)

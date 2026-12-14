@@ -270,3 +270,17 @@ async def test_start_writes_attached_images_into_the_new_run_before_it_starts(re
     assert "[myorch: attached images]" in kw["files"]["docs/external/request.md"]
     await relay.start("ask", None, {}, "No images", via="web", account="jakobhe")
     assert calls[-1][2].get("run_id") is None  # without images the id is still chosen by the engine
+
+
+async def test_active_outside_recent_window_and_summary_cursor(relay, calls, monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    relay.running_ids = AsyncMock(return_value={"r1", "old"})
+    rows = await relay.runs(2, include_active=True)
+    assert [row["run_id"] for row in rows] == ["r1", "r2", "old"]
+    seq = relay.events_log.last_seq()
+    relay.events_log.append("r1", [("url", "pr_opened", "", {"url": "PR"})])
+    read = Mock(wraps=relay.events_log.read)
+    monkeypatch.setattr(relay.events_log, "read", read)
+    assert (await relay.runs(2))[0]["pr_url"] == "PR"
+    assert read.call_args_list[0].kwargs["after"] == seq

@@ -88,6 +88,11 @@ class DockerVolumeStore:
     def job_source(self, key: str) -> MountSource:
         return self._src(job_dir(key))
 
+    def discard_job(self, key: str) -> None:
+        if not key or "/" in key or key in {".", ".."}:
+            raise ValueError("invalid job key")
+        self._sh(f"rm -rf {shlex.quote('/v/' + job_dir(key))}")
+
     def prepare_job(self, key: str, files: dict[str, str]) -> None:
         import tempfile
 
@@ -410,15 +415,29 @@ class DockerVolumeStore:
         self._sh(f"test -d {src} && mkdir -p {shlex.quote(f'/v/{knowledge_dir(name)}')} && rm -rf {dest} && mv {src} {dest}")
         self._knowledge_finish(name, version, keep)
 
+    def knowledge_select(self, name: str, version: str) -> None:
+        base = shlex.quote(f"/v/{knowledge_dir(name)}")
+        digest = shlex.quote(version.removeprefix("sha256:"))
+        self._sh(f"cd {base} && test -f {digest}/.meta && tmp=$(mktemp .current.XXXXXX) "
+                 f"&& echo {digest} $(date -u +%Y-%m-%dT%H:%M:%SZ) > $tmp && mv $tmp .current")
+
     def knowledge_versions(self, name: str) -> list[dict]:
         base = shlex.quote(f"/v/{knowledge_dir(name)}")
-        out = self._sh(f"if [ -d {base} ]; then cd {base} && for v in $(ls -1t); do "
+        out = self._sh(f"if [ -d {base} ]; then cd {base} && {{ cat .current 2>/dev/null || echo; }} && for v in $(ls -1t); do "
                        f"printf '%s %s\\n' \"$v\" \"$(cat \"$v/.meta\" 2>/dev/null)\"; done; fi")
         rows = []
-        for line in out.splitlines():
+        lines = out.splitlines()
+        current = lines[0].split() if lines else []
+        for line in lines[1:]:
             parts = line.split()
             if len(parts) == 4:
                 rows.append({"version": f"sha256:{parts[0]}", "synced_at": parts[1], "files": int(parts[2]), "bytes": int(parts[3])})
+        if len(current) == 2:
+            for row in rows:
+                if row["version"] == "sha256:" + current[0]:
+                    row["checked_at"] = current[1]
+                    rows.insert(0, rows.pop(rows.index(row)))
+                    break
         return rows
 
     def project_list(self) -> list[str]:

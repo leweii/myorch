@@ -33,6 +33,12 @@ class KStore(FakeStore):
     def knowledge_versions(self, name):
         return list(self.snaps.get(name, []))
 
+    def discard_job(self, key):
+        pass
+
+    def knowledge_select(self, name, version):
+        self.snaps[name].sort(key=lambda r: r["version"] != version)
+
     def knowledge_sync(self, name, version, local_dir, keep=5):
         files = sorted(p.relative_to(local_dir).as_posix() for p in local_dir.rglob("*") if p.is_file())
         self.snaps.setdefault(name, []).insert(0, {"version": version, "synced_at": "t", "files": len(files), "bytes": 0,
@@ -406,3 +412,34 @@ def test_check_lists_the_skills_a_source_holds(tmp_path):
     (src / "x" / "SKILL.md").unlink(); (src / "skills" / "y" / "SKILL.md").unlink()
     assert any("No skills" in p for p in kb.check(root, "pack", None, {"kind": "dir", "path": str(src), "skill": True})["problems"])
     assert kb.skill_names("one", ["SKILL.md", "x/SKILL.md"]) == ["one"]
+
+
+def test_rollback_selects_existing_snapshot(kbroot):
+    store = KStore()
+    path = kbroot.parent / "notes/mdm/README.md"
+    for value in ("A", "B", "A"):
+        path.write_text(value)
+        result = kb.sync(store, kbroot, "notes", "mdm")
+        assert kb.resolve(store, kbroot, "mdm", ["notes"])[0].version == result["version"]
+    assert len(store.snaps["notes"]) == 2
+
+
+def test_concurrent_git_refresh_rechecks_age_after_lock(kbroot):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock, Mock
+
+    store = KStore()
+    store.snaps["team"] = [{"version": "sha256:old", "synced_at": "2001-01-01T00:00:00Z"}]
+
+    def select(name, version):
+        store.snaps[name][0]["checked_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    store.knowledge_select = select
+    store.discard_job = Mock()
+    jobs = Mock(run=AsyncMock(return_value=dict(version="sha256:old", files=1, bytes=5)))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        work = [pool.submit(kb.refresh, store, kbroot, "mdm", ["team"], jobs) for _ in range(2)]
+        assert [w.result() for w in work] == [[], []]
+    jobs.run.assert_awaited_once()
+    store.discard_job.assert_called_once_with(jobs.run.await_args.args[0])
