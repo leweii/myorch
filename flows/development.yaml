@@ -65,6 +65,7 @@ inputs:
     type: string
     label: Start from branch
     more: true
+    labels: false                 # a branch name is not a ticket: the Jira key in it does not become a run label
     hint: "Normally empty. The name of an existing branch of the repository (for example the branch of a ticket this one depends on): the new run's own branch is cut from its tip. The pull request still goes into {{project.base}}, so it also shows the commits of that branch"
   task:
     type: message

@@ -56,6 +56,7 @@ inputs:
     hint: e.g. 18700 or MD-18700  # placeholder in the input box
     prefix: "{{project.jira.key}}-"   # ticket: this prefix is removed, so MD-18700 and 18700 are both stored as 18700. The spec can use {{project.x}}
     required: true                # required. The run does not start without it. Can also be an expression on project, see below
+    labels: false                 # optional: a Jira key found in this input's value does not become a run tag (for inputs that hold a branch name or a path)
     default: ""                   # written into defaults. If defaults has its own value with the same name, defaults wins
   from_run:
     type: run                     # pick from this project's finished runs
