@@ -603,6 +603,7 @@ steps:
       fix: true
       on_exhausted: "{{project.flows.development.on_exhausted}}"
       since: "{{steps.checkout-branch.outputs.since}}"   # continuing a run: CI looks at this run's changes first
+      start: "{{steps.checkout-branch.outputs.start}}"   # from_branch: reviewers and CI see only this run's increment, not the history of the chosen branch
       review_model: claude-sonnet-5-5
       verify_model: claude-opus-5-5
       fix_model: claude-opus-5-5

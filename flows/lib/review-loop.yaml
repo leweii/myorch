@@ -26,6 +26,7 @@ params:
   security:     {type: bool,   default: true}               # whether a separate security review runs
   fix:          {type: bool,   default: true}               # whether blocking issues are fixed automatically
   on_exhausted: {type: string, default: ask, enum: [ask, fail, accept]}
+  start:        {type: string, default: ""}                 # when set (a run cut from another branch), the commit this run started from: round 1 and CI look only at what came after it, not at the history that branch brought along; empty = against base
   since:        {type: string, default: ""}                 # when set, round 1 reviews only the changes after this commit (incremental PR review); used only in the CI script
   requirement_doc: {type: string, default: docs/requirements.md}  # the requirements document the reviewers judge against (the PR review flow passes docs/pr.md)
   review_model: {type: string, default: ""}                 # the model for the reviewers and security; empty means the flow's default
@@ -89,9 +90,12 @@ item:
         prev_head=$(cat "$MYORCH_WORKSPACE/docs/ci/round-$prev/head.txt" 2>/dev/null || true)
         if [ -n "$prev_head" ]; then range="$prev_head..HEAD"
         elif [ -n "{{params.since}}" ]; then range="{{params.since}}..HEAD"
+        elif [ -n "{{params.start}}" ]; then range="{{params.start}}..HEAD"
         else range="origin/{{params.base}}...HEAD"; fi
+        # What the project's checks compare with: this run's own start when it was cut from another branch.
+        cmp="origin/{{params.base}}"; [ -n "{{params.start}}" ] && cmp="{{params.start}}"
         export CI_HEAD="$head" CI_PREV="$prev" CI_RANGE="$range"
-        /sandbox/bin/myorch-checks --base "origin/{{params.base}}" --out "$dir" > /dev/null 2>&1
+        /sandbox/bin/myorch-checks --base "$cmp" --out "$dir" > /dev/null 2>&1
         cp "$dir/report.md" "$MYORCH_WORKSPACE/docs/ci/round-$MYORCH_ROUND.md" 2>/dev/null || echo "(checks.sh wrote no report; see $dir/checks.log)" > "$MYORCH_WORKSPACE/docs/ci/round-$MYORCH_ROUND.md"
         python3 - "$dir/result.json" "$MYORCH_ROUND" <<'PY'
         import json, sys
