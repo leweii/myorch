@@ -814,6 +814,13 @@ function renderItem(it) {
       insts.map((i) => (i.summary || i.error) ? el("div", { class: "es" }, insts.length > 1 ? el("span", { class: "muted", text: `x${i.replica} ` }) : null,
         el("span", { class: i.error || scriptCrashed(i, it.exec) ? "err" : "", text: i.error || stepSummary(i, it.exec) })) : null));
   }
+  if (it.kind === "step_result") {  // what a step that asked questions concluded, after the conversation
+    const insts = it.instances, status = aggStatus(insts);
+    return el("div", { class: `event s-${status}`, title: "Open this step", onclick: () => openTab({ kind: "step", run: S.run, step: insts[0].id }) },
+      el("div", { class: "eh" }, st(status), el("b", { text: `${it.step}${it.round ? ` · round ${it.round}` : ""} · result` })),
+      insts.map((i) => (i.summary || i.error) ? el("div", { class: "es" }, insts.length > 1 ? el("span", { class: "muted", text: `x${i.replica} ` }) : null,
+        el("span", { class: i.error || scriptCrashed(i, it.exec) ? "err" : "", text: i.error || stepSummary(i, it.exec) })) : null));
+  }
   if (it.kind === "question") {
     return bubble(`agent${it.answered ? " answered" : " asking"}`, `${it.step}${it.answered ? "" : " · waiting for your reply"}`,
       el("div", { class: "pre", text: it.text }),
