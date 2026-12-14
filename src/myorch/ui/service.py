@@ -848,13 +848,30 @@ class Service:
             live = [i for i in insts if i["status"] not in ("pending",)]
             if not live:
                 return
-            items.append({"kind": "step", "step": sid, "round": round_, "exec": meta.get("exec"),
-                          "instances": [{k: i.get(k) for k in ("id", "status", "model", "summary", "error", "replica")} for i in live]})
+            keys = ("id", "status", "model", "summary", "error", "replica")
+            # A step that asked and was answered shows its card first, then the conversation, then what it
+            # concluded: the card's summary is the step's final one, so on top it would read before the question.
+            asked = any(e["kind"] == "reply" for i in live for e in said.get(i["id"], []))
+            if asked:
+                items.append({"kind": "step", "step": sid, "round": round_, "exec": meta.get("exec"),
+                              "instances": [{k: (None if k in ("summary", "error") else i.get(k)) for k in keys} for i in live]})
+                for i in live:
+                    said_items(i["id"])
+                    if i["status"] == "waiting_input" and i.get("question"):
+                        items.append({"kind": "question", "step": i["id"], "text": i["question"]["question"],
+                                      "options": i["question"]["options"], "answered": False})
+                if any(i.get("summary") or i.get("error") for i in live):
+                    items.append({"kind": "step_result", "step": sid, "round": round_, "exec": meta.get("exec"),
+                                  "instances": [{k: i.get(k) for k in keys} for i in live]})
+            else:
+                items.append({"kind": "step", "step": sid, "round": round_, "exec": meta.get("exec"),
+                              "instances": [{k: i.get(k) for k in keys} for i in live]})
             for i in live:
-                said_items(i["id"])
-                if i["status"] == "waiting_input" and i.get("question"):
-                    items.append({"kind": "question", "step": i["id"], "text": i["question"]["question"],
-                                  "options": i["question"]["options"], "answered": False})
+                if not asked:
+                    said_items(i["id"])
+                    if i["status"] == "waiting_input" and i.get("question"):
+                        items.append({"kind": "question", "step": i["id"], "text": i["question"]["question"],
+                                      "options": i["question"]["options"], "answered": False})
                 if i["status"] == "waiting_approval":
                     items.append({"kind": "approval", "step": i["id"], "needed": i["approvals_needed"],
                                   "approvals": i["approvals"],

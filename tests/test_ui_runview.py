@@ -315,3 +315,42 @@ def test_changes_without_a_start_are_against_the_base_as_before(tmp_path: Path):
     assert relay.calls == [("changes", "master")] and d["mode"] == "base" and not d["has_start"]
     relay, svc = _changes_service(tmp_path, "not-a-commit")
     assert asyncio.run(svc.changes("r1"))["mode"] == "base"
+
+
+# ---- the conversation reads in the order things happened (MD-18986) --------------------------------------
+
+def _conversation(tmp_path: Path, *items):
+    relay = FakeRelay(events(STARTED, *items))
+    svc = Service(relay, tmp_path, tmp_path, "jakobhe", log_dir=tmp_path / "log")
+
+    async def go():
+        d = await svc.run_detail("r1")
+        return (await svc.conversation("r1", d))["items"]
+
+    return asyncio.run(go())
+
+
+ANALYZE_STARTED = ("step_started", "analyze", {"step": "analyze", "loop": "", "round": 0, "replica": 0, "attempt": 1, "turn": 1})
+
+
+def test_a_step_that_asked_shows_its_conclusion_after_the_conversation(tmp_path: Path):
+    items = _conversation(
+        tmp_path, ANALYZE_STARTED,
+        ("question", "analyze", {"question": "Full or partial?", "options": ["Full"]}),
+        ("replied", "analyze", {"text": "Full", "question": "Full or partial?", "at": "t"}),
+        ("step_finished", "analyze", {"step": "analyze", "loop": "", "round": 0, "replica": 0, "status": "succeeded",
+                                      "summary": "the conclusion", "outputs": {}, "attempts": 1, "turns": 2}))
+    assert [i["kind"] for i in items][:5] == ["request", "step", "question", "said", "step_result"]
+    assert items[1]["instances"][0]["summary"] is None
+    assert items[4]["instances"][0]["summary"] == "the conclusion"
+    assert items[2]["answered"] and items[3]["what"] == "reply"
+
+
+def test_a_step_that_never_asked_is_one_card_with_its_summary_as_before(tmp_path: Path):
+    items = _conversation(
+        tmp_path, ANALYZE_STARTED,
+        ("step_finished", "analyze", {"step": "analyze", "loop": "", "round": 0, "replica": 0, "status": "succeeded",
+                                      "summary": "the conclusion", "outputs": {}, "attempts": 1, "turns": 1}))
+    assert [i["kind"] for i in items][:2] == ["request", "step"]
+    assert "step_result" not in [i["kind"] for i in items]
+    assert items[1]["instances"][0]["summary"] == "the conclusion"
