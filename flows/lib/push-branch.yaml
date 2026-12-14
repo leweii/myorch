@@ -28,14 +28,14 @@ item:
   prompt: |
     set -euo pipefail
     cd "$MYORCH_WORKSPACE/repo"
-    done() { printf '{"status":"ok","summary":"%s","outputs":{"commit":"%s"}}' "$1" "${2:-}" > /sandbox/out/manifest.json; exit 0; }
+    finish() { printf '{"status":"ok","summary":"%s","outputs":{"commit":"%s"}}' "$1" "${2:-}" > /sandbox/out/manifest.json; exit 0; }
     if [ "$MYORCH_BRANCH" = "$MYORCH_PROJECT_BASE" ] || [ "$MYORCH_BRANCH" = master ]; then
       echo "The current branch is the base branch ${MYORCH_BRANCH}. Not pushing." >&2
       exit 3
     fi
     head=$(git rev-parse HEAD)
     if git merge-base --is-ancestor HEAD "origin/$MYORCH_PROJECT_BASE" 2>/dev/null; then
-      done "After {{params.stage}}: no commit beyond ${MYORCH_PROJECT_BASE}, nothing to push"
+      finish "After {{params.stage}}: no commit beyond ${MYORCH_PROJECT_BASE}, nothing to push"
     fi
     basic=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')
     if ! out=$(git -c "http.extraHeader=Authorization: Basic $basic" push --quiet origin "HEAD:refs/heads/$MYORCH_BRANCH" 2>&1); then
@@ -43,4 +43,4 @@ item:
       echo "Could not push $MYORCH_BRANCH after {{params.stage}} (it moved on GitHub, or the token cannot push there). The run goes on; deliver pushes after approval." >&2
       exit 4
     fi
-    done "After {{params.stage}}: pushed $MYORCH_BRANCH at ${head:0:12}" "$head"
+    finish "After {{params.stage}}: pushed $MYORCH_BRANCH at ${head:0:12}" "$head"

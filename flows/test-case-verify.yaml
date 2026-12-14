@@ -279,7 +279,7 @@ steps:
           set -euo pipefail
           node "$MYORCH_WORKSPACE/project/qa/bin/pm-answers.mjs" "$MYORCH_WORKSPACE/docs/qa" "{{loop.round}}" > /tmp/answers.json
           node -e 'const a = require("/tmp/answers.json"); require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok",
-            summary: `${a.answers} PM answer(s) in phase2/pm-answers.md; last round's documents in ${a.archived || "(none)"}`, files: []}))'
+            summary: `${a.answers} PM answer(s) in phase2/pm-answers.md; previous round documents in ${a.archived || "(none)"}`, files: []}))'
 
       # Upstream continues the round-1 planner's session here; this step starts a new one and rebuilds that context
       # from the files (its brief says how).
