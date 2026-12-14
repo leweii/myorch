@@ -166,3 +166,27 @@ def test_cli_list_derives_labels_from_mandates(tmp_path: Path):
                                                          "request": {"run": "ck-development-1f29e33a"}, "labels": ["x"]})
     out = {r.run_id: r.labels for r in cli._with_labels([dev, ev], tmp_path)}
     assert out == {"ck-development-1f29e33a": ["MD-18700"], "eval-hidden-tests-aa": ["x", "MD-18700"]}
+
+
+def test_an_input_declared_labels_false_gives_no_label():
+    decl = {**DECLARED, "from_branch": {"type": "string", "labels": False}}
+    assert fi.input_labels(decl, {"from_branch": "MD-18925", "ticket": "19043"}) == ["MD-19043"]
+    assert fi.start_labels(decl, {"from_branch": "feature/MD-18925-foo", "ticket": "19043"}) == ["MD-19043"]
+
+
+def test_plain_string_inputs_still_give_labels_without_the_declaration():
+    decl = {**DECLARED, "tickets": {"type": "string"}}
+    assert fi.input_labels(decl, {"tickets": "MD-1,MD-2"}) == ["MD-1", "MD-2"]
+
+
+def test_ticket_inputs_come_first_whatever_the_order_of_the_inputs():
+    a = fi.input_labels(DECLARED, {"incident": "MD-1", "from_branch": "x", "ticket": "19043"})
+    b = fi.input_labels(DECLARED, {"ticket": "19043", "from_branch": "x", "incident": "MD-1"})
+    assert a == b == ["MD-19043", "MD-1"]
+
+
+def test_the_development_flow_declares_from_branch_without_labels():
+    import yaml
+    doc = yaml.safe_load((Path(__file__).resolve().parents[1] / "flows" / "development.yaml").read_text())
+    assert doc["inputs"]["from_branch"]["labels"] is False
+    assert fi.input_labels(doc["inputs"], {"from_branch": "MD-18925"}) == []

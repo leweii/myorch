@@ -141,19 +141,22 @@ def clean_labels(labels: Iterable[Any]) -> list[str]:
 def input_labels(declared: dict[str, Any], inputs: dict[str, Any]) -> list[str]:
     """The labels a run's inputs give: a ticket input as a key (with its prefix: 18700 -> MD-18700),
     and the Jira keys in plain string inputs (tickets: "MD-1,MD-2"). Inputs the flow does not declare
-    count as plain strings. Run ids in inputs are followed elsewhere (myorch/runs.py)."""
-    s, out = specs(declared), []
+    count as plain strings. An input declared `labels: false` (a branch name, a path) gives none. The ticket
+    inputs come first whatever the order of `inputs` (the first label is the run's name in the console), then
+    the keys found in other inputs. Run ids in inputs are followed elsewhere (myorch/runs.py)."""
+    s, tickets, others = specs(declared), [], []
     for name, value in (inputs or {}).items():
-        v, kind = str(value or "").strip(), s.get(name, {}).get("type", "string")
-        if not v or kind in FREE_TEXT:
+        spec_ = s.get(name, {})
+        v, kind = str(value or "").strip(), spec_.get("type", "string")
+        if not v or kind in FREE_TEXT or spec_.get("labels") is False:
             continue
         if kind == "ticket":
             keys = jira_keys(v.upper())
-            prefix = str(s[name].get("prefix") or "")
-            out += keys or [v if v.upper().startswith(prefix.upper()) else prefix + v]
+            prefix = str(spec_.get("prefix") or "")
+            tickets += keys or [v if v.upper().startswith(prefix.upper()) else prefix + v]
         else:
-            out += jira_keys(v)
-    return out
+            others += jira_keys(v)
+    return tickets + others
 
 
 def start_labels(declared: dict[str, Any], inputs: dict[str, Any], explicit: Iterable[Any] = ()) -> list[str]:
