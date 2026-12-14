@@ -271,3 +271,47 @@ def test_fold_shows_where_the_run_sits_in_a_chain_and_its_follow_ups():
     assert {k: v["mandate"][k] for k in ("parent_run", "chain_id", "depth")} == {"parent_run": "demo-1", "chain_id": "demo-0", "depth": 2}
     assert v["follow_ups"] == [{"status": "started", "flow": "next", "next_run": "next-1", "reason": "", "depth": 3},
                                {"status": "blocked", "flow": "other", "next_run": "", "reason": "the limit is depth 3", "depth": 3}]
+
+
+# ---- Changes: for a run started from another branch the default is what the run added ---------------
+
+START = "a" * 40
+
+
+def _changes_service(tmp_path: Path, start: str):
+    class R(FakeRelay):
+        async def changes(self, run_id, base):
+            self.calls.append(("changes", base))
+            return {"git/diff": "", "git/log": ""}
+
+    relay = R(events(STARTED))
+    svc = Service(relay, tmp_path, tmp_path, "jakobhe", log_dir=tmp_path / "log")
+    view = {"base": "master", "tree": [{"kind": "step", "id": "checkout-branch", "instances": [
+        {"outputs": {"branch": "b", "since": "", "start": start}}]}]}
+
+    async def detail(run_id):
+        return view
+
+    svc.run_detail = detail
+    return relay, svc
+
+
+def test_changes_default_to_the_commit_a_from_branch_run_started_from(tmp_path: Path):
+    relay, svc = _changes_service(tmp_path, START)
+    d = asyncio.run(svc.changes("r1"))
+    assert relay.calls == [("changes", START)]
+    assert d["mode"] == "start" and d["has_start"] and d["start"] == START[:12] and d["base"] == "master"
+
+
+def test_changes_can_be_asked_against_the_base(tmp_path: Path):
+    relay, svc = _changes_service(tmp_path, START)
+    d = asyncio.run(svc.changes("r1", "base"))
+    assert relay.calls == [("changes", "master")] and d["mode"] == "base" and d["has_start"]
+
+
+def test_changes_without_a_start_are_against_the_base_as_before(tmp_path: Path):
+    relay, svc = _changes_service(tmp_path, "")
+    d = asyncio.run(svc.changes("r1"))
+    assert relay.calls == [("changes", "master")] and d["mode"] == "base" and not d["has_start"]
+    relay, svc = _changes_service(tmp_path, "not-a-commit")
+    assert asyncio.run(svc.changes("r1"))["mode"] == "base"

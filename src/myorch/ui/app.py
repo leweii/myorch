@@ -407,7 +407,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
 
     async def changes(req: Request) -> Response:
         try:
-            d = await svc.changes(req.path_params["rid"])
+            d = await svc.changes(req.path_params["rid"], req.query_params.get("against"))
         except (ValueError, RuntimeError) as e:
             return err(str(e))
         d["summary_html"] = render_md(d["summary"]) if d["summary"] else None

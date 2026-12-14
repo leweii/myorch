@@ -100,7 +100,8 @@ def test_continuing_starts_from_the_delivered_commit_not_the_merge_into_develop(
     assert _git(repo, "rev-parse", "HEAD") == s["delivered"] != s["merge"]
     assert _git(repo, "branch", "--show-current") == BRANCH
     assert _git(repo, "rev-list", "--count", "origin/master..HEAD") == "1"     # no develop history
-    assert json.loads((tmp_path / "manifest.json").read_text())["outputs"]["since"] == s["delivered"]
+    out = json.loads((tmp_path / "manifest.json").read_text())["outputs"]
+    assert out["since"] == s["delivered"] and out["start"] == ""     # from_run keeps its own marker
     assert _git(repo, "for-each-ref", "refs/myorch-prev/") == ""               # the borrowed refs are gone
     assert (s["ws"] / "docs/previous/requirements.md").read_text() == "Item"
 
@@ -162,7 +163,7 @@ def test_from_branch_cuts_the_runs_own_branch_from_the_chosen_one(tmp_path: Path
     assert _git(repo, "branch", "--show-current") == "MD-1-myorch-r"      # never the chosen branch itself
     assert _git(repo, "rev-parse", "HEAD") == s["delivered"]
     out = json.loads((tmp_path / "manifest.json").read_text())["outputs"]
-    assert out == {"branch": "MD-1-myorch-r", "since": ""}                # not a continuation
+    assert out == {"branch": "MD-1-myorch-r", "since": "", "start": s["delivered"]}   # not a continuation; started here
     assert f"branch {BRANCH}, 1 commit(s) ahead of origin/master" in (s["ws"] / "memory/MEMORY.md").read_text()
 
 
