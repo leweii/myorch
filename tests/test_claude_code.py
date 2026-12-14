@@ -1,5 +1,6 @@
 """The Claude Code channel (channels/claude_code.py) and the channel API's rules for agents."""
 
+import asyncio
 import io
 import json
 
@@ -277,3 +278,113 @@ def test_a_blocked_follow_up_is_pushed_with_its_reason_and_chain():
     assert not sub().wants(ev("chain_started", flow="b", next_run="b-2"))  # the follow-up itself says what it does
     v = run_view([ev("run_started", **STARTED), ev("run_finished", status="succeeded"), e])
     assert v["follow_ups"] == [{"flow": "b", "next_run": "", "reason": e["data"]["reason"], "depth": None}]
+
+
+# ---- the pump survives what kills a single connection (sleep, network, the console restarting) ------
+
+class PumpApi(FakeApi):
+    """latest_seq / events / follow that fail on demand, so the pump has to come back by itself."""
+
+    def __init__(self, *, latest_fails=0, events_fails=0, follow_fails=0, stream=()):
+        super().__init__()
+        self.latest_fails, self.events_fails, self.follow_fails = latest_fails, events_fails, follow_fails
+        self.stream, self.follows = list(stream), []
+
+    async def latest_seq(self):
+        if self.latest_fails:
+            self.latest_fails -= 1
+            raise OSError("console unreachable")
+        return 0
+
+    async def events(self, after=0, run=None, limit=500):
+        if self.events_fails:
+            self.events_fails -= 1
+            raise OSError("network is coming back")
+        return [ev("run_started", seq=1, run=run, **STARTED)] if run else []
+
+    async def follow(self, after):
+        self.follows.append(after)
+        if self.follow_fails:
+            self.follow_fails -= 1
+            raise OSError("connection reset")
+        for e in self.stream:
+            if e["seq"] > after:
+                yield e
+        await asyncio.Event().wait()
+
+
+async def _pump(monkeypatch, tmp_path, api):
+    real_sleep = asyncio.sleep
+
+    async def quick(_):
+        await real_sleep(0)
+
+    monkeypatch.setattr("myorch.channels.claude_code.asyncio.sleep", quick)
+    s, out = server(api, tmp_path)
+    s.sub.runs.pop("blog-development-1")        # so know() has to ask the api
+    task = asyncio.create_task(s.pump())
+    for _ in range(200):
+        if sent(out):
+            break
+        await real_sleep(0.001)
+    return s, out, task
+
+
+APPROVAL = ev("approval", seq=1, step="human-review", needed=1, risk="low")
+
+
+async def test_a_failed_run_lookup_delays_the_notice_it_does_not_lose_it(monkeypatch, tmp_path):
+    api = PumpApi(events_fails=2, stream=[APPROVAL])
+    s, out, task = await _pump(monkeypatch, tmp_path, api)
+    assert not task.done() and sent(out)       # asked again in the next round; without run_started 'mine' would drop it
+    assert sent(out)[0]["params"]["meta"]["kind"] == "approval"
+    task.cancel()
+
+
+async def test_the_pump_reconnects_after_the_stream_fails(monkeypatch, tmp_path):
+    api = PumpApi(follow_fails=2, stream=[APPROVAL])
+    s, out, task = await _pump(monkeypatch, tmp_path, api)
+    assert len(api.follows) == 3 and sent(out) and not task.done()
+    task.cancel()
+
+
+async def test_the_pump_starts_late_when_the_console_is_unreachable_at_first(monkeypatch, tmp_path):
+    api = PumpApi(latest_fails=2, stream=[APPROVAL])
+    s, out, task = await _pump(monkeypatch, tmp_path, api)
+    assert sent(out) and not task.done()
+    task.cancel()
+
+
+async def test_a_reconnect_resumes_after_the_last_event_handled(monkeypatch, tmp_path):
+    seen = []
+
+    class Api(PumpApi):
+        async def follow(self, after):
+            seen.append(after)
+            if len(seen) == 1:
+                yield ev("approval", seq=7, step="human-review", needed=1, risk="low")
+                raise OSError("reset")
+            await asyncio.Event().wait()
+
+    s, out, task = await _pump(monkeypatch, tmp_path, Api())
+    for _ in range(50):
+        await asyncio.sleep(0.001)
+    assert seen[:2] == [0, 7] and len(sent(out)) == 1       # no event twice
+    task.cancel()
+
+
+async def test_two_sessions_saving_the_same_cursor_file_never_raise(tmp_path):
+    a, _ = server(FakeApi(), tmp_path)
+    b, _ = server(FakeApi(), tmp_path)
+
+    def spin(srv, start):
+        for i in range(1000):
+            srv.save_cursor(start + i)
+
+    await asyncio.gather(asyncio.to_thread(spin, a, 0), asyncio.to_thread(spin, b, 5000))
+    assert "cursor" in json.loads((tmp_path / "cursor.json").read_text())
+
+
+async def test_the_event_stream_has_a_read_timeout_longer_than_the_keepalive():
+    from myorch.channels.claude_code import SSE_READ_TIMEOUT
+    assert 15 < SSE_READ_TIMEOUT <= 60

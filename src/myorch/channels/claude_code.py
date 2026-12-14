@@ -36,6 +36,7 @@ import logging
 import os
 import re
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,7 @@ from myorch.storage.events import token_header
 log = logging.getLogger("myorch.claude_code")
 SERVER = {"name": "myorch", "version": "0.1.0"}
 VIA = "claude-code"
+SSE_READ_TIMEOUT = 45.0  # three keepalives (channels/http.py sends one every 15 s)
 NOTIFY_KINDS = ("run_finished", "question", "approval", "approval_reminder", "pr_opened", "step_finished", "chain_blocked")
 FAILED = ("failed", "blocked")
 META_KEY = re.compile(r"^[A-Za-z0-9_]+$")
@@ -242,14 +244,15 @@ class Myorch:
         return after
 
     async def follow(self, after: int):
-        """Every event after `after`, over SSE, reconnecting with the last seq seen."""
+        """Every event after `after`, over SSE, reconnecting with the last seq seen. The server sends a keepalive
+        every 15 s, so a silent connection for SSE_READ_TIMEOUT is dead (a half-open socket after sleep): reconnect."""
         import aiohttp
 
         backoff = 1.0
         while True:
             try:
                 async with self.http.get(self.url + "/channel/events", params={"after": str(after)},
-                                         timeout=aiohttp.ClientTimeout(total=None, sock_read=None)) as r:
+                                         timeout=aiohttp.ClientTimeout(total=None, sock_read=SSE_READ_TIMEOUT)) as r:
                     backoff, data = 1.0, []
                     async for raw in r.content:
                         line = raw.decode(errors="replace").rstrip("\r\n")
@@ -389,37 +392,52 @@ class ChannelServer:
 
     def save_cursor(self, seq: int) -> None:
         self.cursor_file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.cursor_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"cursor": seq}))
-        tmp.replace(self.cursor_file)
+        # one temporary file per process: sessions of the same person share this file. A lost cursor costs at most
+        # one repeated digest, never the push, so a failed write is logged and dropped.
+        tmp = self.cursor_file.with_suffix(f".tmp.{os.getpid()}.{threading.get_ident()}")
+        try:
+            tmp.write_text(json.dumps({"cursor": seq}))
+            tmp.replace(self.cursor_file)
+        except OSError as ex:
+            log.warning("could not save the cursor: %s", ex)
 
     async def know(self, rid: str) -> dict[str, Any]:
         """run_started data of a run (flow, project, initiator), fetched once."""
         if rid not in self.sub.runs:
-            first = await self.api.events(after=0, run=rid, limit=1)
+            first = await self.api.events(after=0, run=rid, limit=1)  # fails: the pump's next round asks again
             self.sub.runs[rid] = first[0]["data"] if first and first[0]["kind"] == "run_started" else {}
         return self.sub.runs[rid]
 
     async def pump(self) -> None:
-        try:
-            latest = await self.api.latest_seq()
-            cursor = self.load_cursor()
-            if cursor is not None and cursor < latest:
-                await self.catch_up(cursor, latest)
-            cursor = latest if cursor is None else max(cursor, latest)
-            self.save_cursor(cursor)
-            async for e in self.api.follow(cursor):
-                if e["kind"] == "run_started":
-                    self.sub.runs[e["run_id"]] = e["data"]
-                if e["kind"] in NOTIFY_KINDS:
-                    run = await self.know(e["run_id"])
-                    if self.sub.wants(e):
-                        await self.notify(*notice(e, run))
-                self.save_cursor(e["seq"])
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("event pump stopped")
+        """Push events for as long as the process lives: one failure (the network after sleep, the console
+        restarting) ends a round, not the push. Each round resumes after the last event handled."""
+        backoff = 1.0
+        last: int | None = None   # the last seq handled in this process; None before the first round succeeded
+        while True:
+            try:
+                if last is None:
+                    latest = await self.api.latest_seq()
+                    cursor = self.load_cursor()
+                    if cursor is not None and cursor < latest:
+                        await self.catch_up(cursor, latest)
+                    last = latest if cursor is None else max(cursor, latest)
+                    self.save_cursor(last)
+                async for e in self.api.follow(last):
+                    backoff = 1.0
+                    if e["kind"] == "run_started":
+                        self.sub.runs[e["run_id"]] = e["data"]
+                    if e["kind"] in NOTIFY_KINDS:
+                        run = await self.know(e["run_id"])
+                        if self.sub.wants(e):
+                            await self.notify(*notice(e, run))
+                    last = max(last, e["seq"])
+                    self.save_cursor(last)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("event pump failed; trying again in %.0fs", backoff)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 30.0)
 
     async def catch_up(self, cursor: int, latest: int) -> None:
         lines, after = [], cursor
