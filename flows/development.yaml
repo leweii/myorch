@@ -422,6 +422,7 @@ steps:
       design_question: "The questions a person must decide, in English. With several questions, write all of them, one per line, numbered 1. 2."
       design_options: "With one question: its candidate answers, the first one is your recommendation. With several questions: leave empty and write the options after each question."
       checks_passed: "Whether all project checks passed (true/false). Must be true when status is ok."
+      publish: 'Object keyed by each affected Gradle module name, e.g. {":backend:api":{"breaking":true,"evidence":"Api.java: removed getItem"}}. Otherwise {}.'
     limits: { timeout: 75m, retries: 1, input_timeout: 24h }
     prompt: |
       You are the developer of this change, from reading the requirement to committing the code.
@@ -548,6 +549,10 @@ steps:
       - Behaviour changes: changes that affect other modules, downstream systems, other services or existing users, or that need another team to cooperate.
       - Choices the requirement does not cover but that clearly change the size of the implementation.
       If project/guide/ has extra rules for this project, follow them too.
+      Exception overriding project guidance: for root publish.json Gradle modules, never infer versions from git history,
+      edit publication metadata, or ask about versions, breaking flags or endpoints. A script owns these, including on
+      continuations: patch only, major/minor reserved for Sprint DevOps. For these modules ask only about unresolved API
+      choices, not explicitly requested changes such as removing unused endpoints. Do not mark automatic metadata as a design decision.
       For decisions already in decisions.md, follow them on questions of the same kind, do not ask again, and write in "Sources" which entry you used. When the situation differs from the record, ask as usual and say what differs.
       A small confirmed question does not mean you may also change neighbouring code or styles.
       You decide the other technical details; write them in the design.
@@ -573,6 +578,11 @@ steps:
       5. Commit once on the current branch.
          Use outputs.title as the first line of the commit message. When the project conventions require the ticket number, add it as they say.
          Commit only on the current branch; do not switch branches.
+      6. Run /sandbox/bin/myorch-publish --list after committing. For every listed module inspect the full indicated
+         diff (not just this run's increment on a continuation). Return outputs.publish with concrete file/symbol evidence.
+         Breaking: removing or renaming APIs, fields or JSON properties, changing types or paths, adding required request
+         fields or enum values callers deserialize. Adding optional fields or new APIs alone is compatible (false).
+         If you cannot establish compatibility, fail with the missing evidence; never guess false.
 
       ## When to stop
       You may decide details the requirements and design do not state; write them in "Assumptions" in the implementation record.
@@ -582,11 +592,19 @@ steps:
       - Checks fail because of the code and you cannot fix them (failures under "environment" do not count; see phase 3 step 3).
       When you stop, set status in the manifest to failed. In the summary, give the reason and what you already tried.
 
+  - id: publish-develop
+    harness: script
+    profile: dev-write
+    needs: [develop]
+    when: "steps.develop.outputs.proceed != false"
+    prompt: |
+      /sandbox/bin/myorch-publish > /sandbox/out/manifest.json
+
   # ③b The work so far goes to the run's branch on GitHub (no pull request, nothing merged; a failed push
   # does not stop the run). Again after review (push-reviewed); deliver pushes the approved commit.
   - use: lib/push-branch.yaml
     id: push-develop
-    needs: [develop]
+    needs: [publish-develop]
     when: "steps.develop.outputs.proceed != false and not inputs.at"   # a replay never pushes
     with: {stage: develop}
 

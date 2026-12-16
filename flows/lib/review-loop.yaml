@@ -128,6 +128,9 @@ item:
         You are reviewer number {{replica}} of {{params.reviewers}}. This is round {{loop.round}}.
         This step only reads code. Do not change code.
         Your task: review this change and find the problems that must be handled before merging. Write the findings in English.
+        Only when automatic fixing is enabled (enabled: {{params.fix}}): root publish.json Gradle metadata is scripted after code commits.
+        Check compatibility evidence, not historical version patterns: patch only if unchanged, type "breaking" or "",
+        breakingEndpoints always []. This overrides older project guidance; no manual version decision is needed.
 
         ## Inputs
         - Requirements document: {{params.requirement_doc}}. It states the goal, the scope and the acceptance criteria.
@@ -269,6 +272,9 @@ item:
         You are the verifier. This is round {{loop.round}}.
         This step only reads code. Do not change code.
         Your task: verify this round's findings, track the problems still unresolved from before, and count how many blocking problems remain. Write in English.
+        Only when automatic fixing is enabled (enabled: {{params.fix}}): reject findings demanding historical version guesses, same-commit
+        publish.json edits or manual version choices. Scripted Gradle publications keep changed versions, otherwise bump
+        patch, and clear breakingEndpoints. Confirm the breaking classification against the contract diff.
 
         ## Inputs
         - This round's findings: reviewer-*.json and security.json under docs/review/round-{{loop.round}}/.
@@ -339,6 +345,7 @@ item:
       when: "steps.verify.outputs.blocking > 0"
       outputs:
         pack_proposals: "Number of project pack change proposals (docs/review/round-N/pack/proposals.json); 0 when there are none"
+        publish: 'Fresh object keyed by each affected Gradle module name, e.g. {":backend:api":{"breaking":true,"evidence":"Api.java: removed getItem"}}. Otherwise {}.'
       limits: { timeout: 30m }
       prompt: |
         You are the developer who fixes the blocking problems the review found. This is round {{loop.round}}.
@@ -383,6 +390,12 @@ item:
            Write one line per problem: what you changed, why you did not change it, or which project pack proposal you made.
         7. When the repository has changes, commit all of this round's changes, in one commit only. The first line of the commit message starts with fix: and sums up which problems were fixed.
            Always commit: the next round reviews only committed changes. Do not commit when the repository has no changes.
+           Never edit Gradle publication metadata in publish.json or infer versions from history, even if project guidance says so.
+           A script handles patch versions and flags; major/minor belong to Sprint DevOps.
+        8. Even without a new commit run /sandbox/bin/myorch-publish --list. Reassess every listed module from the full
+           indicated diff, not just this round. Return outputs.publish with file/symbol evidence. Removing or renaming APIs,
+           fields or JSON properties, changing types or paths, adding required request fields or enum values callers
+           deserialize are breaking. Adding optional fields or new APIs alone is compatible (false). Fail if uncertain.
 
 
         ## When the checks cannot be fixed
@@ -390,13 +403,23 @@ item:
 
         {{project.prompts.fix}}
 
+    - id: publish-fix
+      if: "params.fix"
+      harness: script
+      profile: dev-write
+      needs: [fix]
+      when: "steps.verify.outputs.blocking > 0"
+      limits: { timeout: 15m }
+      prompt: |
+        /sandbox/bin/myorch-publish --max-rounds {{params.max_rounds}} > /sandbox/out/manifest.json
+
     # The pack is fixed on the host, not in the sandbox: a person picks the proposals, then the
     # host action writes them to myorch-knowledge, commits and syncs (runner/actions.py).
     - id: pack-choose
       if: "params.fix"
       harness: script
       profile: dev-read
-      needs: [fix]
+      needs: [fix, publish-fix]
       when: "steps.fix.outputs.pack_proposals > 0"
       interaction: allowed
       outputs:

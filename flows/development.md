@@ -39,8 +39,9 @@ The graph above is expanded for cookbook, which has the most steps. blog and myo
 | `checkout-branch` | Creates this run's branch. The branch name comes from the project pack's `branch` (cookbook: `MD-<ticket number>-myorch-<run ID>`; blog and myorch: `myorch/<run ID>`). Runs the project's `setup.sh`. With the project's `media`, clones that repository's `paths` into `/sandbox/workspace/media` (continuing: carries over the previous run's unpushed files there). When continuing, it switches to the previous run's branch; when replaying, to `at`. See the two sections below | `outputs.branch`, `outputs.since` |
 | `fetch-ticket` | Only when the project has Jira. Reads the ticket with the Jira REST API (read-only), writes it as `docs/external/ticket.md`, downloads screenshots. See "Reading the ticket" | `docs/external/ticket.md`, `docs/external/attachments/` |
 | `develop` | Does it all in one session: writes the requirements document, writes the technical design, asks all questions that need a human decision at once, changes the code, runs the checks, writes the implementation record, commits once. See "develop" | `docs/requirements.md`, `docs/design.md`, `docs/implementation.md`, one commit |
-| `push-develop` | Pushes the run's branch as `develop` left it ([`lib/push-branch.yaml`](lib/push-branch.yaml)): only that branch, a normal push, no pull request. Nothing to push (no commit) is fine. A failed push is recorded and the run goes on. Not in replays | `outputs.commit` |
-| `review-fix` loop | `ci` (the project's `checks.sh`) → `review` (count per project) and `security` in parallel → `verify` checks the findings and computes `blocking` → `fix` (only when `blocking > 0`) → `pack-choose`, `pack-apply` (only when `fix` proposed project pack changes). The number of rounds and what happens when they run out depend on the project. See "The review loop" | `docs/ci/round-N.md`, `docs/review/round-N/` |
+| `publish-develop` | Syncs affected Gradle publications before the first push and CI. See "Published interfaces" | `outputs.modules`, a `publish.json` commit if needed |
+| `push-develop` | Pushes the run's branch after publication sync ([`lib/push-branch.yaml`](lib/push-branch.yaml)): only that branch, a normal push, no pull request. Nothing to push (no commit) is fine. A failed push is recorded and the run goes on. Not in replays | `outputs.commit` |
+| `review-fix` loop | `ci` (the project's `checks.sh`) → `review` (count per project) and `security` in parallel → `verify` checks the findings and computes `blocking` → `fix` and `publish-fix` (only when `blocking > 0`) → `pack-choose`, `pack-apply` (only when `fix` proposed project pack changes). The number of rounds and what happens when they run out depend on the project. See "The review loop" | `docs/ci/round-N.md`, `docs/review/round-N/` |
 | `takeaway-trail` | Only with `flows.development.takeaway` (cookbook). Host action: writes the run's history so far to `docs/takeaway/trail.json` | `trail.json` |
 | `takeaway` | Same condition. Read-only agent: writes the task info `task.md` and the lessons `takeaway.md` | `docs/takeaway/task.md`, `takeaway.md` |
 | `takeaway-redact` | Same condition. Host action: deletes lines that look like secrets from the two files | |
@@ -91,6 +92,14 @@ docs/
 └── delivery.md               delivery note
 repo/myorch/<date>-<run ID>/  task.md, takeaway.md (committed on the branch, only for takeaway projects)
 ```
+
+## Published interfaces
+
+For a root `publish.json` with Gradle `modules[].name`, `/sandbox/bin/myorch-publish --list` maps `:backend:api` to `backend/api/`. It checks both sides of moves and deletions in `base...HEAD`. The base is `origin/<base>` (the replay commit for `at`), or the starting tip for `from_branch`. A `from_run` continuation still assesses the whole ticket, not just commits after `since`. No affected modules means no edit.
+
+After committing, `develop` and each `fix` report `outputs.publish` keyed by the listed names. Each value needs a boolean `breaking` and nonempty `evidence` citing the contract diff. Removing or renaming an API, field or JSON property, changing types or paths, adding required request fields or enum values that callers deserialize is breaking. Adding optional fields or new APIs alone is compatible. Missing or invalid verdicts fail the sync before writing.
+
+`publish-develop` and `publish-fix` run the script, not an agent. Only a version still equal to the merge-base version gets a patch bump (`36.2.0` → `36.2.1`); Sprint DevOps owns major/minor. Each sync sets `type` to `breaking` or the empty string and clears `breakingEndpoints`. This supersedes project advice to guess from history or ask about version choices. Unresolved product or API decisions still go to a person. CI reviews the resulting commit; a fix at the round limit also runs `myorch-checks` directly because there may be no next round.
 
 ## develop
 

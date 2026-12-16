@@ -114,7 +114,9 @@ def test_development_uses_the_review_loop():
     f = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"}, PROJECT))
     lp = loop_of(f)
     assert lp.id == "review-fix" and lp.needs == ["push-develop"] and lp.max_rounds == 3
-    assert [s.id for s in lp.steps] == ["ci", "review", "security", "verify", "fix", "pack-choose", "pack-apply"]
+    assert [s.id for s in lp.steps] == ["ci", "review", "security", "verify", "fix", "publish-fix", "pack-choose", "pack-apply"]
+    assert lp.steps[5].needs == ["fix"] and lp.steps[5].when == lp.steps[4].when
+    assert next(i for i in f.steps if i.id == "push-develop").needs == ["publish-develop"]
     assert lp.steps[1].fanout == 3 and lp.on_exhausted == "ask"  # the defaults of flows.development
     assert "origin/master" in lp.steps[0].prompt and f.image == "img"  # {{project.x}} filled in (CI computes the range)
     assert "{{steps.ci.outputs.range}}" in lp.steps[1].prompt  # reviewers get the range from this round's CI
@@ -128,7 +130,7 @@ def test_the_project_pack_shapes_development():
                                                    "on_exhausted": "accept"}},
              "prompts": {"develop": "## Blog\nThis is a personal blog.", "review": "## Also check for the blog\n- links"}}
     f = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"task": "x"}, light))
-    assert [i.id for i in f.steps] == ["sync-master", "checkout-branch", "develop", "push-develop", "review-fix", "risk-rules",
+    assert [i.id for i in f.steps] == ["sync-master", "checkout-branch", "develop", "publish-develop", "push-develop", "review-fix", "risk-rules",
                                        "classify-risk", "push-reviewed", "human-review", "deliver"]  # no Jira, no takeaway
     assert next(i for i in f.steps if i.id == "develop").needs == ["checkout-branch"]
     assert next(i for i in f.steps if i.id == "risk-rules").needs == ["review-fix"]  # takes over takeaway-commit's
@@ -143,7 +145,7 @@ def test_the_project_pack_shapes_development():
     g = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"}, full))
     ids = [i.id for i in g.steps]
     assert ids[:4] == ["sync-master", "checkout-branch", "fetch-ticket", "develop"]
-    assert ids[6:10] == ["takeaway-trail", "takeaway", "takeaway-redact", "takeaway-commit"]
+    assert ids[7:11] == ["takeaway-trail", "takeaway", "takeaway-redact", "takeaway-commit"]
     assert next(i for i in g.steps if i.id == "risk-rules").needs == ["takeaway-commit"]
     assert g.inputs["ticket"]["prefix"] == "MD-" and g.inputs["incident"]["type"] == "string"
     assert loop_of(g).steps[1].fanout == 3 and "{{project." not in read_flow_file(
