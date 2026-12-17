@@ -6966,6 +6966,9 @@ deploy/update.sh
 </tr>
 </tbody>
 </table>
+<h3 id="11-troubleshooting--windows-claude-code-channel">Windows: Claude Code channel</h3>
+<p>If Claude Code times out after 30000 ms during MCP initialization, check stderr for <code>[WinError 6]</code> in <code>connect_read_pipe</code>. On Windows, <code>ProactorEventLoop</code> expects a pipe opened for overlapped I/O. The stdin pipe inherited from Claude Code may not support it.</p>
+<p>Update myorch and restart Claude Code. The channel reads newline-delimited UTF-8 JSON on a background thread on Windows. No event loop setting is needed. On macOS and Linux it still uses <code>connect_read_pipe</code>. Run <code>/mcp</code> in Claude Code and check that <code>myorch</code> is connected.</p>
 <h3 id="11-troubleshooting--event-log">Event log</h3>
 <table>
 <thead>
