@@ -39,6 +39,12 @@
 | `status` or `resume` reports `RPCError: workflow not found for ID: ...` | Temporal keeps runs only for 24 hours after they end. For older runs, use the console (the status comes from the event log), or read the workspace with `myorch ws` or `myorch export` |
 | Old runs show `UNKNOWN` in `myorch list` | Same as above: Temporal has deleted them. The console's list shows the final status from the event log |
 
+### Windows: Claude Code channel
+
+If Claude Code times out after 30000 ms during MCP initialization, check stderr for `[WinError 6]` in `connect_read_pipe`. On Windows, `ProactorEventLoop` expects a pipe opened for overlapped I/O. The stdin pipe inherited from Claude Code may not support it.
+
+Update myorch and restart Claude Code. The channel reads newline-delimited UTF-8 JSON on a background thread on Windows. No event loop setting is needed. On macOS and Linux it still uses `connect_read_pipe`. Run `/mcp` in Claude Code and check that `myorch` is connected.
+
 ### Event log
 
 | Symptom | Cause and fix |

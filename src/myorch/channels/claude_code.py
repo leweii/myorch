@@ -34,9 +34,12 @@ import getpass
 import json
 import logging
 import os
+import queue
 import re
 import sys
 import threading
+from collections.abc import AsyncIterator
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
 
@@ -320,6 +323,52 @@ TOOLS = [
 ]
 
 
+LINE_LIMIT = 16 * 1024 * 1024
+
+
+async def stdin_lines() -> AsyncIterator[bytes]:
+    if sys.platform != "win32":
+        reader = asyncio.StreamReader(limit=LINE_LIMIT)
+        loop = asyncio.get_running_loop()
+        await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
+        async for line in reader:
+            yield line
+        return
+
+    # Proactor cannot attach to an ordinary inherited pipe. A blocked read must not
+    # hold sys.stdin's buffer lock or keep asyncio.run waiting for its executor.
+    requests: queue.SimpleQueue[Future[bytes] | None] = queue.SimpleQueue()
+    stream = os.fdopen(os.dup(sys.stdin.fileno()), "rb")
+
+    def read() -> None:
+        with stream:
+            while (request := requests.get()) is not None:
+                if not request.set_running_or_notify_cancel():
+                    return
+                try:
+                    line = stream.readline(LINE_LIMIT + 1)
+                except OSError as ex:
+                    request.set_exception(ex)
+                    return
+                request.set_result(line)
+                if not line:
+                    return
+
+    threading.Thread(target=read, daemon=True).start()
+    try:
+        while True:
+            request: Future[bytes] = Future()
+            requests.put(request)
+            line = await asyncio.wrap_future(request)
+            if not line:
+                return
+            if len(line) > LINE_LIMIT and not line.endswith(b"\n"):
+                raise ValueError("MCP message exceeds the line limit")
+            yield line
+    finally:
+        requests.put(None)
+
+
 class ChannelServer:
     def __init__(self, api: Myorch, sub: Subscription, cursor_file: Path, out=None) -> None:
         self.api, self.sub, self.cursor_file = api, sub, cursor_file
@@ -369,18 +418,20 @@ class ChannelServer:
             log.exception("request %s failed", method)
             await self.send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": str(ex)}})
 
-    async def serve(self, reader: asyncio.StreamReader) -> None:
-        while line := await reader.readline():
-            if not line.strip():
-                continue
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                log.warning("not JSON: %r", line[:200])
-                continue
-            asyncio.create_task(self.handle(msg))
-        for t in self.tasks:
-            t.cancel()
+    async def serve(self, lines: AsyncIterator[bytes]) -> None:
+        try:
+            async for line in lines:
+                if not line.strip():
+                    continue
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    log.warning("not JSON: %r", line[:200])
+                    continue
+                asyncio.create_task(self.handle(msg))
+        finally:
+            for t in self.tasks:
+                t.cancel()
 
     # ---- push ----
 
@@ -579,11 +630,8 @@ async def main() -> None:
     sub = Subscription(me, os.environ.get("MYORCH_SCOPE", "mine"), os.environ.get("MYORCH_PROJECTS", "").split(","))
     cursor = Path(os.environ.get("MYORCH_CURSOR_FILE") or Path.home() / ".cache" / "myorch" / f"claude-code-{me}.json")
     server = ChannelServer(api, sub, cursor)
-    loop = asyncio.get_running_loop()
-    reader = asyncio.StreamReader(limit=16 * 1024 * 1024)
-    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
     try:
-        await server.serve(reader)
+        await server.serve(stdin_lines())
     finally:
         await api.close()
 

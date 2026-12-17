@@ -3,9 +3,13 @@
 import asyncio
 import io
 import json
+import os
+import sys
+from types import SimpleNamespace
 
 import pytest
 
+from myorch.channels import claude_code
 from myorch.channels.claude_code import TOOLS, ChannelServer, Subscription, notice, run_view
 from myorch.channels.http import create_channel_app
 
@@ -102,6 +106,63 @@ def server(api, tmp_path, scope="mine"):
 
 def sent(out):
     return [json.loads(l) for l in out.getvalue().decode().splitlines()]
+
+
+async def test_windows_stdin_keeps_binary_lines_and_eof(monkeypatch):
+    r, w = os.pipe()
+    with os.fdopen(r, "rb") as source, os.fdopen(w, "wb") as writer:
+        monkeypatch.setattr(claude_code, "sys", SimpleNamespace(platform="win32", stdin=source))
+        lines = ["你好\r\n".encode(), b"\n", b"last"]
+        writer.write(b"".join(lines))
+        writer.close()
+        async with asyncio.timeout(5):
+            assert [line async for line in claude_code.stdin_lines()] == lines
+
+
+async def test_unix_stdin_uses_asyncio_pipe(monkeypatch):
+    source = object()
+    monkeypatch.setattr(claude_code, "sys", SimpleNamespace(platform="darwin", stdin=source))
+
+    async def connect(factory, pipe):
+        assert pipe is source
+        protocol = factory()
+        protocol.data_received(b"one\ntwo\n")
+        protocol.eof_received()
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "connect_read_pipe", connect)
+    assert [line async for line in claude_code.stdin_lines()] == [b"one\n", b"two\n"]
+
+
+async def test_windows_initialize_and_cancel_with_stdin_still_open():
+    # Keep the writer open through process exit: joining a blocked reader would hang.
+    code = """
+import asyncio, sys
+from types import SimpleNamespace
+from myorch.channels import claude_code
+async def run():
+    claude_code.sys = SimpleNamespace(platform="win32", stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
+    try:
+        await asyncio.wait_for(claude_code.main(), timeout=1)
+    except TimeoutError:
+        pass
+asyncio.run(run())
+"""
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", code, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        env={**os.environ, "MYORCH_ME": "test"},
+    )
+    try:
+        async with asyncio.timeout(10):
+            proc.stdin.write(b'\r\n{"jsonrpc":"2.0","id":1,"method":"initialize"}\r\n')
+            await proc.stdin.drain()
+            response = json.loads(await proc.stdout.readline())
+            assert response["id"] == 1 and response["result"]["serverInfo"]["name"] == "myorch"
+            assert await proc.wait() == 0
+    finally:
+        proc.stdin.close()
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
 
 
 async def test_initialize_declares_a_channel_with_tools_and_instructions(tmp_path):
