@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""List affected Gradle publications or sync them from the current developer's manifest."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+WS = Path(os.environ.get("MYORCH_WORKSPACE", "/sandbox/workspace"))
+REPO = WS / "repo"
+FILE = REPO / "publish.json"
+
+
+def git(*args):
+    return subprocess.check_output(["git", "-C", REPO, *args]).decode("utf-8", "surrogateescape")
+
+
+def outputs(step):
+    return json.loads((WS / ".myorch/steps" / step / "out/manifest.json").read_bytes())["outputs"]
+
+
+def modules(data):
+    entries = data.get("modules") if isinstance(data, dict) else None
+    result = {}
+    if isinstance(entries, list):
+        for entry in entries:
+            name = entry.get("name") if isinstance(entry, dict) else None
+            if isinstance(name, str) and re.fullmatch(r"(:[^:/]+)+", name):
+                if name in result:
+                    raise ValueError(f"duplicate publication {name}")
+                result[name] = entry
+    return result
+
+
+def members(text, pos):
+    """Yield key, value and source span for direct children only, preserving all other bytes."""
+    decoder = json.JSONDecoder()
+    obj = text[pos] == "{"
+    pos += 1
+    while True:
+        pos = re.compile(r"[\s,]*").match(text, pos).end()
+        if text[pos] in "]}":
+            return
+        key = None
+        if obj:
+            key, pos = decoder.raw_decode(text, pos)
+            pos = re.compile(r"\s*:\s*").match(text, pos).end()
+        value, end = decoder.raw_decode(text, pos)
+        yield key, value, pos, end
+        pos = end
+
+
+def rewrite(text, updates):
+    root = re.match(r"\s*", text).end()
+    array = next(start for key, _, start, _ in members(text, root) if key == "modules")
+    edits = []
+    for _, entry, start, end in members(text, array):
+        if not isinstance(entry, dict) or entry.get("name") not in updates:
+            continue
+        changes = updates[entry["name"]].copy()
+        for key, value, left, right in members(text, start):
+            if key in changes:
+                new = changes.pop(key)
+                if new != value:
+                    edits.append((left, right, json.dumps(new)))
+        if changes:
+            edits.append((end - 1, end - 1, ", " + json.dumps(changes)[1:-1]))
+    for left, right, replacement in reversed(edits):
+        text = text[:left] + replacement + text[right:]
+    return text
+
+
+def sync(args):
+    if FILE.is_symlink() or not FILE.is_file():
+        return []
+    text = FILE.read_bytes().decode()
+    current = modules(json.loads(text))
+    if not current:
+        return []
+    # from_branch owns only its increment. A continuation owns the whole ticket, not just `since`.
+    base = outputs("checkout-branch")["start"] or "origin/" + os.environ["MYORCH_PROJECT_BASE"]
+    # Treat a rename as deletion + addition, including moves between two published modules.
+    paths = git("diff", "--no-renames", "--name-only", "-z", f"{base}...HEAD").split("\0")
+    affected = [name for name in current if any(p.startswith(name[1:].replace(":", "/") + "/") for p in paths)]
+    if args.list:
+        print(f"Review {base}...HEAD")
+    if not affected or args.list:
+        return affected
+
+    ancestor = git("merge-base", base, "HEAD").strip()
+    baseline = modules(json.loads(git("show", f"{ancestor}:publish.json")))
+    round_no = int(os.environ["MYORCH_ROUND"])
+    step = f"fix.r{round_no}" if round_no else "develop"
+    decisions = outputs(step).get("publish")
+    updates = {}
+    for name in affected:
+        verdict = decisions.get(name) if isinstance(decisions, dict) else None
+        if not (isinstance(verdict, dict) and isinstance(verdict.get("breaking"), bool)
+                and isinstance(verdict.get("evidence"), str) and verdict["evidence"].strip()):
+            raise ValueError(f"{step}: outputs.publish[{name}] requires a boolean breaking and nonempty evidence")
+        version = current[name].get("version")
+        original = baseline.get(name, {}).get("version")
+        if not isinstance(version, str) or not version or not isinstance(original, str) or not original:
+            raise ValueError(f"{name}: missing current or baseline version")
+        if version == original:
+            if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+                raise ValueError(f"{name}: expected x.y.z, got {version!r}")
+            prefix, patch = version.rsplit(".", 1)
+            version = f"{prefix}.{int(patch) + 1}"
+        updates[name] = {"version": version, "type": "breaking" if verdict["breaking"] else "", "breakingEndpoints": []}
+
+    updated = rewrite(text, updates)
+    if git("status", "--porcelain", "--", "publish.json"):
+        raise ValueError("publish.json has uncommitted changes; refusing to overwrite them")
+    if updated != text:
+        FILE.write_bytes(updated.encode())
+        try:
+            git("commit", "--only", "-m", "Sync published interface versions and compatibility", "--", "publish.json")
+        except subprocess.CalledProcessError:
+            FILE.write_bytes(text.encode())
+            raise
+    # A final fix may be accepted without another CI round. Check on retries too.
+    if args.max_rounds and round_no >= args.max_rounds:
+        subprocess.run([Path(__file__).with_name("myorch-checks"), "--base", base,
+                        "--out", WS / f"docs/ci/publish-r{round_no}"], check=True, stdout=sys.stderr)
+    return affected
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--max-rounds", type=int)
+    args = parser.parse_args()
+    try:
+        names = sync(args)
+    except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
+        sys.exit(f"myorch-publish: {error}")
+    if args.list:
+        print(json.dumps(names))
+    else:
+        print(json.dumps({"status": "ok", "summary": "Synced: " + ", ".join(names) if names else "No affected publications",
+                          "outputs": {"modules": names}}))

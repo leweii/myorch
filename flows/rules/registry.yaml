@@ -14,6 +14,30 @@
 # tests/test_rules.py keeps this list and the markers in the flows the same.
 
 rules:
+  - id: reverse-paths
+    places: [develop, review, verify]
+    what: Map negative branches from the original RA through tests and verify them independently of the written AC
+    makes_up_for: Missing sources, missing prerequisites and rollback paths were conflated or omitted
+    origin: {cases: [MD-18837], date: 2026-12-17}
+    checked: null
+  - id: field-lifecycle
+    places: [develop, review, verify]
+    what: Trace field readiness and version identity from each business entry and UI route to consumption
+    makes_up_for: A pre-publish callback read an uncomputed field and a shared item key masked version differences
+    origin: {cases: [MD-19070, MD-18837], date: 2026-12-16}
+    checked: null
+  - id: mongo-writes
+    places: [develop, review, verify]
+    what: Check independent partial update codecs, historical data, indexes and full replacement preservation
+    makes_up_for: Mock tests missed unregistered nested types and replacing an existing draft cleared its provenance
+    origin: {cases: [MD-18837, MD-18987, MD-19091], date: 2026-12-18}
+    checked: null
+  - id: runtime-impact
+    places: [review, verify, count, fix]
+    what: Count verified operational regressions as blocking Important findings and fix them even without an explicit AC
+    makes_up_for: Job ordering, blocking consumers, historical nulls and expensive loops were dismissed as Nits
+    origin: {cases: [MD-18837], date: 2026-12-17}
+    checked: null
   - id: ticket-table
     places: [develop]
     what: "The requirements document has a \"Ticket mapping\" table: each requirement in the ticket copied verbatim as one row, with the acceptance criteria covering every action in it"

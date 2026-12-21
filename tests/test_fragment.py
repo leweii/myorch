@@ -5,6 +5,8 @@ import yaml
 
 from myorch.core.flow import Loop, load_flow
 from myorch.core.fragment import FragmentError, expand_flow
+from myorch.core.manifest import Manifest
+from myorch.core.run import RunState, StartInstance
 from myorch.flowfile import read_flow_file
 
 REPO = Path(__file__).resolve().parent.parent
@@ -114,12 +116,58 @@ def test_development_uses_the_review_loop():
     f = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"}, PROJECT))
     lp = loop_of(f)
     assert lp.id == "review-fix" and lp.needs == ["push-develop"] and lp.max_rounds == 3
-    assert [s.id for s in lp.steps] == ["ci", "review", "security", "verify", "fix", "pack-choose", "pack-apply"]
+    assert [s.id for s in lp.steps] == ["ci", "review", "security", "verify", "fix", "publish-fix", "pack-choose", "pack-apply"]
+    assert lp.steps[5].needs == ["fix"] and lp.steps[5].when == lp.steps[4].when
+    assert next(i for i in f.steps if i.id == "push-develop").needs == ["publish-develop"]
     assert lp.steps[1].fanout == 3 and lp.on_exhausted == "ask"  # the defaults of flows.development
     assert "origin/master" in lp.steps[0].prompt and f.image == "img"  # {{project.x}} filled in (CI computes the range)
     assert "{{steps.ci.outputs.range}}" in lp.steps[1].prompt  # reviewers get the range from this round's CI
     with pytest.raises(FragmentError, match="--project"):
         read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"})
+
+
+@pytest.mark.parametrize(("rule", "checks"), [
+    ("reverse-paths", {"develop": "Otherwise", "review": "docs/external/ra.md", "verify": "votes 0 if unreported"}),
+    ("field-lifecycle", {"develop": "scheduled publish", "review": "two versions", "verify": "Reads before computation"}),
+    ("mongo-writes", {"develop": "Updates.set", "review": "MongoViewModule", "verify": "full replace losing fields"}),
+    ("runtime-impact", {"review": "single-thread", "verify": "historical null dereferences", "fix": "non-AC regressions"}),
+])
+def test_case_rules_reach_each_agent_and_can_be_replayed_without_them(rule, checks):
+    def prompts(ablate):
+        project = {**PROJECT, "flows": {"ablate": ablate}}
+        flow = load_flow(read_flow_file(REPO / "flows/development.yaml", {"task": "t"}, project))
+        return {s.id: s.prompt for s in flow.all_steps()}
+
+    full, replay = prompts([]), prompts([rule])
+    for step, check in checks.items():
+        assert check in full[step] and check not in replay[step]
+    assert "Keep at most 5 Nits" in replay["verify"]
+
+
+def test_blocking_runtime_finding_runs_fix_then_resync_before_next_review():
+    inputs = {"task": "change calculation"}
+    state = RunState.create("r", read_flow_file(REPO / "flows/development.yaml", inputs, PROJECT),
+                            inputs, project=PROJECT)
+
+    def complete(expected, **outputs):
+        started = {a.instance_id for a in state.plan() if isinstance(a, StartInstance)}
+        assert started == set(expected)
+        for iid in started:
+            inst = state.instances[iid]
+            inst.status = "succeeded"
+            inst.manifest = Manifest(step_id=inst.step_id, outputs=outputs)
+
+    complete(["sync-master"])
+    complete(["checkout-branch"], since="", start="")
+    complete(["develop"], proceed=True)
+    complete(["publish-develop"])
+    complete(["push-develop"])
+    complete(["ci.r1"])
+    complete(["review.r1.x1", "review.r1.x2", "review.r1.x3", "security.r1"])
+    complete(["verify.r1"], blocking=1, nits=5)
+    complete(["fix.r1"], pack_proposals=0)
+    complete(["publish-fix.r1"])
+    complete(["ci.r2"])
 
 
 def test_the_project_pack_shapes_development():
@@ -128,7 +176,7 @@ def test_the_project_pack_shapes_development():
                                                    "on_exhausted": "accept"}},
              "prompts": {"develop": "## Blog\nThis is a personal blog.", "review": "## Also check for the blog\n- links"}}
     f = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"task": "x"}, light))
-    assert [i.id for i in f.steps] == ["sync-master", "checkout-branch", "develop", "push-develop", "review-fix", "risk-rules",
+    assert [i.id for i in f.steps] == ["sync-master", "checkout-branch", "develop", "publish-develop", "push-develop", "review-fix", "risk-rules",
                                        "classify-risk", "push-reviewed", "human-review", "deliver"]  # no Jira, no takeaway
     assert next(i for i in f.steps if i.id == "develop").needs == ["checkout-branch"]
     assert next(i for i in f.steps if i.id == "risk-rules").needs == ["review-fix"]  # takes over takeaway-commit's
@@ -143,7 +191,7 @@ def test_the_project_pack_shapes_development():
     g = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"}, full))
     ids = [i.id for i in g.steps]
     assert ids[:4] == ["sync-master", "checkout-branch", "fetch-ticket", "develop"]
-    assert ids[6:10] == ["takeaway-trail", "takeaway", "takeaway-redact", "takeaway-commit"]
+    assert ids[7:11] == ["takeaway-trail", "takeaway", "takeaway-redact", "takeaway-commit"]
     assert next(i for i in g.steps if i.id == "risk-rules").needs == ["takeaway-commit"]
     assert g.inputs["ticket"]["prefix"] == "MD-" and g.inputs["incident"]["type"] == "string"
     assert loop_of(g).steps[1].fanout == 3 and "{{project." not in read_flow_file(

@@ -42,7 +42,9 @@ def world(tmp_path):
     git(repo, "commit", "-qam", "run"), git(repo, "push", "-q", "origin", "MD-1-run")
     out, bin_ = tmp_path / "out", tmp_path / "bin"
     out.mkdir(), bin_.mkdir()
-    (bin_ / "gh").write_text(f"#!/bin/sh\ncase \"$2\" in *pulls\\?*) echo '[]';; *pulls) cat > {tmp_path}/pr.json; "
+    (bin_ / "gh").write_text(f"#!/bin/sh\ncase \"$2\" in *pulls\\?*'&base=develop&'*) "
+                             f"if test -f {tmp_path}/pr.json; then echo '[{{\"html_url\":\"https://github.com/o/r/pull/8\"}}]'; "
+                             f"else echo '[]'; fi;; *pulls) test ! -f {tmp_path}/pr.json || exit 2; cat > {tmp_path}/pr.json; "
                              "echo '{\"html_url\": \"https://github.com/o/r/pull/8\"}';; esac\n")
     (bin_ / "gh").chmod(0o755)
     flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", {"task": "t"}, PROJECT))
@@ -55,8 +57,9 @@ def world(tmp_path):
            "MYORCH_PROJECT_REPO": "o/r", "MYORCH_OUT_DIR": str(out), "GITHUB_TOKEN": "x", "MYORCH_RUN_ID": "development-1",
            "PATH": f"{bin_}:{os.environ['PATH']}"}
 
-    def run(sid):
-        res = subprocess.run(["bash", "-c", scripts[sid]], env=env, capture_output=True, text=True)
+    def run(sid, previous=""):
+        res = subprocess.run(["bash", "-c", scripts[sid]], env={**env, "MYORCH_INPUT_FROM_RUN": previous},
+                             capture_output=True, text=True)
         return res, json.loads((out / "manifest.json").read_text()) if res.returncode == 0 else None
     return tmp_path, origin, repo, run
 
@@ -93,3 +96,52 @@ def test_merge_pr_refuses_anything_but_the_merge(world):
     res, _ = run("merge-pr")
     assert res.returncode != 0 and "is not a merge of develop" in res.stderr
     assert git(origin, "branch", "--list", "MD-1-run-into-develop") == ""
+
+
+@pytest.mark.parametrize("mode", ["reuse", "legacy", "person", "race", "unknown"])
+def test_repeated_conflict_refreshes_only_our_recorded_merge(world, mode):
+    tmp, origin, repo, run = world
+    branch = "MD-1-run-into-develop"
+
+    def resolve():
+        assert run("merge-prepare")[0].returncode == 0
+        (repo / "publish.json").write_text('{"services": ["a", "dev", "run"]}\n')
+        git(repo, "add", "publish.json")
+        git(repo, "commit", "-q", "--no-edit")
+
+    resolve()
+    res, first = run("merge-pr")
+    assert res.returncode == 0, res.stderr
+    old = git(origin, "rev-parse", branch)
+    assert old == first["outputs"]["commit"]
+    prev = tmp / "ws/observed/previous"
+    record = prev / ".myorch/steps/merge-pr/out/manifest.json"
+    record.parent.mkdir(parents=True)
+    if mode == "legacy":
+        git(tmp, "clone", "-qb", branch, str(origin), str(prev / "repo"))
+        (prev / "docs/merge").mkdir(parents=True)
+        (prev / "docs/merge/prepare.json").write_bytes((tmp / "ws/docs/merge/prepare.json").read_bytes())
+        first["outputs"] = {"pr_url": first["outputs"]["pr_url"]}
+    record.write_text(json.dumps(first))
+    git(repo, "commit", "--allow-empty", "-qm", "person")
+    person = git(repo, "rev-parse", "HEAD")
+    if mode == "person":
+        git(repo, "push", "-q", "origin", branch)
+    git(repo, "checkout", "-q", "MD-1-run")
+    git(repo, "commit", "--allow-empty", "-qm", "follow up")
+    git(repo, "push", "-q", "origin", "MD-1-run")
+    resolve()
+    if mode == "race":
+        hook = repo / ".git/hooks/pre-push"
+        hook.write_text(f"#!/bin/sh\ngit push --no-verify -q origin {person}:refs/heads/{branch}\n")
+        hook.chmod(0o755)
+    res, result = run("merge-pr", "" if mode == "unknown" else "previous")
+    tip = git(origin, "rev-parse", branch)
+    if mode in ("person", "race", "unknown"):
+        assert res.returncode != 0
+        assert tip == (old if mode == "unknown" else person)
+    else:
+        assert res.returncode == 0, res.stderr
+        assert tip == git(repo, "rev-parse", "HEAD") != old
+        assert result["outputs"]["pr_url"] == first["outputs"]["pr_url"]
+        assert "updated" in result["summary"]
