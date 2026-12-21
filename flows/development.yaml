@@ -123,6 +123,7 @@ steps:
     needs: [sync-master]
     observe_runs: "{{inputs.from_run}}"
     outputs:
+      branch: "Actual working branch, inherited unchanged across continuations"
       since: "When continuing: the last commit of the previous run (this change starts after it); empty for a new branch"
       start: "When starting from another branch (from_branch): the commit this run started from, so the console can show only this run's own changes; empty otherwise"
     prompt: |
@@ -148,12 +149,21 @@ steps:
       def outputs(step):
           try:
               return json.load(open(os.path.join(prev, ".myorch/steps", step, "out/manifest.json"))).get("outputs") or {}
-          except (OSError, ValueError):
+          except FileNotFoundError:
               return {}
       delivery = outputs("deliver").get("delivery") or {}
-      print(outputs("checkout-branch").get("branch") or delivery.get("branch") or branch, delivery.get("commit") or "-")
+      actual = outputs("checkout-branch").get("branch") or delivery.get("branch") or branch
+      if delivery.get("branch") and delivery["branch"] != actual:
+          sys.exit("Previous checkout and delivery branches disagree; check the PR before continuing.")
+      if not isinstance(actual, str) or not actual or any(c.isspace() for c in actual):
+          sys.exit("Invalid previous branch name")
+      print(actual, delivery.get("commit") or "-")
       PY
         )
+        git check-ref-format "refs/heads/$prev_branch"
+        git check-ref-format --branch "$prev_branch" >/dev/null
+        case "$prev_branch" in "$MYORCH_PROJECT_BASE"|master|develop) echo "Not continuing on protected branch $prev_branch" >&2; exit 3 ;; esac
+        MYORCH_BRANCH="$prev_branch"
         [ "$delivered" = - ] && delivered=""
         git -c safe.directory='*' fetch --quiet "$prev/repo" "+refs/heads/*:refs/myorch-prev/*"
         if [ -n "$delivered" ]; then
@@ -167,7 +177,7 @@ steps:
         git for-each-ref --format='%(refname)' refs/myorch-prev/ | while read -r ref; do git update-ref -d "$ref"; done
         prev_ahead=$(git rev-list --count "origin/$MYORCH_PROJECT_BASE..$since")
         git checkout --quiet -B "$MYORCH_BRANCH" "$since"
-        auth=(-c "http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)")
+        auth=(-c "http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')")
         if git "${auth[@]}" fetch --quiet origin "refs/heads/$MYORCH_BRANCH" 2>/dev/null; then
           if git merge-base --is-ancestor "$since" FETCH_HEAD; then  # the PR moved on: start from its tip
             git checkout --quiet -B "$MYORCH_BRANCH" FETCH_HEAD; since=$(git rev-parse HEAD)
@@ -183,7 +193,7 @@ steps:
           exit 3
         fi
         mkdir -p "$MYORCH_WORKSPACE/docs/previous"
-        for f in requirements.md design.md implementation.md risk.md delivery.md external/request.md; do
+        for f in requirements.md design.md implementation.md risk.md delivery.md external/request.md external/ra.md; do
           [ -f "$prev/docs/$f" ] && cp "$prev/docs/$f" "$MYORCH_WORKSPACE/docs/previous/$(echo "$f" | tr / -)"
         done
         last=$(ls -d "$prev"/docs/review/round-* 2>/dev/null | sort -V | tail -1)
@@ -1029,14 +1039,14 @@ steps:
       git checkout --quiet -B "$branch" "origin/$into"
       git merge --quiet --no-ff --no-commit "$approved" >/dev/null 2>&1 || true
       printf "Merge branch '%s' into %s\n" "$MYORCH_BRANCH" "$into" > "$(git rev-parse --git-dir)/MERGE_MSG"   # the team's message, for --no-edit
-      git diff --name-only --diff-filter=U > /tmp/conflicts.txt
-      n=$(wc -l < /tmp/conflicts.txt | tr -d ' ')
-      if [ "$n" = 0 ]; then git commit --quiet --no-edit -m "Merge branch '$MYORCH_BRANCH' into $into"; fi
       mkdir -p "$MYORCH_WORKSPACE/docs/merge"
+      git diff --name-only --diff-filter=U > "$MYORCH_WORKSPACE/docs/merge/conflicts.txt"
+      n=$(wc -l < "$MYORCH_WORKSPACE/docs/merge/conflicts.txt" | tr -d ' ')
+      if [ "$n" = 0 ]; then git commit --quiet --no-edit -m "Merge branch '$MYORCH_BRANCH' into $into"; fi
       python3 - "$into" "$branch" "$approved" "$base_sha" "$n" <<'PY'
       import json, os, sys
       into, branch, approved, base_sha, n = sys.argv[1:]
-      files = open("/tmp/conflicts.txt").read().split()
+      files = open(os.path.join(os.environ["MYORCH_WORKSPACE"], "docs/merge/conflicts.txt")).read().splitlines()
       json.dump({"into": into, "branch": branch, "approved": approved, "base_sha": base_sha, "conflicts": files},
                 open(os.path.join(os.environ["MYORCH_WORKSPACE"], "docs/merge/prepare.json"), "w"), indent=1)
       summary = (f"Merging {approved[:12]} into {into} ({base_sha[:12]}) on {branch}: "
@@ -1084,16 +1094,21 @@ steps:
     harness: script
     profile: dev-git
     needs: [merge-resolve]
+    observe_runs: "{{inputs.from_run}}"
     when: "steps.merge-prepare.outputs.branch != null and (steps.merge-prepare.outputs.conflicted == 0 or steps.merge-resolve.status == 'succeeded')"
     on_failed: skip
     outputs:
       pr_url: "The pull request into merge_into with the resolved merge"
+      commit: "Exact merge commit pushed, for a continuation's lease"
+      branch: "Conflict-resolution branch pushed"
     limits: { timeout: 10m, retries: 1 }
     prompt: |
       set -euo pipefail
       cd "$MYORCH_WORKSPACE/repo"
       python3 - <<'PY'
       import json, os, subprocess, sys
+      from pathlib import Path
+      from urllib.parse import quote
       ws = os.environ["MYORCH_WORKSPACE"]
       prep = json.load(open(os.path.join(ws, "docs/merge/prepare.json")))
       into, branch, approved, base_sha = prep["into"], prep["branch"], prep["approved"], prep["base_sha"]
@@ -1102,6 +1117,8 @@ steps:
           sys.exit(f"Not opening a pull request into {into}: {why}. Merge {os.environ['MYORCH_BRANCH']} into {into} by hand.")
       if into in ("", os.environ["MYORCH_PROJECT_BASE"], "master"):
           refuse("never the base branch or master")
+      if into != "{{steps.deliver.outputs.merge_conflict}}" or branch != f"{os.environ['MYORCH_BRANCH']}-into-{into}":
+          refuse("unexpected conflict branch or target")
       # Only the merge the agent was asked for: a merge commit of exactly these two, nothing left over.
       if os.path.exists(".git/MERGE_HEAD") or git("diff", "--name-only", "--diff-filter=U"):
           refuse("the merge is not finished")
@@ -1113,9 +1130,33 @@ steps:
           refuse("there are uncommitted changes")
       basic = subprocess.run(["base64"], input=f"x-access-token:{os.environ['GITHUB_TOKEN']}", capture_output=True, text=True).stdout.replace("\n", "")
       auth = ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
-      there = subprocess.run(["git", *auth, "ls-remote", "origin", f"refs/heads/{branch}"], capture_output=True, text=True).stdout.split()
-      if not there or there[0] != git("rev-parse", "HEAD"):  # a retry finds it already pushed; no force push
-          p = subprocess.run(["git", *auth, "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}"], capture_output=True, text=True)
+      ref, head = f"refs/heads/{branch}", git("rev-parse", "HEAD")
+      lookup = subprocess.run(["git", *auth, "ls-remote", "--heads", "origin", ref], capture_output=True, text=True)
+      if lookup.returncode:
+          refuse(f"cannot check remote {branch}")
+      remote = lookup.stdout.split()[0] if lookup.stdout else ""
+      if remote != head:
+          # A remote observation alone is not evidence that we own the tip.
+          expected = ""
+          previous = os.environ.get("MYORCH_INPUT_FROM_RUN")
+          if remote and previous:
+              prev = Path(ws) / "observed" / previous
+              record = prev / ".myorch/steps/merge-pr/out/manifest.json"
+              if record.is_file():
+                  prior = json.loads(record.read_bytes())
+                  out = prior.get("outputs") or {}
+                  if prior.get("status") == "ok" and out.get("pr_url"):
+                      if out.get("branch") == branch:
+                          expected = out["commit"]
+                      elif "commit" not in out and "branch" not in out:
+                          # Older successful steps recorded only the URL. Use their exact local merge ref.
+                          old = json.loads((prev / "docs/merge/prepare.json").read_bytes())
+                          merge = git("-c", "safe.directory=*", "-C", str(prev / "repo"), "rev-list", "--parents", "-1", ref).split()
+                          if old["branch"] == branch and old["into"] == into and merge[1:] == [old["base_sha"], old["approved"]]:
+                              expected = merge[0]
+          if remote != expected:
+              refuse(f"{branch} is not at the previous run's recorded merge; preserving remote changes")
+          p = subprocess.run(["git", *auth, "push", "--quiet", f"--force-with-lease={ref}:{expected}", "origin", f"{head}:{ref}"], capture_output=True, text=True)
           if p.returncode != 0:
               refuse(f"pushing {branch} failed: {p.stderr.strip()[-400:]}")
       def gh(*args, body=None):
@@ -1137,10 +1178,10 @@ steps:
                  if conflicts else f"It conflicted when deliver ran; {into} has moved since and it merges cleanly now.")
               + f"\n\n<!-- myorch-merge run={run_id} -->\n")
       owner = repo.split("/")[0]
-      existing = gh(f"repos/{repo}/pulls?state=open&head={owner}:{branch}&per_page=1") or []
+      existing = gh(f"repos/{repo}/pulls?state=open&head={owner}:{quote(branch, safe='')}&base={quote(into, safe='')}&per_page=1") or []
       pr_url = existing[0]["html_url"] if existing else gh(f"repos/{repo}/pulls", "--method", "POST",
                                                            body={"title": title, "head": branch, "base": into, "body": body})["html_url"]
       json.dump({"status": "ok", "summary": f"Pushed {branch} and {'updated' if existing else 'opened'} the pull request into {into}: {pr_url}. "
-                 f"Merge it to put the change on {into}.", "outputs": {"pr_url": pr_url}},
+                 f"Merge it to put the change on {into}.", "outputs": {"pr_url": pr_url, "commit": head, "branch": branch}},
                 open(os.path.join(os.environ.get("MYORCH_OUT_DIR", "/sandbox/out"), "manifest.json"), "w"))
       PY

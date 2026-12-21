@@ -212,7 +212,7 @@ def test_open_pr_opens_the_pull_request_after_pushing(tmp_path: Path):
     m = json.loads(manifest.read_text())
     assert m["outputs"]["pr_url"] == "https://github.com/o/r/pull/42" and "opened pull request" in m["summary"]
     lookup, create = gh_calls(calls)
-    assert lookup["args"] == ["api", "repos/o/r/pulls?state=open&head=o:MD-5-run&per_page=1"]
+    assert lookup["args"] == ["api", "repos/o/r/pulls?state=open&head=o:MD-5-run&base=main&per_page=1"]
     assert create["args"][:3] == ["api", "repos/o/r/pulls", "--method"] and "POST" in create["args"]
     body = json.loads(create["body"])
     assert (body["title"], body["head"], body["base"]) == ("Add x to A", "MD-5-run", "main")

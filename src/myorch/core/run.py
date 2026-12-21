@@ -683,6 +683,12 @@ class RunState(BaseModel):
         A development run that continues another (inputs.from_run) works on that run's branch."""
         template = (self.project or {}).get("branch") or "myorch/{{run.id}}"
         owner = str(self.inputs.get("from_run") or "").strip() or self.run_id
+        # Only checkout can see the observed workspace. Its result is also available on replay.
+        checkout = self.instances.get("checkout-branch")
+        if self.inputs.get("from_run") and checkout and checkout.status == "succeeded" and checkout.manifest:
+            branch = checkout.manifest.outputs.get("branch")
+            if isinstance(branch, str) and branch:
+                return branch
         try:
             return render_template(template, {"run": {"id": owner}, "inputs": self.inputs})
         except ValueError:  # e.g. a review run of a project whose branches carry a ticket number
