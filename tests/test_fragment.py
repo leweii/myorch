@@ -5,6 +5,8 @@ import yaml
 
 from myorch.core.flow import Loop, load_flow
 from myorch.core.fragment import FragmentError, expand_flow
+from myorch.core.manifest import Manifest
+from myorch.core.run import RunState, StartInstance
 from myorch.flowfile import read_flow_file
 
 REPO = Path(__file__).resolve().parent.parent
@@ -122,6 +124,50 @@ def test_development_uses_the_review_loop():
     assert "{{steps.ci.outputs.range}}" in lp.steps[1].prompt  # reviewers get the range from this round's CI
     with pytest.raises(FragmentError, match="--project"):
         read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"})
+
+
+@pytest.mark.parametrize(("rule", "checks"), [
+    ("reverse-paths", {"develop": "Otherwise", "review": "docs/external/ra.md", "verify": "votes 0 if unreported"}),
+    ("field-lifecycle", {"develop": "scheduled publish", "review": "two versions", "verify": "Reads before computation"}),
+    ("mongo-writes", {"develop": "Updates.set", "review": "MongoViewModule", "verify": "full replace losing fields"}),
+    ("runtime-impact", {"review": "single-thread", "verify": "historical null dereferences", "fix": "non-AC regressions"}),
+])
+def test_case_rules_reach_each_agent_and_can_be_replayed_without_them(rule, checks):
+    def prompts(ablate):
+        project = {**PROJECT, "flows": {"ablate": ablate}}
+        flow = load_flow(read_flow_file(REPO / "flows/development.yaml", {"task": "t"}, project))
+        return {s.id: s.prompt for s in flow.all_steps()}
+
+    full, replay = prompts([]), prompts([rule])
+    for step, check in checks.items():
+        assert check in full[step] and check not in replay[step]
+    assert "Keep at most 5 Nits" in replay["verify"]
+
+
+def test_blocking_runtime_finding_runs_fix_then_resync_before_next_review():
+    inputs = {"task": "change calculation"}
+    state = RunState.create("r", read_flow_file(REPO / "flows/development.yaml", inputs, PROJECT),
+                            inputs, project=PROJECT)
+
+    def complete(expected, **outputs):
+        started = {a.instance_id for a in state.plan() if isinstance(a, StartInstance)}
+        assert started == set(expected)
+        for iid in started:
+            inst = state.instances[iid]
+            inst.status = "succeeded"
+            inst.manifest = Manifest(step_id=inst.step_id, outputs=outputs)
+
+    complete(["sync-master"])
+    complete(["checkout-branch"], since="", start="")
+    complete(["develop"], proceed=True)
+    complete(["publish-develop"])
+    complete(["push-develop"])
+    complete(["ci.r1"])
+    complete(["review.r1.x1", "review.r1.x2", "review.r1.x3", "security.r1"])
+    complete(["verify.r1"], blocking=1, nits=5)
+    complete(["fix.r1"], pack_proposals=0)
+    complete(["publish-fix.r1"])
+    complete(["ci.r2"])
 
 
 def test_the_project_pack_shapes_development():

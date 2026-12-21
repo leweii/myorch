@@ -82,15 +82,15 @@ def _scenario(tmp_path: Path, delivered: bool = True) -> dict:
     return s
 
 
-def _checkout(tmp_path: Path, s: dict, branch=BRANCH) -> subprocess.CompletedProcess:
-    inputs = {"task": "Item -> ItemVersion", "ticket": "18987", "from_run": PREV, "at": "", "ticket_as_of": ""}
+def _checkout(tmp_path: Path, s: dict, branch=BRANCH, previous=PREV) -> subprocess.CompletedProcess:
+    inputs = {"task": "Item -> ItemVersion", "ticket": "18987", "from_run": previous, "at": "", "ticket_as_of": ""}
     flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, PROJECT))
     step = next(x for x in flow.all_steps() if x.id == "checkout-branch")
     script = render_template(step.prompt, {"inputs": inputs, "project": PROJECT, "run": {"id": "r"}, "steps": {}})
     script = script.replace("/sandbox/out/manifest.json", str(tmp_path / "manifest.json"))
     env = {**os.environ, "MYORCH_WORKSPACE": str(s["ws"]), "MYORCH_BRANCH": branch, "MYORCH_PROJECT_BASE": "master",
            "MYORCH_PROJECT_SUBMODULES": "", "MYORCH_GIT_NAME": "myorch", "MYORCH_GIT_EMAIL": "m@x",
-           "MYORCH_INPUT_AT": "", "MYORCH_INPUT_FROM_RUN": PREV, "GITHUB_TOKEN": "x"}
+           "MYORCH_INPUT_AT": "", "MYORCH_INPUT_FROM_RUN": previous, "GITHUB_TOKEN": "x"}
     return subprocess.run(["bash", "-c", script], cwd=s["ws"] / "repo", env=env, capture_output=True, text=True)
 
 
@@ -110,19 +110,25 @@ def test_continuing_starts_from_the_delivered_commit_not_the_merge_into_develop(
 
 def test_chain_inherits_actual_branch_but_reads_immediate_parent(tmp_path: Path):
     s = _scenario(tmp_path)
-    inputs = {"task": "follow up", "ticket": "18987", "from_run": PREV}
-    project = {**PROJECT, "branch": "new-template-{{run.id}}"}
+    source = tmp_path / "ws-prev/docs/external/ra.md"
+    source.parent.mkdir()
+    source.write_text("Otherwise clear stale state")
+    parent = "development-b"
+    (s["ws"] / "observed" / PREV).rename(s["ws"] / "observed" / parent)
+    inputs = {"task": "follow up", "ticket": "18987", "from_run": parent}
+    project = {**PROJECT, "branch": "MD-{{inputs.ticket}}-myorch-{{run.id}}"}
     flow = read_flow_file(ROOT / "flows/development.yaml", inputs, project)
     state = RunState.create("development-c", flow, inputs, project=project)
     assert state.branch() != BRANCH
-    r = _checkout(tmp_path, s, state.branch())
+    r = _checkout(tmp_path, s, state.branch(), parent)
     assert r.returncode == 0, r.stderr
     step = state.instances["checkout-branch"]
     step.manifest = Manifest(step_id=step.id, **json.loads((tmp_path / "manifest.json").read_text()))
     step.status = "succeeded"
     assert _git(s["ws"] / "repo", "branch", "--show-current") == BRANCH
     assert state.context()["run"]["branch"] == BRANCH
-    assert (s["ws"] / "docs/previous/RUN").read_text().strip() == PREV
+    assert (s["ws"] / "docs/previous/RUN").read_text().strip() == parent
+    assert (s["ws"] / "docs/previous/external-ra.md").read_text() == source.read_text()
 
 
 def test_commits_people_added_to_the_pr_are_kept(tmp_path: Path):
