@@ -195,8 +195,7 @@ def derive_events(state: RunState, finished: bool = False, detail: bool = False)
 
 
 def _follow_up_events(state: RunState) -> list[RunEvent]:
-    """What became of the flow's `then:` entries (core/chain.py). chain_started events are also what the
-    chain limits count, so they carry the flow and ticket of both runs."""
+    """What became of the flow's `then:` entries (core/chain.py), for the parent run's readers."""
     if not state.follow_ups:
         return []
     m = state.mandate

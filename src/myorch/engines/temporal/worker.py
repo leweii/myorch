@@ -50,6 +50,8 @@ async def run_worker(address: str, config_dir: Path, volume: str, projects_root:
     activities = Activities(store, runner, actions, events, data_root=data_root)
     launches = LaunchActivities(client, store, config_dir, projects_root, events)  # schedules (schedules.py)
     follow = FollowUpActivities(client, store, config_dir, projects_root, events)  # `then:` (chain.py)
+    await follow.import_history()
+    await follow.reconcile()
     with ThreadPoolExecutor(max_workers=16) as executor:
         worker = Worker(
             client,

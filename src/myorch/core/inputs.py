@@ -138,6 +138,11 @@ def clean_labels(labels: Iterable[Any]) -> list[str]:
     return out[:MAX_LABELS]
 
 
+def ticket_keys(value: str, prefix: str) -> list[str]:
+    """Canonical ticket keys, independent of whether the input is shown as a label."""
+    return jira_keys(value.upper()) or [value if value.upper().startswith(prefix.upper()) else prefix + value]
+
+
 def input_labels(declared: dict[str, Any], inputs: dict[str, Any]) -> list[str]:
     """The labels a run's inputs give: a ticket input as a key (with its prefix: 18700 -> MD-18700),
     and the Jira keys in plain string inputs (tickets: "MD-1,MD-2"). Inputs the flow does not declare
@@ -151,9 +156,7 @@ def input_labels(declared: dict[str, Any], inputs: dict[str, Any]) -> list[str]:
         if not v or kind in FREE_TEXT or spec_.get("labels") is False:
             continue
         if kind == "ticket":
-            keys = jira_keys(v.upper())
-            prefix = str(spec_.get("prefix") or "")
-            tickets += keys or [v if v.upper().startswith(prefix.upper()) else prefix + v]
+            tickets += ticket_keys(v, str(spec_.get("prefix") or ""))
         else:
             others += jira_keys(v)
     return tickets + others

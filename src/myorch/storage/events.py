@@ -98,8 +98,7 @@ class EventLog:
                 for r in rows]
 
     def read_kind(self, kind: str, since: float = 0.0) -> list[LoggedEvent]:
-        """Every event of one kind written after `since` (a time), oldest first: e.g. chain_started, which
-        the chain limits count (core/chain.py)."""
+        """Every event of one kind written after `since` (a time), oldest first."""
         with self._db() as db:
             rows = db.execute("SELECT seq, run_id, key, kind, step, at, data FROM events WHERE kind = ? AND at > ? ORDER BY seq",
                               (kind, since)).fetchall()

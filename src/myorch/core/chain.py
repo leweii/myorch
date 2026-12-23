@@ -10,7 +10,7 @@ what to start (follow_ups) and whether a chain limit forbids it (check); both ar
 
 There is no static cycle detection, on purpose: development -> test -> fix -> retest is a cycle in the
 flow graph. What stops a runaway chain are the limits below, checked at run time before each start against
-the follow-ups already started (their chain_started events):
+the follow-ups already started or reserved (storage/chain.py):
 
     max_depth       a follow-up's depth in its chain (the run a person started is depth 0)
     max_repeats     runs of the same (flow, ticket) within one chain, the first run included
@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 
 from myorch.core.expr import evaluate
 from myorch.core.flow import render_template
-from myorch.core.inputs import input_labels, jira_keys, specs
+from myorch.core.inputs import jira_keys, specs, ticket_keys
 from myorch.core.run import FollowUp, Mandate, RunState
 
 DEFAULT_WHEN = "run.status == 'succeeded'"
@@ -102,10 +102,8 @@ def run_ticket(declared: dict[str, Any], inputs: Mapping[str, Any], labels: Iter
     """The ticket the per-ticket limits count a run as: its first filled `type: ticket` input (with the
     prefix, as its label: 18700 -> MD-18700), else its first label that is a Jira key, else ""."""
     for name, s in specs(declared).items():
-        if s.get("type") == "ticket" and str(inputs.get(name) or "").strip():
-            found = input_labels({name: s}, {name: inputs[name]})
-            if found:
-                return found[0]
+        if s.get("type") == "ticket" and (value := str(inputs.get(name) or "").strip()):
+            return ticket_keys(value, str(s.get("prefix") or ""))[0]
     return next((str(x) for x in labels if jira_keys(str(x)) == [str(x)]), "")
 
 
@@ -142,16 +140,21 @@ def follow_ups(state: RunState) -> list[FollowUpRequest | FollowUp]:
 def check(limits: ChainLimits, req: FollowUpRequest, ticket: str,
           started: Iterable[tuple[str, float, Mapping[str, Any]]], now: float) -> tuple[str, list[str]]:
     """Why the follow-up must not start ("" when it may), and the runs of its chain so far, oldest first.
-    `ticket`: the follow-up's (run_ticket). `started`: every follow-up started so far, as its chain_started
-    event: (the parent run, when, data with chain_id, next_run, flow, ticket, parent_flow, parent_ticket)."""
+    `ticket`: the follow-up's (run_ticket). `started`: relevant starts and reservations (at now):
+    (the parent run, when, data with chain_id, next_run, flow, ticket, parent_flow, parent_ticket)."""
     started = list(started)
     runs: dict[str, tuple[str, str]] = {}  # every run of this chain -> (flow, ticket)
     for parent, _, d in started:
         if d.get("chain_id") == req.chain_id:
-            runs.setdefault(parent, (str(d.get("parent_flow") or ""), str(d.get("parent_ticket") or "")))
-            runs.setdefault(str(d.get("next_run") or ""), (str(d.get("flow") or ""), str(d.get("ticket") or "")))
+            runs.setdefault(parent, ("", ""))
+            if not runs[parent][0] and d.get("parent_flow") and d.get("parent_ticket") is not None:
+                runs[parent] = (str(d["parent_flow"]), str(d["parent_ticket"]))
+            # A child's own frozen identity outranks a reference from a later hop, in either import order.
+            runs[str(d.get("next_run") or "")] = (str(d.get("flow") or ""), str(d.get("ticket") or ""))
     runs.setdefault(req.parent_run, (req.parent_flow, req.parent_ticket))  # the first hop: the parent is the chain
     chain = list(runs)
+    if req.chain_id not in runs or any(not flow for flow, _ in runs.values()):
+        return "incomplete chain history: cannot verify the root or an ancestor", chain
     if req.depth > limits.max_depth:
         return (f"the follow-up would be run {req.depth + 1} of its chain (depth {req.depth}); "
                 f"the limit is depth {limits.max_depth} ({ENV['max_depth']})"), chain

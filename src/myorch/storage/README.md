@@ -7,5 +7,6 @@ Where the [myorch docs](https://leweii.github.io/myorch/) describe what is in th
 |---|---|
 | [`(this directory)`](.) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
 | [`base.py`](base.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) · [9. Design principles › 4. The volume is the source of truth](https://leweii.github.io/myorch/#09-principles--4-the-volume-is-the-source-of-truth) |
+| [`chain.py`](chain.py) | [8. Writing flows: YAML syntax › Follow-up runs: then:](https://leweii.github.io/myorch/#08-flow-syntax--follow-up-runs-then) |
 | [`docker_volume.py`](docker_volume.py) | [2. Services and dependencies › Overall diagram](https://leweii.github.io/myorch/#02-services--overall-diagram) · [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
 | [`events.py`](events.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) · [3. Architecture › The data directory on the host](https://leweii.github.io/myorch/#03-architecture--the-data-directory-on-the-host) · [11. Troubleshooting › Console 500: disk I/O error](https://leweii.github.io/myorch/#11-troubleshooting--console-500-disk-io-error) |
