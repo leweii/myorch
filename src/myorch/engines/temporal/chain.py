@@ -42,7 +42,7 @@ class _SkipStart(Exception):
         self.result = result
 
 
-class _ChildStart(NamedTuple):
+class _RunStart(NamedTuple):
     parent: str
     chain_id: str
     flow: str
@@ -117,13 +117,13 @@ class FollowUpActivities:
             return claim.ticket
         handle = self.client.get_workflow_handle(child)
         first = await anext(aiter(handle.fetch_history_events(page_size=1)))
-        facts = await self._child_input(first)
-        if not facts:
+        facts = await self._run_input(first, child)
+        if not facts or not facts.parent:
             raise ValueError(f"missing follow-up identity for {child}")
         self.quota.inherit_child(child, *facts)
         return facts.ticket
 
-    async def _child_input(self, event: HistoryEvent) -> _ChildStart | None:
+    async def _run_input(self, event: HistoryEvent, run_id: str, *, include_root: bool = True) -> _RunStart | None:
         payloads = event.workflow_execution_started_event_attributes.input.payloads
         inp, = await self.client.data_converter.decode(payloads, [FlowInput])
         at = event.event_time.ToDatetime(tzinfo=timezone.utc).timestamp()
@@ -132,13 +132,13 @@ class FollowUpActivities:
             # A resume is another execution of the same child, not a new start.
             parent, chain_id = mandate.parent_run, mandate.chain_id
             at = datetime.fromisoformat(mandate.requested_at).timestamp()
-        if not parent:
+        if not parent and not include_root:
             return None
-        if not chain_id:
+        if parent and not chain_id:
             raise ValueError(f"missing chain id for child of {parent}")
         flow = load_flow(inp.flow_yaml)
         ticket = run_ticket(flow.inputs, flow.resolved_inputs(inp.inputs), inp.labels)
-        return _ChildStart(parent, chain_id, flow.flow, ticket, at)
+        return _RunStart(parent, chain_id or run_id, flow.flow, ticket, at)
 
     async def _started_at(self, run_id: str) -> float | None:
         try:
@@ -155,30 +155,35 @@ class FollowUpActivities:
                 self.quota.release(claim)
             elif (at := await self._started_at(child)) is not None:
                 await self._confirm_existing(child, at)
+        for parent, chain_id in self.quota.missing_parents():
+            if await self._started_at(parent) is None:
+                continue
+            handle = self.client.get_workflow_handle(parent)
+            first = await anext(aiter(handle.fetch_history_events(page_size=1)))
+            facts = await self._run_input(first, parent)
+            if not facts or facts.chain_id != chain_id:
+                raise ValueError(f"conflicting parent history for {parent}")
+            self.quota.restore_parent(parent, chain_id, facts.flow, facts.ticket)
 
     async def import_history(self) -> None:
         """Old workers could start a child without publishing chain_started. Run before polling."""
         if not self.quota.needs_import():
             return
         query = f"TaskQueue = '{TASK_QUEUE}' AND WorkflowType = 'FlowWorkflow'"
-        children: dict[str, _ChildStart] = {}
+        starts: dict[str, _RunStart] = {}
         async for run in self.client.list_workflows(query):
             handle = self.client.get_workflow_handle(run.id, run_id=run.run_id)
             pending: dict[int, FollowUpRequest] = {}
             activity_ids: dict[int, str] = {}
             retried: set[int] = set()
-            saw_start = False
+            start_event = None
+            has_follow_up = False
             async for event in handle.fetch_history_events():
                 if event.HasField("workflow_execution_started_event_attributes"):
-                    saw_start = True
-                    if facts := await self._child_input(event):
-                        previous = children.get(run.id)
-                        if previous and previous[:-1] != facts[:-1]:
-                            raise ValueError(f"conflicting child executions for {run.id}")
-                        if not previous or previous.at > facts.at:
-                            children[run.id] = facts
+                    start_event = event
                 scheduled = event.activity_task_scheduled_event_attributes
                 if scheduled.activity_type.name == "start_follow_up":
+                    has_follow_up = True
                     req, = await self.client.data_converter.decode(scheduled.input.payloads, [FollowUpRequest])
                     if not self.quota.get(req.run_id):
                         pending[event.event_id] = req
@@ -195,8 +200,14 @@ class FollowUpActivities:
                     # A blocked retry cannot rule out a late start by the preceding attempt.
                     if result.status == "started" or completed.scheduled_event_id not in retried:
                         del pending[completed.scheduled_event_id]
-            if not saw_start:
+            if start_event is None:
                 raise ValueError(f"incomplete workflow history for {run.id}")
+            if facts := await self._run_input(start_event, run.id, include_root=has_follow_up):
+                previous = starts.get(run.id)
+                if previous and previous[:-1] != facts[:-1]:
+                    raise ValueError(f"conflicting executions for {run.id}")
+                if not previous or previous.at > facts.at:
+                    starts[run.id] = facts
             if not pending:
                 continue
             # Temporal can buffer ActivityTaskStarted until completion. Distinguish an untouched
@@ -214,8 +225,11 @@ class FollowUpActivities:
                 elif activity_ids[seq] not in untouched:
                     self.quota.inherit(req, "", None)
         # Apply frozen child facts last, independent of visibility order or missing parent histories.
-        for child, facts in children.items():
-            self.quota.inherit_child(child, *facts)
+        for run_id, facts in starts.items():
+            if facts.parent:
+                self.quota.inherit_child(run_id, *facts)
+        for run_id, facts in starts.items():
+            self.quota.restore_parent(run_id, facts.chain_id, facts.flow, facts.ticket)
         self.quota.finish_import()
 
     def all(self) -> list:

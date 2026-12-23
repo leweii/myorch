@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from myorch.core.chain import DAY, ChainLimits, FollowUpRequest, check
 from myorch.storage.events import EventLog
 
-HISTORY_VERSION = 2  # v1 only checked parents, before the final child ticket was available
+HISTORY_VERSION = 3  # earlier workers could charge pre-resolution or display-only ticket keys
 
 
 @dataclass(frozen=True)
@@ -28,6 +28,12 @@ class ChainQuota:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='chain_quota'").fetchone():
                 db.execute("CREATE INDEX IF NOT EXISTS quota_sending ON chain_quota(chain_id) WHERE state='sending'")
+                # Fence pre-upgrade senders before any admission, even if the old scan had completed.
+                db.execute("""DELETE FROM chain_quota WHERE state='reserved'
+                              AND json_extract(data,'$.ticket_version') IS NOT ?""", (HISTORY_VERSION,))
+                db.execute("""UPDATE chain_quota SET data=json_set(data,'$.unresolved',1)
+                              WHERE state='sending' AND json_extract(data,'$.ticket_version') IS NOT ?""",
+                           (HISTORY_VERSION,))
                 return
             db.execute("""CREATE TABLE chain_quota (
                 generation INTEGER PRIMARY KEY AUTOINCREMENT, child TEXT NOT NULL UNIQUE,
@@ -53,6 +59,17 @@ class ChainQuota:
         with self.events._db() as db:
             db.execute("INSERT OR IGNORE INTO chain_history_import VALUES (?)", (HISTORY_VERSION,))
 
+    def missing_parents(self) -> list[tuple[str, str]]:
+        with self.events._db() as db:
+            return db.execute("""SELECT DISTINCT parent,chain_id FROM chain_quota
+                WHERE NOT coalesce(length(json_extract(data,'$.parent_flow')),0)
+                   OR json_extract(data,'$.parent_ticket') IS NULL""").fetchall()
+
+    def restore_parent(self, parent: str, chain_id: str, flow: str, ticket: str) -> None:
+        with self.events._db() as db:
+            db.execute("""UPDATE chain_quota SET data=json_set(data,'$.parent_flow',?,'$.parent_ticket',?)
+                          WHERE chain_id=? AND parent=?""", (flow, ticket, chain_id, parent))
+
     def get(self, child: str) -> Claim | None:
         with self.events._db() as db:
             row = db.execute("""SELECT generation,state,ticket,json_extract(data,'$.unresolved') IS 1
@@ -68,7 +85,8 @@ class ChainQuota:
     @staticmethod
     def _insert(db: sqlite3.Connection, req: FollowUpRequest, ticket: str, state: str, at: float | None) -> Claim:
         data = dict(chain_id=req.chain_id, next_run=req.run_id, flow=req.flow, ticket=ticket,
-                    parent_flow=req.parent_flow, parent_ticket=req.parent_ticket, unresolved=state == "sending")
+                    parent_flow=req.parent_flow, parent_ticket=req.parent_ticket, unresolved=state == "sending",
+                    ticket_version=HISTORY_VERSION)
         cur = db.execute("""INSERT INTO chain_quota(child,parent,chain_id,ticket,data,state,started)
             VALUES (?,?,?,?,?,?,?)""", (req.run_id, req.parent_run, req.chain_id, ticket, json.dumps(data), state, at))
         assert cur.lastrowid is not None
@@ -97,7 +115,8 @@ class ChainQuota:
             if not db.execute("SELECT 1 FROM chain_quota WHERE child=?", (req.run_id,)).fetchone():
                 self._insert(db, req, ticket, "started" if at is not None else "sending", at)
             elif at is not None:
-                db.execute("UPDATE chain_quota SET state='started',started=? WHERE child=? AND state!='started'",
+                db.execute("""UPDATE chain_quota SET state='started',started=? WHERE child=? AND state!='started'
+                              AND json_extract(data,'$.unresolved') IS NOT 1""",
                            (at, req.run_id))
 
     def reserve(self, req: FollowUpRequest, ticket: str, limits: ChainLimits) -> tuple[Claim | None, str, list[str]]:
@@ -137,5 +156,6 @@ class ChainQuota:
 
     def confirm(self, claim: Claim, at: float) -> None:
         with self.events._db() as db:
-            db.execute("UPDATE chain_quota SET state='started',started=? WHERE generation=? AND state='sending'",
+            db.execute("""UPDATE chain_quota SET state='started',started=? WHERE generation=? AND state='sending'
+                          AND json_extract(data,'$.unresolved') IS NOT 1""",
                        (at, claim.generation))

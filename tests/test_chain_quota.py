@@ -108,6 +108,24 @@ steps:
     assert len(follow.client.calls) == 1
 
 
+async def test_hidden_ticket_still_overrides_display_labels(follow, tmp_path):
+    (tmp_path / "flows/b.yaml").write_text("""
+flow: b
+inputs: {ticket: {type: ticket, prefix: MD-, labels: false}}
+steps:
+  - {id: s, harness: script, profile: p, prompt: x}
+""")
+    for i, (ticket, label, status) in enumerate([("1", "MD-10", "started"),
+                                                ("MD-1", "MD-11", "blocked"),
+                                                ("2", "MD-10", "started")]):
+        req = request(i).model_copy(update={"inputs": {"ticket": ticket}, "labels": [label]})
+        result = await follow.start_follow_up(req)
+        assert (result.status, result.ticket) == (status, "MD-2" if i == 2 else "MD-1")
+        if status == "started":
+            assert follow.client.payloads[result.run_id].labels == [label]
+    assert len(follow.client.calls) == 2
+
+
 @pytest.mark.parametrize("limit", [1, 10])
 @pytest.mark.parametrize("same_chain", [False, True])
 def test_100_simultaneous_starts(follow, limit, same_chain):

@@ -240,6 +240,76 @@ steps:
     assert (await follow.start_follow_up(req)).status == "blocked"
 
 
+@pytest.mark.parametrize("version,old_ticket", [(1, ""), (2, "MD-10")])
+async def test_upgrade_holds_old_sender_until_late_child_input_is_known(client, tmp_path, version, old_ticket):
+    write_flows(tmp_path)
+    yaml = """
+flow: b
+inputs: {ticket: {type: ticket, prefix: MD-, default: 77, labels: false}}
+steps:
+  - {id: s, harness: script, profile: p, prompt: x}
+"""
+    (tmp_path / "flows/b.yaml").write_text(yaml)
+    log = EventLog(tmp_path / "events.db")
+    limits = ChainLimits(per_ticket_day=1)
+    old = FollowUpActivities(client, Store(), tmp_path, tmp_path / "kb", log, limits)
+    req = FollowUpRequest(index=0, resume=0, run_id="b-11111111", flow="b", inputs={}, parent_run="a-old",
+                          parent_flow="a", chain_id="a-old", depth=1, initiator="alice")
+    claim, _, _ = old.quota.reserve(req, old_ticket, limits)
+    old.quota.begin_send(claim)
+    # Reproduce the completed old scan and on-disk sending row, including v1's absent flag.
+    with log._db() as db:
+        db.execute("UPDATE chain_quota SET data=json_remove(data,'$.ticket_version')")
+        if version == 1:
+            db.execute("UPDATE chain_quota SET data=json_remove(data,'$.unresolved')")
+        db.execute("INSERT INTO chain_history_import VALUES (?)", (version,))
+    follow = FollowUpActivities(client, Store(), tmp_path, tmp_path / "kb", log, limits)
+    await follow.import_history()
+    await follow.reconcile()
+    other = req.model_copy(update={"run_id": "b-22222222", "chain_id": "a-other", "parent_run": "a-other"})
+    follow.quota.confirm(claim, 1)  # an old reply is not evidence of its final ticket
+    assert follow.quota.get(req.run_id).unresolved
+    assert (await follow.start_follow_up(other)).status == "blocked"
+    assert await follow._started_at(other.run_id) is None
+    await client.start_workflow(FlowWorkflow.run, FlowInput(flow_yaml=yaml, parent_run=req.parent_run,
+                                chain_id=req.chain_id, depth=1, labels=["MD-10"]), id=req.run_id, task_queue=TASK_QUEUE)
+    await follow.reconcile()
+    recovered = follow.quota.get(req.run_id)
+    assert (recovered.state, recovered.ticket, recovered.unresolved) == ("started", "MD-77", False)
+    assert "24 hours" in (await follow.start_follow_up(other)).reason
+    assert await follow._started_at(other.run_id) is None
+    different = other.model_copy(update={"run_id": "b-33333333", "inputs": {"ticket": "78"}})
+    assert (await follow.start_follow_up(different)).status == "started"
+
+
+async def test_child_only_chain_waits_for_root_then_counts_it(client, tmp_path):
+    write_flows(tmp_path)
+    root, child = "a-11111111", "b-22222222"
+    inputs = {"ticket": "1"}
+    await tc.start_run(client, read_flow_file(tmp_path / "flows/b.yaml", inputs), inputs,
+                       run_id=child, parent_run=root, chain_id=root, depth=1)
+    for _ in range(100):
+        if child in [r.id async for r in client.list_workflows()]:
+            break
+        await asyncio.sleep(0.05)
+    log = EventLog(tmp_path / "events.db")
+    follow = FollowUpActivities(client, Store(), tmp_path, tmp_path / "kb", log, ChainLimits(max_repeats=1))
+    await follow.import_history()
+    await follow.reconcile()
+    back = FollowUpRequest(index=0, resume=0, run_id="a-33333333", flow="a", inputs=inputs, parent_run=child,
+                           parent_flow="b", parent_ticket="T-1", chain_id=root, depth=2, initiator="alice")
+    assert "incomplete chain" in (await follow.start_follow_up(back)).reason
+    assert await follow._started_at(back.run_id) is None
+    unrelated = back.model_copy(update={"run_id": "a-55555555", "chain_id": "other", "parent_run": "other", "depth": 1})
+    assert (await follow.start_follow_up(unrelated)).status == "started"
+    await tc.start_run(client, read_flow_file(tmp_path / "flows/a.yaml", inputs), inputs, run_id=root)
+    await follow.reconcile()
+    assert "a already ran 1" in (await follow.start_follow_up(back)).reason
+    assert await follow._started_at(back.run_id) is None
+    different = back.model_copy(update={"run_id": "a-44444444", "inputs": {"ticket": "2"}})
+    assert (await follow.start_follow_up(different)).status == "started"
+
+
 @pytest.mark.parametrize("late", [False, True])
 async def test_cutover_inherits_unpublished_child_and_replays_legacy_activity(client, tmp_path, late):
     write_flows(tmp_path)
