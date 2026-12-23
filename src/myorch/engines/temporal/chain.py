@@ -155,14 +155,27 @@ class FollowUpActivities:
                 self.quota.release(claim)
             elif (at := await self._started_at(child)) is not None:
                 await self._confirm_existing(child, at)
-        for parent, chain_id in self.quota.missing_parents():
+        await self._recover_ancestors()
+
+    async def _recover_ancestors(self) -> None:
+        pending = self.quota.missing_parents()
+        seen: set[tuple[str, str]] = set()
+        while pending:
+            parent, chain_id = pending.pop()
+            if (parent, chain_id) in seen:
+                continue
+            seen.add((parent, chain_id))
             if await self._started_at(parent) is None:
                 continue
             handle = self.client.get_workflow_handle(parent)
             first = await anext(aiter(handle.fetch_history_events(page_size=1)))
             facts = await self._run_input(first, parent)
-            if not facts or facts.chain_id != chain_id:
+            if not facts or facts.chain_id != chain_id or bool(facts.parent) != (parent != chain_id):
                 raise ValueError(f"conflicting parent history for {parent}")
+            if facts.parent:
+                # Charge the recovered non-root before closing the gap on its descendant.
+                self.quota.inherit_child(parent, *facts)
+                pending.append((facts.parent, chain_id))
             self.quota.restore_parent(parent, chain_id, facts.flow, facts.ticket)
 
     async def import_history(self) -> None:
@@ -230,6 +243,7 @@ class FollowUpActivities:
                 self.quota.inherit_child(run_id, *facts)
         for run_id, facts in starts.items():
             self.quota.restore_parent(run_id, facts.chain_id, facts.flow, facts.ticket)
+        await self._recover_ancestors()
         self.quota.finish_import()
 
     def all(self) -> list:

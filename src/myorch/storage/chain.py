@@ -10,7 +10,18 @@ from dataclasses import dataclass
 from myorch.core.chain import DAY, ChainLimits, FollowUpRequest, check
 from myorch.storage.events import EventLog
 
-HISTORY_VERSION = 3  # earlier workers could charge pre-resolution or display-only ticket keys
+HISTORY_VERSION = 4  # v3 could copy a parent's fields without charging the parent itself
+TICKET_VERSION = 3  # earlier workers could charge pre-resolution or display-only ticket keys
+
+# A root needs an identity for repeat counting, but never a daily charge. Every other
+# parent needs its own ledger row, even if a descendant already names its flow and ticket.
+_MISSING_PARENTS = """
+    SELECT DISTINCT q.parent,q.chain_id FROM chain_quota q
+    WHERE NOT coalesce(length(json_extract(q.data,'$.parent_flow')),0)
+       OR json_extract(q.data,'$.parent_ticket') IS NULL
+       OR (q.parent<>q.chain_id AND NOT EXISTS (
+           SELECT 1 FROM chain_quota p WHERE p.child=q.parent AND p.chain_id=q.chain_id AND p.state!='reserved'))
+"""
 
 
 @dataclass(frozen=True)
@@ -30,10 +41,10 @@ class ChainQuota:
                 db.execute("CREATE INDEX IF NOT EXISTS quota_sending ON chain_quota(chain_id) WHERE state='sending'")
                 # Fence pre-upgrade senders before any admission, even if the old scan had completed.
                 db.execute("""DELETE FROM chain_quota WHERE state='reserved'
-                              AND json_extract(data,'$.ticket_version') IS NOT ?""", (HISTORY_VERSION,))
+                              AND json_extract(data,'$.ticket_version') IS NOT ?""", (TICKET_VERSION,))
                 db.execute("""UPDATE chain_quota SET data=json_set(data,'$.unresolved',1)
                               WHERE state='sending' AND json_extract(data,'$.ticket_version') IS NOT ?""",
-                           (HISTORY_VERSION,))
+                           (TICKET_VERSION,))
                 return
             db.execute("""CREATE TABLE chain_quota (
                 generation INTEGER PRIMARY KEY AUTOINCREMENT, child TEXT NOT NULL UNIQUE,
@@ -57,13 +68,15 @@ class ChainQuota:
 
     def finish_import(self) -> None:
         with self.events._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute(_MISSING_PARENTS).fetchone():
+                db.execute("DELETE FROM chain_history_import WHERE complete=?", (HISTORY_VERSION,))
+                return
             db.execute("INSERT OR IGNORE INTO chain_history_import VALUES (?)", (HISTORY_VERSION,))
 
     def missing_parents(self) -> list[tuple[str, str]]:
         with self.events._db() as db:
-            return db.execute("""SELECT DISTINCT parent,chain_id FROM chain_quota
-                WHERE NOT coalesce(length(json_extract(data,'$.parent_flow')),0)
-                   OR json_extract(data,'$.parent_ticket') IS NULL""").fetchall()
+            return db.execute(_MISSING_PARENTS).fetchall()
 
     def restore_parent(self, parent: str, chain_id: str, flow: str, ticket: str) -> None:
         with self.events._db() as db:
@@ -86,7 +99,7 @@ class ChainQuota:
     def _insert(db: sqlite3.Connection, req: FollowUpRequest, ticket: str, state: str, at: float | None) -> Claim:
         data = dict(chain_id=req.chain_id, next_run=req.run_id, flow=req.flow, ticket=ticket,
                     parent_flow=req.parent_flow, parent_ticket=req.parent_ticket, unresolved=state == "sending",
-                    ticket_version=HISTORY_VERSION)
+                    ticket_version=TICKET_VERSION)
         cur = db.execute("""INSERT INTO chain_quota(child,parent,chain_id,ticket,data,state,started)
             VALUES (?,?,?,?,?,?,?)""", (req.run_id, req.parent_run, req.chain_id, ticket, json.dumps(data), state, at))
         assert cur.lastrowid is not None
@@ -99,6 +112,8 @@ class ChainQuota:
             row = db.execute("SELECT parent,chain_id,data FROM chain_quota WHERE child=?", (child,)).fetchone()
             if row and row[:2] != (parent, chain_id):
                 raise ValueError(f"conflicting follow-up history: {child}")
+            if not row:
+                db.execute("DELETE FROM chain_history_import WHERE complete=?", (HISTORY_VERSION,))
             data = json.loads(row[2]) if row else {}
             data.update(chain_id=chain_id, next_run=child, flow=flow, ticket=ticket)
             data.pop("unresolved", None)
@@ -113,6 +128,7 @@ class ChainQuota:
         with self.events._db() as db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM chain_quota WHERE child=?", (req.run_id,)).fetchone():
+                db.execute("DELETE FROM chain_history_import WHERE complete=?", (HISTORY_VERSION,))
                 self._insert(db, req, ticket, "started" if at is not None else "sending", at)
             elif at is not None:
                 db.execute("""UPDATE chain_quota SET state='started',started=? WHERE child=? AND state!='started'
@@ -131,6 +147,15 @@ class ChainQuota:
                     raise RuntimeError(f"start outcome unknown for {req.run_id}; quota held")
                 return Claim(*row[:3]), "", []
             now = time.time()
+            if req.parent_run != req.chain_id and not db.execute(
+                "SELECT 1 FROM chain_quota WHERE child=? AND chain_id=? AND state!='reserved'",
+                (req.parent_run, req.chain_id),
+            ).fetchone():
+                return None, "incomplete chain history: parent start is not accounted for", []
+            if not db.execute("SELECT 1 FROM chain_history_import WHERE complete=?", (HISTORY_VERSION,)).fetchone():
+                for parent, chain_id in db.execute(_MISSING_PARENTS):
+                    if chain_id == req.chain_id or (ticket and parent != chain_id):
+                        return None, "incomplete chain history: ancestor quota is not verified", []
             if db.execute("""SELECT 1 FROM chain_quota WHERE state='sending'
                              AND json_extract(data,'$.unresolved')=1 AND (chain_id=? OR ?!='')""",
                           (req.chain_id, ticket)).fetchone():

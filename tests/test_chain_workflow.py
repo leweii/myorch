@@ -310,6 +310,75 @@ async def test_child_only_chain_waits_for_root_then_counts_it(client, tmp_path):
     assert (await follow.start_follow_up(different)).status == "started"
 
 
+@pytest.mark.parametrize("staged", [False, True], ids=["all-at-once", "one-hop-at-a-time"])
+async def test_leaf_only_import_recovers_every_ancestor_once(client, tmp_path, monkeypatch, staged):
+    write_flows(tmp_path)
+    log = EventLog(tmp_path / "events.db")
+    limits = ChainLimits(max_repeats=1, per_ticket_day=1)
+    root, middle, leaf = "a-11111111", "b-22222222", "c-33333333"
+
+    async def expose(run, parent, depth, ticket):
+        yaml = CYCLE.format(me=run[0], other="a", when="false")
+        await tc.start_run(client, yaml, {"ticket": ticket}, run_id=run, parent_run=parent, chain_id=root, depth=depth)
+
+    async def restart():
+        worker = FollowUpActivities(client, Store(), tmp_path, tmp_path / "kb", log, limits)
+        await worker.import_history()
+        await worker.reconcile()
+        return worker
+
+    await expose(leaf, middle, 2, "3")
+    for _ in range(100):
+        if leaf in [r.id async for r in client.list_workflows()]:
+            break
+        await asyncio.sleep(0.05)
+    original = client.list_workflows
+
+    async def leaf_only(query):
+        # Even after recovery the visibility index lags: only direct ancestor reads can fill the gaps.
+        async for run in original(query):
+            if run.id == leaf:
+                yield run
+
+    monkeypatch.setattr(client, "list_workflows", leaf_only)
+    next_hop = FollowUpRequest(index=0, resume=0, run_id="a-44444444", flow="a", inputs={"ticket": "4"},
+                               parent_run=leaf, parent_flow="c", parent_ticket="T-3", chain_id=root,
+                               depth=3, initiator="alice")
+    other = next_hop.model_copy(update={"run_id": "a-55555555", "chain_id": "other", "parent_run": "other",
+                                        "inputs": {"ticket": "2"}, "depth": 1})
+    worker = await restart()
+    assert worker.quota.needs_import() and worker.quota.get(middle) is None
+    assert (await worker.start_follow_up(other)).status == "blocked"
+    assert (await worker.start_follow_up(next_hop)).status == "blocked"
+    assert await worker._started_at(other.run_id) is None
+    if not staged:
+        # v3 could persist just the copied fields and a completion marker, without b's own charge.
+        worker.quota.restore_parent(middle, root, "b", "T-2")
+        with log._db() as db:
+            db.execute("INSERT INTO chain_history_import VALUES (3)")
+        worker = await restart()
+        assert worker.quota.needs_import()
+        assert (await worker.start_follow_up(other)).status == "blocked"
+    await expose(middle, root, 1, "2")
+    if staged:
+        worker = await restart()
+        assert worker.quota.needs_import() and worker.quota.get(middle).ticket == "T-2"
+        assert "24 hours" in (await worker.start_follow_up(other)).reason
+        assert (await worker.start_follow_up(next_hop)).status == "blocked"
+    await expose(root, "", 0, "1")
+    for _ in range(3):
+        worker = await restart()
+        assert not worker.quota.needs_import()
+        assert worker.quota.get(root) is None
+        assert "24 hours" in (await worker.start_follow_up(other)).reason
+        with log._db() as db:
+            assert db.execute("SELECT child,ticket FROM chain_quota ORDER BY child").fetchall() == [
+                (middle, "T-2"), (leaf, "T-3")]
+    assert await worker._started_at(other.run_id) is None
+    assert (await worker.start_follow_up(next_hop)).status == "started"
+    assert await worker._started_at(next_hop.run_id) is not None
+
+
 @pytest.mark.parametrize("late", [False, True])
 async def test_cutover_inherits_unpublished_child_and_replays_legacy_activity(client, tmp_path, late):
     write_flows(tmp_path)
