@@ -1,0 +1,40 @@
+# CK3: plan from a verified requirement, independently of development.
+# Docs: https://leweii.github.io/myorch/workflows/#ch-test-case-verified-plan
+flow: test-case-verified-plan
+role: qa
+label: CK3 Test Case Plan
+hint: Design cases from a passing CK1 run, without seeing the implementation.
+inputs:
+  ra_run: {type: run, role: qa, flow: test-case-ra-verify, carry: [ticket], label: CK1 run, required: true,
+           option: "{run_id} · {inputs.ticket} · {status}"}
+  ticket: {type: ticket, prefix: "{{project.jira.key}}-", label: Jira ticket, required: true}
+image: "{{project.image}}"
+model: claude-opus-5-5
+steps:
+  - use: lib/qa-requirement.yaml
+    id: requirement
+  - id: baseline
+    needs: [requirement]
+    harness: script
+    profile: dev-read
+    observe_runs: "{{inputs.ra_run}}"
+    outputs:
+      version: "Fingerprint of the verified conclusion"
+    prompt: |
+      set -euo pipefail
+      python3 "$MYORCH_WORKSPACE/project/qa/bin/verified.py" baseline > /sandbox/out/manifest.json
+  - id: plan
+    needs: [baseline]
+    harness: claude-code
+    profile: dev-read
+    knowledge: false
+    tools: [Read, Write]
+    limits: {timeout: 60m}
+    prompt: Read and follow project/qa/steps/verified-plan.md. Write the cases to /sandbox/out/cases.json.
+  - id: check-plan
+    needs: [plan]
+    harness: script
+    profile: dev-read
+    prompt: |
+      set -euo pipefail
+      python3 "$MYORCH_WORKSPACE/project/qa/bin/verified.py" plan "{{steps.baseline.outputs.version}}" /sandbox/in/plan/cases.json > /sandbox/out/manifest.json

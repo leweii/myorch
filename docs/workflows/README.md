@@ -10,7 +10,7 @@ uv run --with markdown python docs/workflows/build.py
 
 ## One set of flows for every project
 
-Each role has one flow (`flows/development.yaml`, `review.yaml` and so on), shared by all projects. The differences between projects live in the project pack `myorch-knowledge/<project>/`. They take effect when the flow is expanded; you do not pick them when you start a run:
+Flows are shared by all projects. A role can have several entries, for example the QA flows. The differences between projects live in the project pack `myorch-knowledge/<project>/`. They take effect when the flow is expanded; you do not pick them when you start a run:
 
 - `flows.development` in `project.yaml`: how heavy review is (`reviewers`, `max_rounds`, `security`, `on_exhausted`), whether to commit a takeaway (`takeaway`), and whether there is an `incident` input (`incident`). When not set, the defaults are: 3, 3, true, `ask`, false, false.
 - `prompts/<slot>.md`: the project's own prompt rules. The slots are `develop`, `review`, `verify`, `fix`, `risk`. At expansion the text is appended verbatim to the prompt of the matching step: the template's first, then the project's.
@@ -42,6 +42,8 @@ Each role has one flow (`flows/development.yaml`, `review.yaml` and so on), shar
 | `qa` | Test cases ① / ② | Test cases for a ticket: round 1 from the requirement before the implementation is known, round 2 checks them against the implementation (bug drafts, PM questions) | Round 2's outcome line in the project's shared ledger. With `jira.write` (no project yet), after approval: the ticket's description and bug sub-tasks in Jira | [test-case-plan](../../flows/test-case-plan.md), [test-case-verify](../../flows/test-case-verify.md) |
 
 ## Which flow to use when
+
+For projects with a verified QA pack, start [CK1 RA Verify](../../flows/test-case-ra-verify.md) on the product requirement. Start **CK2** (the existing [Development](../../flows/development.md) task) and [CK3 Test Case Plan](../../flows/test-case-verified-plan.md) independently. After development, manually start [CK4 Test Case Verify](../../flows/test-case-verified-check.md) on the CK3 run. None of these starts another run. The original Test cases ① / ② entries still work independently.
 
 | Situation | Use |
 |---|---|

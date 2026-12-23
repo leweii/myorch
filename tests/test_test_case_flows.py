@@ -2,11 +2,14 @@
 And round 1's answers gate: a plan with blocking questions waits for answers and is updated with them."""
 from pathlib import Path
 
+import pytest
+
+from myorch.core import inputs as fi
 from myorch.core.expr import evaluate
 from myorch.core.flow import Loop, Step, load_flow
 from myorch.core.manifest import Manifest
 from myorch.core.run import RunState, StartInstance
-from myorch.flowfile import read_flow_file
+from myorch.flowfile import find_flow, flow_inputs, flow_named, read_flow_file
 
 REPO = Path(__file__).resolve().parent.parent
 VERIFY = REPO / "flows" / "test-case-verify.yaml"
@@ -26,6 +29,43 @@ def verify(project: dict):
 
 def item(flow, item_id: str):
     return next(i for i in flow.steps if i.id == item_id)
+
+
+def test_verified_entries_are_independent_and_keep_the_original_developer_and_static_review():
+    flows = REPO / "flows"
+    assert find_flow(flows, "qa", "p") == PLAN
+    assert find_flow(flows, "development", "p") == flows / "development.yaml"
+    project = {**PROJECT, "jira": {**PROJECT["jira"], "write": True}}
+    ra, plan, check = [
+        load_flow(read_flow_file(flow_named(flows, name, "p"), {}, project))
+        for name in ("test-case-ra-verify", "test-case-verified-plan", "test-case-verified-check")
+    ]
+    for flow in (ra, plan, check):
+        assert not flow.then
+        assert not any(step.profile == "ticket-write" or step.approval for step in flow.all_steps())
+    assert item(plan, "baseline").observe_runs == "{{inputs.ra_run}}"
+    assert item(plan, "plan").needs == ["baseline"]
+    assert item(check, "round1").observe_runs == "{{inputs.plan_run}}"
+    assert item(check, "evidence").needs == ["judge"]
+    original = verify(project)
+    for name in ("crosscheck", "prosecution", "defense", "collect", "judge"):
+        assert item(check, name).prompt == item(original, name).prompt
+        assert item(check, name).check == item(original, name).check
+    assert item(check, "judge").prompt.strip() == "{{steps.briefs.outputs.judge}}"
+
+
+@pytest.mark.parametrize("name,missing", [
+    ("test-case-ra-verify", "ticket"),
+    ("test-case-verified-plan", "ra_run"),
+    ("test-case-verified-check", "plan_run"),
+])
+def test_verified_entry_requires_its_source_but_not_execution_evidence(name, missing):
+    declared = flow_inputs(REPO / "flows" / f"{name}.yaml", PROJECT)
+    values = {k: "1" for k in declared if k != "evidence"}
+    fi.check(declared, values)
+    del values[missing]
+    with pytest.raises(ValueError, match=declared[missing]["label"]):
+        fi.check(declared, values)
 
 
 def test_without_jira_write_the_flow_is_round_two_and_the_outcome():

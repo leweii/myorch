@@ -48,15 +48,16 @@ const FIELD_TYPES = {
   },
   run: {
     render: (name, spec, ctx) => el("select", { name }, el("option", { value: "", text: spec.empty || "(none)" }),
-      ...runChoices(ctx.project, spec.role || ctx.flow.role).map((r) => el("option", { value: r.run_id,
+      ...runChoices(ctx.project, spec.role || ctx.flow.role, spec.flow).map((r) => el("option", { value: r.run_id,
         text: fillTemplate(spec.option || "{run_id} · {status}", runFields(r)) }))),
   },
   message: null,  // the first message: the form's own text box
   hidden: null,   // filled by the server (e.g. learn's runs)
 };
 
-function runChoices(project, role) {  // finished runs of this project with this role, newest first
-  return (S.lastRuns?.runs || []).filter((r) => r.project === project && r.role === role && r.status !== "RUNNING");
+function runChoices(project, role, flow) {  // finished runs of this project with this role, newest first
+  return (S.lastRuns?.runs || []).filter((r) => r.project === project && r.role === role && r.status !== "RUNNING"
+    && (!flow || (r.flow === flow && r.status === "COMPLETED")));
 }
 
 // ---- catalog ------------------------------------------------------------------------------------

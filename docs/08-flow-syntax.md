@@ -61,6 +61,7 @@ inputs:
   from_run:
     type: run                     # pick from this project's finished runs
     role: development             # which role's runs to pick from
+    flow: development             # optional: require this exact flow and a successful finish without an early stop
     empty: New branch from master # text shown when nothing is picked
     option: "Continue: {run_id} · {inputs.ticket} · PR #{pr} · {status}"   # text of an option. Split into segments with " · "; a segment whose fields are all empty is not shown
     carry: [ticket]               # when not filled, these inputs are copied from the picked run

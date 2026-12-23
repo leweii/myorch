@@ -1,0 +1,18 @@
+# One side of the static comparison, with the same format check in both verification flows.
+# Docs: https://leweii.github.io/myorch/workflows/#fragments--qa-compare
+fragment: qa-compare
+description: Runs a checked comparison, argument or adjudication using the project brief
+params:
+  step: {type: string, required: true, enum: [crosscheck, prosecution, defense, judge]}
+  out: {type: string, default: "", enum: ["", /sandbox/out]}
+item:
+  harness: claude-code
+  profile: dev-read
+  knowledge: false
+  limits: {timeout: 60m, retries: 1}
+  tools: [Read, Grep, Glob, Write]
+  check:
+    run: node /sandbox/workspace/project/qa/bin/check.mjs {{params.step}} /sandbox/workspace/docs/qa {{params.out}}
+    repair: "{{steps.briefs.outputs.repair}}"
+  prompt: |
+    {{steps.briefs.outputs.{{params.step}}}}

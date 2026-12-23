@@ -3746,6 +3746,14 @@ uv run myorch run flows/review.yaml --project blog -i pr=13 -i depth=quick
 <li>What people said to that run (questions and answers, change requests, approval notes) is written to the new run's <code>docs/previous/conversation.md</code>.</li>
 <li><strong>Continue on this branch</strong> in the console does the same thing.</li>
 </ul>
+<p><strong>Starting from another branch.</strong> development-type flows also have a <code>from_branch</code> input (a branch name, under "More options" in the console), for a change that depends on a branch that is not merged yet:</p>
+<pre><code class="language-sh">uv run myorch run flows/development.yaml --project cookbook -i ticket=18990 -i from_branch=MD-18700-myorch-development-1f29e33a
+</code></pre>
+<ul>
+<li>The run's own new branch is cut from the tip of that branch. The chosen branch is never pushed to, and it is not a continuation (no <code>docs/previous/</code>).</li>
+<li>The pull request still goes into the project's base (and, for cookbook, the merge into develop still happens after approval; the PR into master stays a person's merge). It therefore also shows the commits of the chosen branch.</li>
+<li>A name that does not exist in the repository fails <code>checkout-branch</code> with "Branch '...' does not exist". A branch more than 100 commits ahead of the base (usually develop) is refused. <code>from_branch</code> cannot be combined with <code>from_run</code> or <code>at</code>.</li>
+</ul>
 <p><strong>learn and postmortem.</strong> When <code>runs</code> is not given, or with <code>-i runs=auto</code>:</p>
 <ul>
 <li>learn: the finished development and review runs of this project since the last learn. The picked runs are printed to standard error. If there are none, the command reports an error.</li>
@@ -5236,10 +5244,12 @@ then: [...]                       # optional: runs to start when this one ends, 
     hint: e.g. 18700 or MD-18700  # placeholder in the input box
     prefix: &quot;{{project.jira.key}}-&quot;   # ticket: this prefix is removed, so MD-18700 and 18700 are both stored as 18700. The spec can use {{project.x}}
     required: true                # required. The run does not start without it. Can also be an expression on project, see below
+    labels: false                 # optional: a Jira key found in this input's value does not become a run tag (for inputs that hold a branch name or a path)
     default: &quot;&quot;                   # written into defaults. If defaults has its own value with the same name, defaults wins
   from_run:
     type: run                     # pick from this project's finished runs
     role: development             # which role's runs to pick from
+    flow: development             # optional: require this exact flow and a successful finish without an early stop
     empty: New branch from master # text shown when nothing is picked
     option: &quot;Continue: {run_id} · {inputs.ticket} · PR #{pr} · {status}&quot;   # text of an option. Split into segments with &quot; · &quot;; a segment whose fields are all empty is not shown
     carry: [ticket]               # when not filled, these inputs are copied from the picked run
