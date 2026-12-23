@@ -1,11 +1,11 @@
 # CK4: start manually after development. Static review is not execution.
-# Docs: https://leweii.github.io/myorch/workflows/#ch-test-case-verified-check
-flow: test-case-verified-check
+# Docs: https://leweii.github.io/myorch/workflows/#ch-test-case-ck4-verify
+flow: test-case-ck4-verify
 role: qa
 label: CK4 Test Case Verify
 hint: Compare a CK3 plan with the implementation and check existing execution evidence. Does not run tests.
 inputs:
-  plan_run: {type: run, role: qa, flow: test-case-verified-plan, carry: [ticket], label: CK3 run, required: true,
+  plan_run: {type: run, role: qa, flow: test-case-ck3-plan, carry: [ticket], label: CK3 run, required: true,
              option: "{run_id} · {inputs.ticket} · {status}"}
   ticket: {type: ticket, prefix: "{{project.jira.key}}-", label: Jira ticket, required: true}
   evidence: {type: text, label: Execution records (JSON), hint: Leave empty to report all cases as NOT_RUN.}

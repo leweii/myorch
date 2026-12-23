@@ -43,7 +43,7 @@ Flows are shared by all projects. A role can have several entries, for example t
 
 ## Which flow to use when
 
-For projects with a verified QA pack, start [CK1 RA Verify](../../flows/test-case-ra-verify.md) on the product requirement. Start **CK2** (the existing [Development](../../flows/development.md) task) and [CK3 Test Case Plan](../../flows/test-case-verified-plan.md) independently. After development, manually start [CK4 Test Case Verify](../../flows/test-case-verified-check.md) on the CK3 run. None of these starts another run. The original Test cases ① / ② entries still work independently.
+For projects with a verified QA pack, start [CK1 RA Verify](../../flows/test-case-ck1-ra-verify.md) on the product requirement. Start **CK2** (the existing [Development](../../flows/development.md) task) and [CK3 Test Case Plan](../../flows/test-case-ck3-plan.md) independently. After development, manually start [CK4 Test Case Verify](../../flows/test-case-ck4-verify.md) on the CK3 run. None of these starts another run. The original Test cases ① / ② entries still work independently.
 
 | Situation | Use |
 |---|---|
