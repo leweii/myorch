@@ -55,27 +55,9 @@ model: claude-opus-5-5
 
 steps:
   # The requirement as the test designer may see it: description, UI sub-tasks and PM comments only.
-  - id: requirement
+  - use: lib/qa-requirement.yaml
+    id: requirement
     when: "inputs.replay == '' and inputs.plan_run == ''"
-    harness: script
-    profile: ticket-read
-    limits: { timeout: 5m, retries: 1 }
-    outputs:
-      key: "The full ticket key, e.g. MD-18862"
-      title: "The ticket title"
-    prompt: |
-      set -euo pipefail
-      qa="$MYORCH_WORKSPACE/project/qa"
-      [ -f "$qa/config.json" ] || { echo "The project pack has no qa/ (project/qa/config.json): this flow cannot run for it." >&2; exit 1; }
-      export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_KEY="{{project.jira.key}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
-      python3 "$qa/bin/requirement.py" "$MYORCH_WORKSPACE/docs/qa/input/requirement" > /tmp/req.json
-      python3 - <<'PY'
-      import json
-      r = json.load(open("/tmp/req.json"))
-      ui = ", ".join(u["key"] for u in r["ui_subtasks"]) or "none"
-      json.dump({"status": "ok", "summary": f"{r['key']} {r['title']}: {len(r['ui_subtasks'])} UI sub-task(s) ({ui}), {r['pm_comments']} PM comment(s)",
-                 "files": [], "outputs": {"key": r["key"], "title": r["title"], "status": r["status"]}}, open("/sandbox/out/manifest.json", "w"), ensure_ascii=False)
-      PY
 
   # Replay instead: round 1 of the staged snapshot (its requirement and linked documents; S1 for the code step). Only
   # this script step mounts qa-eval; the snapshot's scorer material was never staged.

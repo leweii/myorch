@@ -1,0 +1,16 @@
+# Keep the arguments separate until both are ready.
+# Docs: https://leweii.github.io/myorch/workflows/#fragments--qa-collect
+fragment: qa-collect
+description: Checks both independent positions and places them together for the judge
+item:
+  harness: script
+  profile: dev-read
+  limits: {timeout: 5m}
+  prompt: |
+    set -euo pipefail
+    qa="$MYORCH_WORKSPACE/project/qa"; A="$MYORCH_WORKSPACE/docs/qa/phase2/adjudication"
+    for side in prosecution defense; do
+      node "$qa/bin/check.mjs" "$side" "$MYORCH_WORKSPACE/docs/qa" "/sandbox/in/$side"
+      mkdir -p "$A/$side"; cp "/sandbox/in/$side/$side.md" "/sandbox/in/$side/$side.json" "$A/$side/"
+    done
+    printf '{"status":"ok","summary":"both positions checked and placed for the judge","files":[]}' > /sandbox/out/manifest.json

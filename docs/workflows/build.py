@@ -318,7 +318,7 @@ def flow_chapter(fd: FlowDefs, item: dict[str, Any], flow_ids: dict[Path, str]) 
     project = projects[0] if projects else next((p for p in PROJECT_ORDER if (KB / p).is_dir()), None)
     g = fd.graph(flow, project, {})
     role = item.get("role") or ""
-    label = str(ROLE_INFO.get(role, {}).get("label", ""))
+    label = str(doc.get("label") or ROLE_INFO.get(role, {}).get("label", ""))
     md_path = FLOWS / f"{flow}.md"
     title, prose = (split_title(md_path.read_text()) if md_path.is_file() else ("", ""))
     title = flow  # the chapter is named after the flow; the .md's own title is not shown
@@ -335,7 +335,9 @@ def flow_chapter(fd: FlowDefs, item: dict[str, Any], flow_ids: dict[Path, str]) 
         meta.append(f"<tr><td>{W['fragments']}</td><td>" + W["sep"].join(f'<a href="#fragments--{esc(Path(u).stem)}"><code>{esc(u)}</code></a>' for u in uses) + "</td></tr>")
     head = f'<table class="meta"><tbody>{"".join(meta)}</tbody></table>'
 
-    if "error" in g:
+    if g.get("needs_project"):
+        graph = '<p class="small">Select a project in the console under <strong>Flows</strong> to see the expanded step graph.</p>'
+    elif "error" in g:
         graph = f'<p class="err">{esc(W["expand_failed"].format(x=g["error"]))}</p>'
     else:
         where = W["where_project"].format(x=f"<code>{esc(project)}</code>") if project else W["where_default"]
@@ -479,7 +481,7 @@ def flow_readmes(ov: dict[str, Any]) -> dict[Path, str]:
         prose = f"[`{f}.md`]({f}.md)" if (FLOWS / f"{f}.md").is_file() else ""
         rows.append(f"| [`{f}.yaml`]({f}.yaml) | `{item.get('role') or ''}` | [{f}]({site}#ch-{f}) | {prose} |")
     flows = "\n".join([GENERATED, "# Flows", "",
-                       f"One flow per role, shared by every project. What each flow does, its inputs, its step graph and what each "
+                       f"Flows shared by every project. What each flow does, its inputs, its step graph and what each "
                        f"step does: the [Flow manual]({site}). Fragments "
                        f"(`use:`) are in [lib/](lib/); how to write a flow: [Writing flows]({shell.SITE}#ch-08-flow-syntax).", "",
                        *rows]) + "\n"

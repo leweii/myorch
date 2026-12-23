@@ -152,20 +152,10 @@ steps:
       node -e 'const b = require("/tmp/briefs.json"); require("fs").writeFileSync("/sandbox/out/manifest.json",
         JSON.stringify({status: "ok", summary: `briefs rendered: ${Object.keys(b).join(", ")}`, files: [], outputs: b}))'
 
-  - id: crosscheck
+  - use: lib/qa-compare.yaml
+    id: crosscheck
     needs: [briefs]
-    harness: claude-code
-    profile: dev-read
-    knowledge: false
-    limits: { timeout: 60m, retries: 1 }
-    # upstream's tools for this step (pipeline/steps/crosscheck.yaml; an eval run keeps only file tools) and its one
-    # format repair: the check runs after the agent, a failure gets one more turn in the same session
-    tools: [Read, Grep, Glob, Write]
-    check:
-      run: node /sandbox/workspace/project/qa/bin/check.mjs crosscheck /sandbox/workspace/docs/qa
-      repair: "{{steps.briefs.outputs.repair}}"
-    prompt: |
-      {{steps.briefs.outputs.crosscheck}}
+    with: {step: crosscheck}
 
   - id: check-crosscheck
     needs: [crosscheck]
@@ -185,64 +175,24 @@ steps:
 
   # Two sides argue every inconsistency in parallel. Each writes only into its own out/, so neither can read the
   # other's argument while it works; collect puts both into docs/ for the judge.
-  - id: prosecution
+  - use: lib/qa-compare.yaml
+    id: prosecution
     needs: [check-crosscheck]
-    harness: claude-code
-    profile: dev-read
-    knowledge: false
-    limits: { timeout: 60m, retries: 1 }
-    # upstream's tools for this step (pipeline/steps/prosecution.yaml; an eval run keeps only file tools) and its one
-    # format repair: the check runs after the agent, a failure gets one more turn in the same session
-    tools: [Read, Grep, Glob, Write]
-    check:
-      run: node /sandbox/workspace/project/qa/bin/check.mjs prosecution /sandbox/workspace/docs/qa /sandbox/out
-      repair: "{{steps.briefs.outputs.repair}}"
-    prompt: |
-      {{steps.briefs.outputs.prosecution}}
+    with: {step: prosecution, out: /sandbox/out}
 
-  - id: defense
+  - use: lib/qa-compare.yaml
+    id: defense
     needs: [check-crosscheck]
-    harness: claude-code
-    profile: dev-read
-    knowledge: false
-    limits: { timeout: 60m, retries: 1 }
-    # upstream's tools for this step (pipeline/steps/defense.yaml; an eval run keeps only file tools) and its one
-    # format repair: the check runs after the agent, a failure gets one more turn in the same session
-    tools: [Read, Grep, Glob, Write]
-    check:
-      run: node /sandbox/workspace/project/qa/bin/check.mjs defense /sandbox/workspace/docs/qa /sandbox/out
-      repair: "{{steps.briefs.outputs.repair}}"
-    prompt: |
-      {{steps.briefs.outputs.defense}}
+    with: {step: defense, out: /sandbox/out}
 
-  - id: collect
+  - use: lib/qa-collect.yaml
+    id: collect
     needs: [prosecution, defense]
-    harness: script
-    profile: dev-read
-    limits: { timeout: 5m }
-    prompt: |
-      set -euo pipefail
-      qa="$MYORCH_WORKSPACE/project/qa"; A="$MYORCH_WORKSPACE/docs/qa/phase2/adjudication"
-      for side in prosecution defense; do
-        node "$qa/bin/check.mjs" "$side" "$MYORCH_WORKSPACE/docs/qa" "/sandbox/in/$side"
-        mkdir -p "$A/$side"; cp "/sandbox/in/$side/$side.md" "/sandbox/in/$side/$side.json" "$A/$side/"
-      done
-      printf '{"status":"ok","summary":"both positions checked and placed for the judge","files":[]}' > /sandbox/out/manifest.json
 
-  - id: judge
+  - use: lib/qa-compare.yaml
+    id: judge
     needs: [collect]
-    harness: claude-code
-    profile: dev-read
-    knowledge: false
-    limits: { timeout: 60m, retries: 1 }
-    # upstream's tools for this step (pipeline/steps/judge.yaml; an eval run keeps only file tools) and its one
-    # format repair: the check runs after the agent, a failure gets one more turn in the same session
-    tools: [Read, Grep, Glob, Write]
-    check:
-      run: node /sandbox/workspace/project/qa/bin/check.mjs judge /sandbox/workspace/docs/qa
-      repair: "{{steps.briefs.outputs.repair}}"
-    prompt: |
-      {{steps.briefs.outputs.judge}}
+    with: {step: judge}
 
   - id: check-judge
     needs: [judge]

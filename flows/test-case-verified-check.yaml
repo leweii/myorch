@@ -1,0 +1,79 @@
+# CK4: start manually after development. Static review is not execution.
+# Docs: https://leweii.github.io/myorch/workflows/#ch-test-case-verified-check
+flow: test-case-verified-check
+role: qa
+label: CK4 Test Case Verify
+hint: Compare a CK3 plan with the implementation and check existing execution evidence. Does not run tests.
+inputs:
+  plan_run: {type: run, role: qa, flow: test-case-verified-plan, carry: [ticket], label: CK3 run, required: true,
+             option: "{run_id} · {inputs.ticket} · {status}"}
+  ticket: {type: ticket, prefix: "{{project.jira.key}}-", label: Jira ticket, required: true}
+  evidence: {type: text, label: Execution records (JSON), hint: Leave empty to report all cases as NOT_RUN.}
+image: "{{project.image}}"
+model: claude-opus-5-5
+steps:
+  - use: lib/qa-requirement.yaml
+    id: requirement
+  - id: round1
+    needs: [requirement]
+    harness: script
+    profile: dev-read
+    observe_runs: "{{inputs.plan_run}}"
+    outputs:
+      version: "Plan version"
+      requirement: "Current requirement version"
+    prompt: |
+      set -euo pipefail
+      python3 "$MYORCH_WORKSPACE/project/qa/bin/verified.py" round1 > /sandbox/out/manifest.json
+  - use: lib/qa-code.yaml
+    id: prepare
+    needs: [round1]
+    with: {command: prepare}
+  - id: briefs
+    needs: [prepare]
+    harness: script
+    profile: dev-read
+    outputs:
+      crosscheck: "Comparison brief"
+      prosecution: "Plan side"
+      defense: "Implementation side"
+      judge: "Adjudication brief"
+      repair: "Format repair"
+      commit: "Full final code revision"
+    prompt: |
+      set -euo pipefail
+      node "$MYORCH_WORKSPACE/project/qa/bin/briefs.mjs" "$MYORCH_WORKSPACE" crosscheck prosecution defense judge repair > /tmp/briefs.json
+      node -e 'const b = require("/tmp/briefs.json");
+        b.commit = require(process.env.MYORCH_WORKSPACE + "/docs/qa/context.json").finalCommit;
+        require("fs").writeFileSync("/sandbox/out/manifest.json", JSON.stringify({status: "ok", summary: `Review ${b.commit}`, files: [], outputs: b}))'
+  - use: lib/qa-compare.yaml
+    id: crosscheck
+    needs: [briefs]
+    with: {step: crosscheck}
+  - use: lib/qa-compare.yaml
+    id: prosecution
+    needs: [crosscheck]
+    with: {step: prosecution, out: /sandbox/out}
+  - use: lib/qa-compare.yaml
+    id: defense
+    needs: [crosscheck]
+    with: {step: defense, out: /sandbox/out}
+  - use: lib/qa-collect.yaml
+    id: collect
+    needs: [prosecution, defense]
+  - use: lib/qa-compare.yaml
+    id: judge
+    needs: [collect]
+    with: {step: judge}
+  - id: evidence
+    needs: [judge]
+    harness: script
+    profile: dev-read
+    outputs:
+      verdict: "PASS, FAIL or BLOCKED"
+    prompt: |
+      set -euo pipefail
+      qa="$MYORCH_WORKSPACE/project/qa"; T="$MYORCH_WORKSPACE/docs/qa"
+      node "$qa/bin/check.mjs" crosscheck "$T"
+      node "$qa/bin/check.mjs" judge "$T"
+      python3 "$qa/bin/verified.py" evidence "{{steps.round1.outputs.version}}" "{{steps.briefs.outputs.commit}}" "{{steps.round1.outputs.requirement}}" > /sandbox/out/manifest.json

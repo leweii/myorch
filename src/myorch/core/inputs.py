@@ -12,6 +12,7 @@ An input is "string" or a spec:
     options   select: values, or {value, label}
     prefix    ticket: "MD-"; MD-18700 and 18700 are both stored as 18700
     role      run: the role of the runs to choose from
+    flow      run: restrict to a successful run of this exact flow
     empty     run: the text of the "none" choice
     option    run: how a choice reads; " · "-separated parts, a part whose fields are all
               empty is left out. Fields: {run_id} {status} {pr} {inputs.<name>}

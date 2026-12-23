@@ -219,9 +219,12 @@ def _continue_from(log, inputs: dict[str, str], project: str | None, declared: d
             raise ValueError(f"{rid} is not a {role} run; cannot continue from it")
         if (started.get("project") or None) != project:
             raise ValueError(f"{rid} belongs to project {started.get('project')}, not {project}")
-        last = [e.kind for e in events if e.kind in ("run_finished", "run_resumed")]
-        if not last or last[-1] != "run_finished":
+        last = [e for e in events if e.kind in ("run_finished", "run_resumed")]
+        if not last or last[-1].kind != "run_finished":
             raise ValueError(f"{rid} has not finished yet. Wait for it to finish, or cancel it first")
+        if spec.get("flow") and (started.get("flow") != spec["flow"] or last[-1].data.get("status") != "succeeded"
+                                 or last[-1].data.get("stopped")):
+            raise ValueError(f"{rid}: pick a successful {spec['flow']} run")
         old = started.get("inputs") or {}
         for k in spec.get("carry") or []:
             if not inputs.get(k) and old.get(k):

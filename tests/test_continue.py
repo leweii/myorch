@@ -66,3 +66,22 @@ def test_nothing_is_carried_unless_the_spec_says_so(tmp_path):
     inputs = {"from_run": "development-1"}
     _continue_from(log, inputs, "mdm", {"from_run": {"type": "run", "role": "development"}})
     assert "ticket" not in inputs
+
+
+@pytest.mark.parametrize("flow,status,stopped", [
+    ("test-case-plan", "succeeded", ""),
+    ("test-case-ra-verify", "failed", ""),
+    ("test-case-ra-verify", "succeeded", "RETURN"),
+    ("test-case-ra-verify", "succeeded", ""),
+])
+def test_exact_run_selector_requires_success_and_no_early_stop(tmp_path, flow, status, stopped):
+    started = {"flow": flow, "project": "p", "role": "qa", "inputs": {"ticket": "7"}}
+    log = log_with(tmp_path, ("run_started", started), ("run_finished", {"status": status, "stopped": stopped}))
+    declared = {"ra_run": {"type": "run", "role": "qa", "flow": "test-case-ra-verify", "carry": ["ticket"]}}
+    inputs = {"ra_run": "development-1"}
+    if flow == "test-case-ra-verify" and status == "succeeded" and not stopped:
+        _continue_from(log, inputs, "p", declared)
+        assert inputs["ticket"] == "7"
+    else:
+        with pytest.raises(ValueError, match="successful test-case-ra-verify"):
+            _continue_from(log, inputs, "p", declared)

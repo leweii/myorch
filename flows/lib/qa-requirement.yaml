@@ -1,0 +1,25 @@
+# Read the same product-owned requirement snapshot for verification and planning.
+# Docs: https://leweii.github.io/myorch/workflows/#fragments--qa-requirement
+fragment: qa-requirement
+description: Reads the ticket, UI sub-tasks, PM comments and linked documents into docs/qa/input/requirement/
+
+item:
+  harness: script
+  profile: ticket-read
+  limits: { timeout: 5m, retries: 1 }
+  outputs:
+    key: "The full ticket key"
+    title: "The ticket title"
+  prompt: |
+    set -euo pipefail
+    qa="$MYORCH_WORKSPACE/project/qa"
+    [ -f "$qa/config.json" ] || { echo "The project pack has no qa/ (project/qa/config.json): this flow cannot run for it." >&2; exit 1; }
+    export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_KEY="{{project.jira.key}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
+    python3 "$qa/bin/requirement.py" "$MYORCH_WORKSPACE/docs/qa/input/requirement" > /tmp/req.json
+    python3 - <<'PY'
+    import json
+    r = json.load(open("/tmp/req.json"))
+    ui = ", ".join(u["key"] for u in r["ui_subtasks"]) or "none"
+    json.dump({"status": "ok", "summary": f"{r['key']} {r['title']}: {len(r['ui_subtasks'])} UI sub-task(s) ({ui}), {r['pm_comments']} PM comment(s)",
+               "files": [], "outputs": {"key": r["key"], "title": r["title"], "status": r["status"]}}, open("/sandbox/out/manifest.json", "w"), ensure_ascii=False)
+    PY
