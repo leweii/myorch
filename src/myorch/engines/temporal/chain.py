@@ -3,13 +3,10 @@
 FlowWorkflow calls start_follow_up once per `then:` entry whose `when` held, after the run's run_finished is
 published (a follow-up may name the run in a `type: run` input, which must have finished). The activity:
 
-1. resolves the follow-up's flow for the project (flowfile.flow_named) and the ticket it is about;
-2. returns "started" when the follow-up's run already exists: its id is fixed by the parent and the entry
+1. returns "started" when the follow-up's run already exists: its id is fixed by the parent and the entry
    (core/chain.py child_run_id), so a retried activity never starts a second one;
-3. reserves the chain quota in events.db (storage/chain.py);
-4. starts it the way a person's start does (channels/relay.py start: the newest project snapshot and the
-   project's default knowledge, the flow's own input checks), as the parent's initiator, with the
-   parent's labels and its place in the chain.
+2. prepares it through the same relay as a person's start, including carried inputs and labels;
+3. reserves quota for the final ticket immediately before submitting the frozen child input.
 
 What it returns is recorded in the parent (RunState.follow_ups) and published as chain_started or
 chain_blocked. A start the follow-up's own checks refuse (a missing input, an unknown flow) is blocked too.
@@ -21,11 +18,13 @@ from __future__ import annotations
 
 import os
 import time
-from datetime import timezone
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from temporalio import activity
 from temporalio.api.enums.v1 import PendingActivityState
+from temporalio.api.history.v1 import HistoryEvent
 from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
@@ -35,7 +34,20 @@ from myorch.core.flow import load_flow
 from myorch.core.run import FollowUp
 from myorch.engines.temporal import TASK_QUEUE
 from myorch.engines.temporal.models import FlowInput
-from myorch.storage.chain import ChainQuota
+from myorch.storage.chain import ChainQuota, Claim
+
+
+class _SkipStart(Exception):
+    def __init__(self, result: FollowUp):
+        self.result = result
+
+
+class _ChildStart(NamedTuple):
+    parent: str
+    chain_id: str
+    flow: str
+    ticket: str
+    at: float
 
 
 class FollowUpActivities:
@@ -48,64 +60,85 @@ class FollowUpActivities:
         self.limits = limits or limits_from(os.environ)
         self.quota = ChainQuota(events)
 
-    def _resolve(self, req: FollowUpRequest) -> tuple[Path, str]:
-        from myorch.cli import _project_public
-        from myorch.flowfile import flow_inputs, flow_named
-
-        path = flow_named(self.config_dir / "flows", req.flow, req.project)
-        ticket = run_ticket(flow_inputs(path, _project_public(self.kb_root, req.project)), req.inputs, req.labels)
-        return path, ticket
-
     @activity.defn
     async def start_follow_up(self, req: FollowUpRequest) -> FollowUp:
         from myorch.channels.relay import Relay
+        from myorch.flowfile import flow_named
 
         base = {"index": req.index, "resume": req.resume, "flow": req.flow, "depth": req.depth, "chain_id": req.chain_id}
         prior = self.quota.get(req.run_id)
-        if prior and prior.state != "reserved":
-            if prior.state == "sending":
-                at = await self._started_at(req.run_id)
-                if at is None:
-                    raise RuntimeError(f"start outcome unknown for {req.run_id}; quota held")
-                self.quota.confirm(prior, at)
+        if prior and prior.state == "started":
             return FollowUp(**base, status="started", run_id=req.run_id, ticket=prior.ticket)
-        try:
-            path, ticket = self._resolve(req)
-        except ValueError as e:
-            return FollowUp(**base, status="blocked", reason=f"could not start: {e}")
         at = await self._started_at(req.run_id)
         if at is not None:
-            self.quota.inherit(req, ticket, at)
+            ticket = await self._confirm_existing(req.run_id, at)
             return FollowUp(**base, status="started", run_id=req.run_id, ticket=ticket)
-        claim, reason, chain = self.quota.reserve(req, ticket, self.limits)
-        if not claim:
-            return FollowUp(**base, status="blocked", reason=reason, ticket=ticket, chain=chain)
-        if claim.state == "started":
-            return FollowUp(**base, status="started", run_id=req.run_id, ticket=ticket)
+        if prior:
+            raise RuntimeError(f"start outcome unknown for {req.run_id}; quota held")
+        claim: Claim | None = None
         sending = False
 
-        def before_start() -> None:
-            nonlocal sending
+        def before_start(ticket: str) -> None:
+            nonlocal claim, sending
+            claim, reason, chain = self.quota.reserve(req, ticket, self.limits)
+            if not claim:
+                raise _SkipStart(FollowUp(**base, status="blocked", reason=reason, ticket=ticket, chain=chain))
+            if claim.state == "started":
+                raise _SkipStart(FollowUp(**base, status="started", run_id=req.run_id, ticket=ticket))
             self.quota.begin_send(claim)
             sending = True
 
         try:
+            path = flow_named(self.config_dir / "flows", req.flow, req.project)
             relay = Relay(self.client, self.store, self.events, self.config_dir, self.kb_root)
             rid = await relay.start(path.name, req.project, dict(req.inputs), "", via="chain", account=req.initiator,
                                     source=f"chain:{req.parent_run}", labels=list(req.labels), run_id=req.run_id,
                                     aliases=list(req.initiator_aliases), parent_run=req.parent_run,
                                     chain_id=req.chain_id, depth=req.depth, before_start=before_start)
+        except _SkipStart as skip:
+            return skip.result
         except WorkflowAlreadyStartedError:
             rid = req.run_id
         except ValueError as e:  # the follow-up's own checks: inputs, the project's rules, knowledge sources
             if sending:
                 raise
-            return FollowUp(**base, status="blocked", reason=f"could not start: {e}", ticket=ticket, chain=chain)
+            return FollowUp(**base, status="blocked", reason=f"could not start: {e}")
         finally:
-            if not sending:
+            if claim and not sending and claim.state == "reserved":
                 self.quota.release(claim)
+        assert claim and sending
         self.quota.confirm(claim, time.time())
-        return FollowUp(**base, status="started", run_id=rid, ticket=ticket)
+        return FollowUp(**base, status="started", run_id=rid, ticket=claim.ticket)
+
+    async def _confirm_existing(self, child: str, at: float) -> str:
+        claim = self.quota.get(child)
+        if claim and claim.state != "reserved" and not claim.unresolved:
+            self.quota.confirm(claim, at)
+            return claim.ticket
+        handle = self.client.get_workflow_handle(child)
+        first = await anext(aiter(handle.fetch_history_events(page_size=1)))
+        facts = await self._child_input(first)
+        if not facts:
+            raise ValueError(f"missing follow-up identity for {child}")
+        self.quota.inherit_child(child, *facts)
+        return facts.ticket
+
+    async def _child_input(self, event: HistoryEvent) -> _ChildStart | None:
+        payloads = event.workflow_execution_started_event_attributes.input.payloads
+        inp, = await self.client.data_converter.decode(payloads, [FlowInput])
+        at = event.event_time.ToDatetime(tzinfo=timezone.utc).timestamp()
+        parent, chain_id = inp.parent_run, inp.chain_id
+        if inp.resume and (mandate := inp.resume.mandate) and mandate.parent_run:
+            # A resume is another execution of the same child, not a new start.
+            parent, chain_id = mandate.parent_run, mandate.chain_id
+            at = datetime.fromisoformat(mandate.requested_at).timestamp()
+        if not parent:
+            return None
+        if not chain_id:
+            raise ValueError(f"missing chain id for child of {parent}")
+        flow = load_flow(inp.flow_yaml)
+        ticket = run_ticket(flow.inputs, flow.resolved_inputs(inp.inputs), inp.labels)
+        return _ChildStart(parent, chain_id, flow.flow, ticket, at)
 
     async def _started_at(self, run_id: str) -> float | None:
         try:
@@ -121,19 +154,29 @@ class FollowUpActivities:
             if claim.state == "reserved":
                 self.quota.release(claim)
             elif (at := await self._started_at(child)) is not None:
-                self.quota.confirm(claim, at)
+                await self._confirm_existing(child, at)
 
     async def import_history(self) -> None:
         """Old workers could start a child without publishing chain_started. Run before polling."""
         if not self.quota.needs_import():
             return
         query = f"TaskQueue = '{TASK_QUEUE}' AND WorkflowType = 'FlowWorkflow'"
+        children: dict[str, _ChildStart] = {}
         async for run in self.client.list_workflows(query):
             handle = self.client.get_workflow_handle(run.id, run_id=run.run_id)
             pending: dict[int, FollowUpRequest] = {}
             activity_ids: dict[int, str] = {}
             retried: set[int] = set()
+            saw_start = False
             async for event in handle.fetch_history_events():
+                if event.HasField("workflow_execution_started_event_attributes"):
+                    saw_start = True
+                    if facts := await self._child_input(event):
+                        previous = children.get(run.id)
+                        if previous and previous[:-1] != facts[:-1]:
+                            raise ValueError(f"conflicting child executions for {run.id}")
+                        if not previous or previous.at > facts.at:
+                            children[run.id] = facts
                 scheduled = event.activity_task_scheduled_event_attributes
                 if scheduled.activity_type.name == "start_follow_up":
                     req, = await self.client.data_converter.decode(scheduled.input.payloads, [FollowUpRequest])
@@ -152,6 +195,8 @@ class FollowUpActivities:
                     # A blocked retry cannot rule out a late start by the preceding attempt.
                     if result.status == "started" or completed.scheduled_event_id not in retried:
                         del pending[completed.scheduled_event_id]
+            if not saw_start:
+                raise ValueError(f"incomplete workflow history for {run.id}")
             if not pending:
                 continue
             # Temporal can buffer ActivityTaskStarted until completion. Distinguish an untouched
@@ -164,15 +209,13 @@ class FollowUpActivities:
             for seq, req in pending.items():
                 at = await self._started_at(req.run_id)
                 if at is not None:
-                    child = self.client.get_workflow_handle(req.run_id)
-                    first = await anext(aiter(child.fetch_history_events(page_size=1)))
-                    payloads = first.workflow_execution_started_event_attributes.input.payloads
-                    inp, = await self.client.data_converter.decode(payloads, [FlowInput])
-                    ticket = run_ticket(load_flow(inp.flow_yaml).inputs, inp.inputs, req.labels)
-                    self.quota.inherit(req, ticket, at)
+                    self.quota.inherit(req, "", None)
+                    await self._confirm_existing(req.run_id, at)
                 elif activity_ids[seq] not in untouched:
-                    _, ticket = self._resolve(req)
-                    self.quota.inherit(req, ticket, None)
+                    self.quota.inherit(req, "", None)
+        # Apply frozen child facts last, independent of visibility order or missing parent histories.
+        for child, facts in children.items():
+            self.quota.inherit_child(child, *facts)
         self.quota.finish_import()
 
     def all(self) -> list:

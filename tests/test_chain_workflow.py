@@ -22,6 +22,7 @@ from myorch.engines.temporal import TASK_QUEUE
 from myorch.engines.temporal import client as tc
 from myorch.engines.temporal.activities import Activities
 from myorch.engines.temporal.chain import FollowUpActivities
+from myorch.engines.temporal.models import FlowInput
 from myorch.engines.temporal.workflow import CHAIN_PATCH, FlowWorkflow
 from myorch.flowfile import read_flow_file
 from myorch.storage.events import EventLog
@@ -158,6 +159,87 @@ async def test_failed_start_projection_cannot_admit_another_child(client, tmp_pa
     assert child.follow_ups[0].status == "blocked" and "24 hours" in child.follow_ups[0].reason
 
 
+async def test_default_ticket_limits_actual_children_and_survives_child_only_import(client, tmp_path, monkeypatch):
+    flows = tmp_path / "flows"
+    flows.mkdir()
+    step = "steps:\n  - {id: s, harness: script, profile: p, prompt: x}\n"
+    (flows / "a.yaml").write_text("flow: a\nthen: [{flow: b}]\n" + step)
+    (flows / "b.yaml").write_text("flow: b\ninputs: {ticket: {type: ticket, prefix: MD-, default: 77}}\n" + step)
+    log = EventLog(tmp_path / "events.db")
+    acts = Activities(Store(), Runner(), actions=None, events=log)
+    limits = ChainLimits(per_ticket_day=1)
+    follow = FollowUpActivities(client, Store(), tmp_path, tmp_path / "kb", log, limits)
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        async with Worker(client, task_queue=TASK_QUEUE, workflows=[FlowWorkflow], activities=[*acts.all(), *follow.all()],
+                          activity_executor=executor, workflow_runner=UnsandboxedWorkflowRunner()):
+            roots = await asyncio.gather(*(tc.start_run(client, read_flow_file(flows / "a.yaml"), {}) for _ in range(2)))
+            parents = await asyncio.gather(*(tc.wait_result(client, rid) for rid in roots))
+            assert sorted(p.follow_ups[0].status for p in parents) == ["blocked", "started"]
+            parent = next(p for p in parents if p.follow_ups[0].status == "started")
+            child = parent.follow_ups[0].run_id
+            state = await tc.wait_result(client, child)
+            assert state.inputs["ticket"] == "77" and state.mandate.labels == ["MD-77"]
+            assert follow.quota.get(child).ticket == "MD-77"
+    for _ in range(100):
+        visible = {r.id async for r in client.list_workflows()}
+        if visible == {*roots, child}:
+            break
+        await asyncio.sleep(0.05)
+    assert visible == {*roots, child}
+    req, = follow_ups(parent)
+    other = req.model_copy(update={"run_id": "b-99999999", "parent_run": "other", "chain_id": "other"})
+    original = client.list_workflows
+
+    async def only_child(query):
+        async for run in original(query):
+            if run.id == child:
+                yield run
+
+    for mode in ("child", "both", "stale"):
+        db = EventLog(tmp_path / f"{mode}.db")
+        if mode == "stale":
+            db.append(parent.run_id, [("old", "chain_started", "", dict(
+                next_run=child, chain_id=req.chain_id, flow="b", ticket="", parent_flow="a", parent_ticket=""))])
+        with monkeypatch.context() as m:
+            if mode == "child":
+                m.setattr(client, "list_workflows", only_child)
+            for scan in range(2):
+                upgraded = FollowUpActivities(client, Store(), tmp_path, tmp_path / "kb", db, limits)
+                if scan:
+                    with db._db() as conn:
+                        conn.execute("UPDATE chain_history_import SET complete=1")
+                    assert upgraded.quota.needs_import()
+                await upgraded.import_history()
+                assert not upgraded.quota.needs_import()
+                assert upgraded.quota.get(child).ticket == "MD-77"
+                assert (await upgraded.start_follow_up(other)).status == "blocked"
+                with db._db() as conn:
+                    assert conn.execute("SELECT count(*) FROM chain_quota").fetchone() == (1,)
+
+
+async def test_only_legacy_child_visible_resolves_defaults_from_frozen_yaml(client, tmp_path):
+    write_flows(tmp_path)
+    req = FollowUpRequest(index=0, resume=0, run_id="b-11111111", flow="b", inputs={"ticket": "1"},
+                          parent_run="a-other", parent_flow="a", chain_id="a-other", depth=1, initiator="alice")
+    old = FlowInput(flow_yaml="""
+flow: b
+inputs: {ticket: {type: ticket, prefix: T-, default: 1}}
+steps:
+  - {id: s, harness: script, profile: p, prompt: x}
+""", parent_run="a-old", chain_id="a-old", depth=1, labels=["MD-88"])
+    child = "b-00000000"
+    await client.start_workflow(FlowWorkflow.run, old, id=child, task_queue=TASK_QUEUE)
+    for _ in range(100):
+        if child in [r.id async for r in client.list_workflows()]:
+            break
+        await asyncio.sleep(0.05)
+    log = EventLog(tmp_path / "events.db")
+    follow = FollowUpActivities(client, Store(), tmp_path, tmp_path / "kb", log, ChainLimits(per_ticket_day=1))
+    await follow.import_history()
+    assert follow.quota.get(child).ticket == "T-1"
+    assert (await follow.start_follow_up(req)).status == "blocked"
+
+
 @pytest.mark.parametrize("late", [False, True])
 async def test_cutover_inherits_unpublished_child_and_replays_legacy_activity(client, tmp_path, late):
     write_flows(tmp_path)
@@ -221,8 +303,6 @@ async def test_a_run_recorded_before_chaining_replays(client, tmp_path, monkeypa
     with ThreadPoolExecutor(max_workers=4) as executor:
         async with Worker(client, task_queue=queue, workflows=[FlowWorkflow], activities=acts.all(),
                           activity_executor=executor, workflow_runner=UnsandboxedWorkflowRunner()):
-            from myorch.engines.temporal.models import FlowInput
-
             h = await client.start_workflow(
                 FlowWorkflow.run, FlowInput(flow_yaml=read_flow_file(tmp_path / "flows" / "a.yaml", {"ticket": "1"}),
                                             inputs={"ticket": "1"}),

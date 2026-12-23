@@ -10,12 +10,15 @@ from dataclasses import dataclass
 from myorch.core.chain import DAY, ChainLimits, FollowUpRequest, check
 from myorch.storage.events import EventLog
 
+HISTORY_VERSION = 2  # v1 only checked parents, before the final child ticket was available
+
 
 @dataclass(frozen=True)
 class Claim:
     generation: int
     state: str
     ticket: str
+    unresolved: bool = False
 
 
 class ChainQuota:
@@ -24,6 +27,7 @@ class ChainQuota:
         with events._db() as db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='chain_quota'").fetchone():
+                db.execute("CREATE INDEX IF NOT EXISTS quota_sending ON chain_quota(chain_id) WHERE state='sending'")
                 return
             db.execute("""CREATE TABLE chain_quota (
                 generation INTEGER PRIMARY KEY AUTOINCREMENT, child TEXT NOT NULL UNIQUE,
@@ -31,6 +35,7 @@ class ChainQuota:
                 data TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('reserved','sending','started')),
                 started REAL)""")
             db.execute("CREATE INDEX quota_chain ON chain_quota(chain_id)")
+            db.execute("CREATE INDEX quota_sending ON chain_quota(chain_id) WHERE state='sending'")
             db.execute("CREATE INDEX quota_ticket ON chain_quota(ticket, started)")
             # One transactional cutover, not a second source of truth on each admission.
             db.execute("""INSERT INTO chain_quota(child,parent,chain_id,ticket,data,state,started)
@@ -42,30 +47,48 @@ class ChainQuota:
 
     def needs_import(self) -> bool:
         with self.events._db() as db:
-            return not db.execute("SELECT 1 FROM chain_history_import").fetchone()
+            return not db.execute("SELECT 1 FROM chain_history_import WHERE complete=?", (HISTORY_VERSION,)).fetchone()
 
     def finish_import(self) -> None:
         with self.events._db() as db:
-            db.execute("INSERT OR IGNORE INTO chain_history_import VALUES (1)")
+            db.execute("INSERT OR IGNORE INTO chain_history_import VALUES (?)", (HISTORY_VERSION,))
 
     def get(self, child: str) -> Claim | None:
         with self.events._db() as db:
-            row = db.execute("SELECT generation,state,ticket FROM chain_quota WHERE child=?", (child,)).fetchone()
+            row = db.execute("""SELECT generation,state,ticket,json_extract(data,'$.unresolved') IS 1
+                                FROM chain_quota WHERE child=?""", (child,)).fetchone()
             return Claim(*row) if row else None
 
     def pending(self) -> list[tuple[str, Claim]]:
         with self.events._db() as db:
             return [(child, Claim(*row)) for child, *row in db.execute(
-                "SELECT child,generation,state,ticket FROM chain_quota WHERE state!='started'")]
+                """SELECT child,generation,state,ticket,json_extract(data,'$.unresolved') IS 1
+                   FROM chain_quota WHERE state!='started'""")]
 
     @staticmethod
     def _insert(db: sqlite3.Connection, req: FollowUpRequest, ticket: str, state: str, at: float | None) -> Claim:
         data = dict(chain_id=req.chain_id, next_run=req.run_id, flow=req.flow, ticket=ticket,
-                    parent_flow=req.parent_flow, parent_ticket=req.parent_ticket)
+                    parent_flow=req.parent_flow, parent_ticket=req.parent_ticket, unresolved=state == "sending")
         cur = db.execute("""INSERT INTO chain_quota(child,parent,chain_id,ticket,data,state,started)
             VALUES (?,?,?,?,?,?,?)""", (req.run_id, req.parent_run, req.chain_id, ticket, json.dumps(data), state, at))
         assert cur.lastrowid is not None
         return Claim(cur.lastrowid, state, ticket)
+
+    def inherit_child(self, child: str, parent: str, chain_id: str, flow: str, ticket: str, at: float) -> None:
+        """The child's frozen input outranks the old pre-resolution ticket, even on a projected row."""
+        with self.events._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT parent,chain_id,data FROM chain_quota WHERE child=?", (child,)).fetchone()
+            if row and row[:2] != (parent, chain_id):
+                raise ValueError(f"conflicting follow-up history: {child}")
+            data = json.loads(row[2]) if row else {}
+            data.update(chain_id=chain_id, next_run=child, flow=flow, ticket=ticket)
+            data.pop("unresolved", None)
+            db.execute("""INSERT INTO chain_quota(child,parent,chain_id,ticket,data,state,started)
+                VALUES (?,?,?,?,?,'started',?)
+                ON CONFLICT(child) DO UPDATE SET ticket=excluded.ticket,data=excluded.data,
+                    state='started',started=excluded.started""",
+                       (child, parent, chain_id, ticket, json.dumps(data), at))
 
     def inherit(self, req: FollowUpRequest, ticket: str, at: float | None) -> None:
         """An old attempt already passed admission. Without a positive result hold its place indefinitely."""
@@ -89,6 +112,10 @@ class ChainQuota:
                     raise RuntimeError(f"start outcome unknown for {req.run_id}; quota held")
                 return Claim(*row[:3]), "", []
             now = time.time()
+            if db.execute("""SELECT 1 FROM chain_quota WHERE state='sending'
+                             AND json_extract(data,'$.unresolved')=1 AND (chain_id=? OR ?!='')""",
+                          (req.chain_id, ticket)).fetchone():
+                return None, "a legacy follow-up's ticket is still unknown; quota held", []
             rows = db.execute("""SELECT parent,coalesce(started,?),data FROM chain_quota
                 WHERE chain_id=? OR (ticket=? AND ?!='' AND (started IS NULL OR started>?))
                 ORDER BY generation""", (now, req.chain_id, ticket, ticket, now - DAY))

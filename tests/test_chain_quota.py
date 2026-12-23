@@ -20,6 +20,7 @@ from test_chain_workflow import write_flows
 class Temporal:
     def __init__(self):
         self.started = {}
+        self.payloads = {}
         self.calls = []
         self.barrier = None
         self.fail = False
@@ -36,6 +37,7 @@ class Temporal:
     async def start_workflow(self, fn, inp, *, id, id_reuse_policy, **kwargs):
         assert id_reuse_policy == WorkflowIDReusePolicy.REJECT_DUPLICATE
         self.calls.append(id)
+        self.payloads[id] = inp
         if self.fail:
             raise TimeoutError("lost reply")
         self.started[id] = datetime.now(timezone.utc)
@@ -53,6 +55,57 @@ def follow(tmp_path):
     write_flows(tmp_path)
     return FollowUpActivities(Temporal(), None, tmp_path, tmp_path / "kb", EventLog(tmp_path / "events.db"),
                               ChainLimits(per_ticket_day=1))
+
+
+async def test_final_ticket_precedence_and_payload(follow, tmp_path):
+    (tmp_path / "flows/b.yaml").write_text("""
+flow: b
+inputs:
+  ticket: {type: ticket, prefix: MD-, default: 77}
+  from_run: {type: run, carry: [ticket], default: ""}
+steps:
+  - {id: s, harness: script, profile: p, prompt: x}
+""")
+    source = "a-11111111"
+    follow.events.append(source, [
+        ("started", "run_started", "", {"flow": "a", "inputs": {"ticket": "88"}, "labels": ["MD-12"]}),
+        ("finished", "run_finished", "", {"status": "succeeded"}),
+    ])
+    for i, (inputs, expected) in enumerate([
+        ({}, "77"),
+        ({"from_run": source}, "88"),
+        ({"from_run": source, "ticket": "MD-99"}, "99"),
+    ]):
+        pair = [request(i * 2 + j).model_copy(update={"inputs": inputs, "labels": ["MD-11"]}) for j in range(2)]
+        results = await asyncio.gather(*(follow.start_follow_up(req) for req in pair))
+        assert sorted(r.status for r in results) == ["blocked", "started"]
+        assert {r.ticket for r in results} == {f"MD-{expected}"}
+        child = next(r.run_id for r in results if r.status == "started")
+        inp = follow.client.payloads[child]
+        assert inp.inputs["ticket"] == expected
+        assert inp.labels[0] == "MD-11" and f"MD-{expected}" in inp.labels
+        assert follow.quota.get(child).ticket == f"MD-{expected}"
+    assert len(follow.client.calls) == 3
+
+
+async def test_ticket_falls_back_to_final_inherited_label(follow, tmp_path):
+    (tmp_path / "flows/b.yaml").write_text("""
+flow: b
+inputs: {from_run: {type: run}}
+steps:
+  - {id: s, harness: script, profile: p, prompt: x}
+""")
+    for i in range(2):
+        source = f"a-{i:08d}"
+        follow.events.append(source, [
+            ("started", "run_started", "", {"flow": "a", "labels": ["MD-42"]}),
+            ("finished", "run_finished", "", {"status": "succeeded"}),
+        ])
+        req = request(i).model_copy(update={"inputs": {"from_run": source}})
+        result = await follow.start_follow_up(req)
+        assert result.ticket == "MD-42"
+        assert result.status == ("started" if not i else "blocked")
+    assert len(follow.client.calls) == 1
 
 
 @pytest.mark.parametrize("limit", [1, 10])

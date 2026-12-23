@@ -7,6 +7,7 @@ from typing import Any
 from temporalio.client import Client, WorkflowFailureError
 from temporalio.common import WorkflowIDReusePolicy
 
+from myorch.core.chain import run_ticket
 from myorch.core.flow import load_flow
 from myorch.core.inputs import start_labels
 from myorch.core.run import RunState
@@ -20,20 +21,22 @@ async def start_run(client: Client, flow_yaml: str, inputs: dict[str, Any], init
                     run_id: str | None = None, source: str = "", files: dict[str, str] | None = None,
                     knowledge: list | None = None, labels: list[str] | None = None,
                     parent_run: str = "", chain_id: str = "", depth: int = 0,
-                    before_start: Callable[[], None] | None = None) -> str:
+                    before_start: Callable[[str], None] | None = None) -> str:
     """Start a run. A given run_id makes the start idempotent: a second start with the same id
     raises WorkflowAlreadyStartedError (channels derive it from the message).
     `labels`: the caller's own (e.g. --label MD-18700); the tickets in the inputs are added here.
     `parent_run`, `chain_id`, `depth`: a follow-up run's place in its chain (core/chain.py)."""
     flow = load_flow(flow_yaml)  # validate before submitting
-    flow.check_inputs(inputs)
+    resolved = flow.resolved_inputs(inputs)
+    if parent_run:
+        inputs = resolved
     labels = start_labels(flow.inputs, inputs, labels or [])
     run_id = run_id or f"{flow.flow}-{secrets.token_hex(4)}"
     inp = FlowInput(flow_yaml=flow_yaml, inputs=inputs, initiator=initiator, initiator_aliases=initiator_aliases or [],
                     project=project, source=source, files=files or {}, knowledge=list(knowledge or []),
                     labels=labels, parent_run=parent_run, chain_id=chain_id, depth=depth)
     if before_start:
-        before_start()
+        before_start(run_ticket(flow.inputs, inp.inputs, inp.labels))
     await client.start_workflow(
         FlowWorkflow.run, inp,
         id=run_id,

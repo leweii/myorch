@@ -700,7 +700,7 @@ Each activity only converts arguments and forwards to the core library:
 | `run_action` | `ActionRunner.run` | Host actions |
 | `cleanup_step` | `StepRunner.cleanup` | Runs when `run_step` raises, makes sure the sandbox is deleted |
 | `publish_events` | `EventLog.append` | Skips existing keys |
-| `start_follow_up` | `core/chain.py` + `channels/relay.py` start (`engines/temporal/chain.py`) | After `run_finished`, once per matching `then:` entry (`chain-v1`): `storage/chain.py` checks limits and reserves under `BEGIN IMMEDIATE`, then fences the start by reservation generation before the Temporal RPC. Confirmation does not depend on publication. |
+| `start_follow_up` | `core/chain.py` + `channels/relay.py` start (`engines/temporal/chain.py`) | After `run_finished`, once per matching `then:` entry (`chain-v1`): the relay prepares the child, then `storage/chain.py` checks the final ticket and reserves under `BEGIN IMMEDIATE`, fencing the Temporal RPC by reservation generation. Confirmation does not depend on publication. The upgrade scan reconciles parent records with frozen child inputs by workflow id. |
 
 Scheduled triggers have their own short workflow `ScheduledLaunch` with its activity `launch_scheduled` (`schedules.py`). The Temporal Schedule starts it when due. Like the console, it expands the flow and resolves knowledge sources before starting the run, so changes to `flows/` and new snapshots reach the next scheduled run. If the previous run has not finished, it skips.
 

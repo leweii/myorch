@@ -277,7 +277,7 @@ class Relay:
                     labels: list[str] | None = None, attachments: dict[str, bytes] | None = None,
                     run_id: str | None = None, aliases: list[str] | None = None,
                     parent_run: str = "", chain_id: str = "", depth: int = 0,
-                    before_start: Callable[[], None] | None = None) -> str:
+                    before_start: Callable[[str], None] | None = None) -> str:
         """Start a run. The message is the request: saved verbatim in the run, and it fills the flow's
         message input (core/inputs.py) unless the caller gave one.
         `knowledge`: the knowledge sources to mount (None: the project's defaults), fixed to their
