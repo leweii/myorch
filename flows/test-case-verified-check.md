@@ -16,4 +16,8 @@ Paste an array of existing execution records in **Execution records** (`-i evide
 [{"ticket":"DEMO-7","requirement":"sha256:<requirement digest>","plan":"sha256:<plan digest>","commit":"<full final commit>","ac":"AC-1","case":"1.1","status":"PASS","actual":"Saved value persisted after reload","artifact":"test-run-42/log#1.1"}]
 ```
 
-Read `docs/qa/verification.json`, not just the workflow completion status. It records the static assessment separately from each case's execution status and evidence. All cases are required. No records means **NOT_RUN** per case. A changed requirement, missing proof or only mismatched records blocks acceptance. Any matching **FAIL** wins; **PASS** requires matching passes for every case and a clear static assessment. Otherwise the verdict is **BLOCKED**. Approval and code inspection cannot replace execution evidence.
+Read `docs/qa/verification.json`, not just the workflow completion status. The static comparison and judgment must each have a nonempty report and valid structured output. Approval cannot skip either check or replace execution evidence.
+
+The verifier groups records by ticket, requirement version, plan version, full commit, AC and case **before** checking proof. A matching **FAIL** with an artifact and observed result wins, regardless of order. No records or only unexecuted records means **NOT_RUN** for that case. Mixing a pass with missing proof, **NOT_RUN**, **BLOCKED** or different observed results blocks that case. Identical repeats do not change the verdict. A changed requirement or only mismatched records also blocks acceptance.
+
+**PASS** requires a clear static assessment and matching, complete, consistent passes for every case. Otherwise, absent a proven failure, the verdict is **BLOCKED**.

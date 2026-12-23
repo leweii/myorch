@@ -1,12 +1,15 @@
 """The test-case flows' shape per project: the Jira write-back and bug filing exist only with project.jira.write.
 And round 1's answers gate: a plan with blocking questions waits for answers and is updated with them."""
+import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from myorch.core import inputs as fi
 from myorch.core.expr import evaluate
-from myorch.core.flow import Loop, Step, load_flow
+from myorch.core.flow import Loop, Step, load_flow, render_template
 from myorch.core.manifest import Manifest
 from myorch.core.run import RunState, StartInstance
 from myorch.flowfile import find_flow, flow_inputs, flow_named, read_flow_file
@@ -52,6 +55,44 @@ def test_verified_entries_are_independent_and_keep_the_original_developer_and_st
         assert item(check, name).prompt == item(original, name).prompt
         assert item(check, name).check == item(original, name).check
     assert item(check, "judge").prompt.strip() == "{{steps.briefs.outputs.judge}}"
+
+
+@pytest.mark.parametrize("invalid,expected", [
+    ("crosscheck", ["crosscheck"]),
+    ("judge", ["crosscheck", "judge"]),
+    ("", ["crosscheck", "judge", "evidence plan-sha " + "b" * 40 + " requirement-sha"]),
+])
+def test_ck4_evidence_step_cannot_skip_static_checks_on_approval(tmp_path, invalid, expected):
+    flow = load_flow(read_flow_file(REPO / "flows/test-case-verified-check.yaml", {}, PROJECT))
+    ctx = {"steps": {"round1": {"outputs": {"version": "plan-sha", "requirement": "requirement-sha"}},
+                     "briefs": {"outputs": {"commit": "b" * 40}}}}
+    script = render_template(item(flow, "evidence").prompt, ctx).replace("/sandbox/out/", f"{tmp_path}/")
+    tools = tmp_path / "project/qa/bin"
+    tools.mkdir(parents=True)
+    (tools / "check.mjs").write_text("""
+import fs from 'node:fs';
+const [, , step, dir] = process.argv;
+fs.appendFileSync(`${dir}/log`, `${step}\\n`);
+if (step === process.env.INVALID) process.exit(1);
+""")
+    (tools / "verified.py").write_text("""
+import os, sys
+with open(os.environ['MYORCH_WORKSPACE'] + '/docs/qa/log', 'a') as log:
+    print(*sys.argv[1:], file=log)
+print('{"status":"ok","outputs":{"verdict":"BLOCKED","proceed":false}}')
+""")
+    docs = tmp_path / "docs/qa"
+    docs.mkdir(parents=True)
+    (docs / "approval.json").write_text('{"approved":true}')
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                            env={**os.environ, "MYORCH_WORKSPACE": str(tmp_path), "INVALID": invalid})
+    assert (docs / "log").read_text().splitlines() == expected
+    manifest = tmp_path / "manifest.json"
+    if invalid:
+        assert result.returncode != 0 and not manifest.exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert json.loads(manifest.read_text())["outputs"] == {"verdict": "BLOCKED", "proceed": False}
 
 
 @pytest.mark.parametrize("name,missing", [
