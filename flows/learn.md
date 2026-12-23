@@ -64,7 +64,7 @@ myorch no longer posts comments on PRs, so there is no "someone replied to the c
 
 ### collect: takeaways in the repository
 
-- When the project sets `flows.development.takeaway` (currently only cookbook), [development](development.md) commits `task.md` and `takeaway.md` with each change to `myorch/<date>-<run_id>/`. They reach the base branch only after the PR is merged, so only merged ones can be read. Other project repositories have no such directory, and this kind of signal is empty.
+- When the project sets `flows.development.takeaway` (currently only cookbook), [development](ck2-development.md) commits `task.md` and `takeaway.md` with each change to `myorch/<date>-<run_id>/`. They reach the base branch only after the PR is merged, so only merged ones can be read. Other project repositories have no such directory, and this kind of signal is empty.
 - When the workspace has no repository, collect makes a shallow clone without checking out files and reads them one by one with `git show`.
 - Learned ones are skipped, and reading starts from the oldest. At most 30 entries and 300 KB per run (the first one is always read); the rest wait for the next run. The digest says how many are left.
 - An entry whose `takeaway.md` cannot be read (network problem, empty file) is not read and not marked learned; the next run tries again. After 3 unreadable entries in a row it stops. Directories whose name is not `<date>-<run_id>` are skipped.

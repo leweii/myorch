@@ -84,7 +84,7 @@ def _scenario(tmp_path: Path, delivered: bool = True) -> dict:
 
 def _checkout(tmp_path: Path, s: dict, branch=BRANCH, previous=PREV) -> subprocess.CompletedProcess:
     inputs = {"task": "Item -> ItemVersion", "ticket": "18987", "from_run": previous, "at": "", "ticket_as_of": ""}
-    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, PROJECT))
+    flow = load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", inputs, PROJECT))
     step = next(x for x in flow.all_steps() if x.id == "checkout-branch")
     script = render_template(step.prompt, {"inputs": inputs, "project": PROJECT, "run": {"id": "r"}, "steps": {}})
     script = script.replace("/sandbox/out/manifest.json", str(tmp_path / "manifest.json"))
@@ -117,7 +117,7 @@ def test_chain_inherits_actual_branch_but_reads_immediate_parent(tmp_path: Path)
     (s["ws"] / "observed" / PREV).rename(s["ws"] / "observed" / parent)
     inputs = {"task": "follow up", "ticket": "18987", "from_run": parent}
     project = {**PROJECT, "branch": "MD-{{inputs.ticket}}-myorch-{{run.id}}"}
-    flow = read_flow_file(ROOT / "flows/development.yaml", inputs, project)
+    flow = read_flow_file(ROOT / "flows/ck2-development.yaml", inputs, project)
     state = RunState.create("development-c", flow, inputs, project=project)
     assert state.branch() != BRANCH
     r = _checkout(tmp_path, s, state.branch(), parent)
@@ -170,7 +170,7 @@ def test_a_run_that_never_delivered_continues_from_its_branch(tmp_path: Path):
 
 def _from_branch(tmp_path: Path, s: dict, name: str, **extra) -> subprocess.CompletedProcess:
     inputs = {"task": "t", "ticket": "18987", "from_run": "", "from_branch": name, "at": "", "ticket_as_of": ""}
-    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, PROJECT))
+    flow = load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", inputs, PROJECT))
     step = next(x for x in flow.all_steps() if x.id == "checkout-branch")
     script = render_template(step.prompt, {"inputs": inputs, "project": PROJECT, "run": {"id": "r"}, "steps": {}})
     script = script.replace("/sandbox/out/manifest.json", str(tmp_path / "manifest.json"))

@@ -70,18 +70,18 @@ def test_nothing_is_carried_unless_the_spec_says_so(tmp_path):
 
 @pytest.mark.parametrize("flow,status,stopped", [
     ("test-case-plan", "succeeded", ""),
-    ("test-case-ck1-ra-verify", "failed", ""),
-    ("test-case-ck1-ra-verify", "succeeded", "RETURN"),
-    ("test-case-ck1-ra-verify", "succeeded", ""),
+    ("ck1-ra-verify", "failed", ""),
+    ("ck1-ra-verify", "succeeded", "RETURN"),
+    ("ck1-ra-verify", "succeeded", ""),
 ])
 def test_exact_run_selector_requires_success_and_no_early_stop(tmp_path, flow, status, stopped):
     started = {"flow": flow, "project": "p", "role": "qa", "inputs": {"ticket": "7"}}
     log = log_with(tmp_path, ("run_started", started), ("run_finished", {"status": status, "stopped": stopped}))
-    declared = {"ra_run": {"type": "run", "role": "qa", "flow": "test-case-ck1-ra-verify", "carry": ["ticket"]}}
+    declared = {"ra_run": {"type": "run", "role": "qa", "flow": "ck1-ra-verify", "carry": ["ticket"]}}
     inputs = {"ra_run": "development-1"}
-    if flow == "test-case-ck1-ra-verify" and status == "succeeded" and not stopped:
+    if flow == "ck1-ra-verify" and status == "succeeded" and not stopped:
         _continue_from(log, inputs, "p", declared)
         assert inputs["ticket"] == "7"
     else:
-        with pytest.raises(ValueError, match="successful test-case-ck1-ra-verify"):
+        with pytest.raises(ValueError, match="successful ck1-ra-verify"):
             _continue_from(log, inputs, "p", declared)

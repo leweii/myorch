@@ -23,7 +23,7 @@ Flows are shared by all projects. A role can have several entries, for example t
 | blog (personal blog) | `reviewers: 1`, `max_rounds: 1`, `security: false`, `on_exhausted: accept` | `develop.md`, `review.md` (Jekyll, writing rules, accidental publishing) | No |
 | myorch (the platform itself) | Defaults, plus `incident: true` | `develop.md` (incident cause analysis, the platform's design checks, what to do after merging), `risk.md` | No |
 
-- How each project goes through the development flow: see [Differences by project in development](../../flows/development.md#differences-by-project).
+- How each project goes through the development flow: see [Differences by project in development](../../flows/ck2-development.md#differences-by-project).
 - To change how one project works, change its project pack, then run `uv run myorch project sync <project>`. Changing a flow or fragment under `flows/` affects all projects.
 - A flow file starts with `role:`. myorch recognizes flows by role, not by name. For example, **Continue on this branch** works for any run of the development role, and eval replay uses the flow of the eval role.
 - Between 2026-11-03 and 2026-11-10, flows were copied per project (prefixes `ck-`, `blog-`, `mo-`). They are now merged into one set; the reasons are in [docs/notes/2026-11-10-one-set-of-flows.md](../notes/2026-11-10-one-set-of-flows.md). Old runs (for example `ck-development-…`) can still be viewed and continued.
@@ -32,7 +32,7 @@ Flows are shared by all projects. A role can have several entries, for example t
 
 | Role | Task in the console | Purpose | What it writes outside | Flow |
 |---|---|---|---|---|
-| `development` | Development | From requirement to pushed branch: requirement, implementation, review, approval, push the branch | Pushes the branch after approval. Opens no PR, does not push the base branch | [development](../../flows/development.md) |
+| `development` | Development | From requirement to pushed branch: requirement, implementation, review, approval, push the branch | Pushes the branch after approval. Opens no PR, does not push the base branch | [development](../../flows/ck2-development.md) |
 | `review` | Review PR | Reviews an existing PR; the verdict shows in the console | Nothing. Only reads the PR | [review](../../flows/review.md) |
 | `postmortem` | Postmortem | A problem already got into the code: find the change that introduced it and the layer that should have caught it, improve knowledge, create eval cases | Only the local `myorch-knowledge` | [postmortem](../../flows/postmortem.md) |
 | `sweep` | Find bugs | Finds bugs in existing code, one batch of files at a time; produces only a daily report | Nothing | [sweep](../../flows/sweep.md) |
@@ -43,7 +43,7 @@ Flows are shared by all projects. A role can have several entries, for example t
 
 ## Which flow to use when
 
-For projects with a verified QA pack, start [CK1 RA Verify](../../flows/test-case-ck1-ra-verify.md) on the product requirement. Start **CK2** (the existing [Development](../../flows/development.md) task) and [CK3 Test Case Plan](../../flows/test-case-ck3-plan.md) independently. After development, manually start [CK4 Test Case Verify](../../flows/test-case-ck4-verify.md) on the CK3 run. None of these starts another run. The original Test cases ① / ② entries still work independently.
+For projects with a verified QA pack, start [CK1 RA Verify](../../flows/ck1-ra-verify.md) on the product requirement. Start **CK2** (the existing [Development](../../flows/ck2-development.md) task) and [CK3 Test Case Plan](../../flows/ck3-test-case-plan.md) independently. After development, manually start [CK4 Test Case Verify](../../flows/ck4-test-case-verify.md) on the CK3 run. None of these starts another run. The original Test cases ① / ② entries still work independently.
 
 | Situation | Use |
 |---|---|
@@ -99,7 +99,7 @@ Use this after a development run has finished: your own testing found a problem,
 - It starts from the last commit of that branch. If someone added commits to the remote branch, it starts from the latest remote commit. If the two have diverged, it stops and a person must sort it out first.
 - The previous run's requirements, design, implementation record, risk verdict, delivery note and last-round review verdict are put in `docs/previous/`. The agent writes on top of them and states separately what changed this time. Earlier runs are in `docs/previous/earlier/`, nested one inside another.
 - What people said to the previous run is in `docs/previous/conversation.md`: the agent's questions and the answers, change requests, comments given on approve or reject, and failures and re-runs. The event log is on the host and the sandbox cannot read it, so the host writes this file into the new run when it starts (the same for command line, console and Slack). The agent treats it as human decisions; where it conflicts with assumptions in the previous documents, it wins.
-- Implementation, review and approval then proceed as usual. Review round 1 looks only at the commits added this time; checks and the risk verdict look at the whole branch's changes against base. Details are in [Continue in development](../../flows/development.md#continue-from_run).
+- Implementation, review and approval then proceed as usual. Review round 1 looks only at the commits added this time; checks and the risk verdict look at the whole branch's changes against base. Details are in [Continue in development](../../flows/ck2-development.md#continue-from_run).
 
 ## Reading the step graph
 

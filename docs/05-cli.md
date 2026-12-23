@@ -152,7 +152,7 @@ Starts a flow. The run_id is printed to standard output. The mounted knowledge s
 
 | Argument | Purpose |
 |---|---|
-| `<flow file>` | For example `flows/development.yaml`. Flows are shared by all projects and shaped by `--project` |
+| `<flow file>` | For example `flows/ck2-development.yaml`. Flows are shared by all projects and shaped by `--project` |
 | `--project` | Project pack name. Required when the flow uses `{{project.x}}` or `if:` (all current software development flows do). If the flow file has `projects:`, it must be one of them. The inputs the project requires are checked (for example cookbook requires `ticket`) |
 | `-i KEY=VALUE` (`--input`) | A flow input; can be given several times. Inputs not given take the flow's `defaults` |
 | `--label` | Adds one more tag to the run, for example `--label MD-18700`; can be given several times. Ticket inputs and ticket numbers in inputs do not need it; they are tagged automatically, see [Tags](#tags-finding-runs-by-ticket) |
@@ -172,16 +172,16 @@ Before submitting, the client does the following in order. If any step fails, th
 7. Reads the flow file → picks parameters with presets → shapes it for the project (`if:`, project values filled into `with:`) → expands `use:` fragments → fills in project values (including the clauses from `prompts/`) → checks.
 
 ```sh
-uv run myorch run flows/development.yaml --project cookbook -i ticket=18700
-uv run myorch run flows/development.yaml --project blog -i task="Add a word count to the article page"
-uv run myorch run flows/development.yaml --project myorch -i task="..." -i incident=development-1a2b3c4d
+uv run myorch run flows/ck2-development.yaml --project cookbook -i ticket=18700
+uv run myorch run flows/ck2-development.yaml --project blog -i task="Add a word count to the article page"
+uv run myorch run flows/ck2-development.yaml --project myorch -i task="..." -i incident=development-1a2b3c4d
 uv run myorch run flows/review.yaml --project blog -i pr=13 -i depth=quick
 ```
 
 **Continuing from a run.** development-type flows have a `from_run` input (`type: run`):
 
 ```sh
-uv run myorch run flows/development.yaml --project cookbook -i from_run=development-1f29e33a -i task="Found in self-testing: ..."
+uv run myorch run flows/ck2-development.yaml --project cookbook -i from_run=development-1f29e33a -i task="Found in self-testing: ..."
 ```
 
 - That run must have finished, belong to the same project, and have the development role. Otherwise the command reports an error.
@@ -192,7 +192,7 @@ uv run myorch run flows/development.yaml --project cookbook -i from_run=developm
 **Starting from another branch.** development-type flows also have a `from_branch` input (a branch name, under "More options" in the console), for a change that depends on a branch that is not merged yet:
 
 ```sh
-uv run myorch run flows/development.yaml --project cookbook -i ticket=18990 -i from_branch=MD-18700-myorch-development-1f29e33a
+uv run myorch run flows/ck2-development.yaml --project cookbook -i ticket=18990 -i from_branch=MD-18700-myorch-development-1f29e33a
 ```
 
 - The run's own new branch is cut from the tip of that branch. The chosen branch is never pushed to, and it is not a continuation (no `docs/previous/`).
@@ -266,7 +266,7 @@ Recent runs, one per line: time, project, flow, state, run_id, tags, last column
 Every run carries tags (`labels`), mainly the Jira tickets it belongs to. They are for finding runs. Tags come from:
 
 1. Given explicitly at start: CLI `--label`, `labels` of HTTP `POST /channel/runs`, `labels` of the Claude Code channel's `start` tool; eval replays (`myorch eval run`) carry the case's ticket (if the case has one).
-2. Flow inputs: an input with `type: ticket` plus its `prefix` (in cookbook's development, `ticket=18700` is `MD-18700`; the prefix is resolved from the run's project, and old `ck-development` runs are resolved by `development.yaml`); ticket numbers written in plain string inputs (`tickets: "MD-1,MD-2"`, `MD-18700` in a branch name). Only uppercase `ABC-123` counts; things like `UTF-8` and `SHA-256` do not. Free text such as `task` is not scanned.
+2. Flow inputs: an input with `type: ticket` plus its `prefix` (in cookbook's development, `ticket=18700` is `MD-18700`; the prefix is resolved from the run's project, and old `ck-development` runs are resolved by `ck2-development.yaml`); ticket numbers written in plain string inputs (`tickets: "MD-1,MD-2"`, `MD-18700` in a branch name). Only uppercase `ABC-123` counts; things like `UTF-8` and `SHA-256` do not. Free text such as `task` is not scanned.
 3. The tags of another run referenced in an input, one level only: `from_run`, or an input whose value is exactly a run id (for example `-i run=development-1f29e33a`). A comma-separated batch of runs (learn's `runs`) does not count.
 
 At start, 1, 2 and whatever of 3 can be read are recorded in the mandate (`labels` in `.myorch/mandate.json`) and in the `run_started` event. When listing runs, rules 2 and 3 are applied again, so old runs from before tags existed can also be found. The rules are in `core/inputs.py` (tags) and `runs.py` (derivation when listing).

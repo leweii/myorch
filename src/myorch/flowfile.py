@@ -61,6 +61,17 @@ def find_flow(flows_dir: Path, role: str, project: str | None) -> Path:
     return _pick(flows_dir, project, "role", role)
 
 
+def renamed_flow(flows_dir: Path, name: str) -> Path | None:
+    """The flow file a flow name that no longer has one now goes by: the one flow of the same role
+    (development became ck2-development on 2026-12-23; old runs, scripts and sessions still say
+    development). None when the name has a file, has no role, or its role has no single flow."""
+    role = role_of(name)
+    if not role or (flows_dir / f"{name}.yaml").is_file():
+        return None
+    same = [p for p in sorted(flows_dir.glob("*.yaml")) if flow_meta(p)["role"] == role]
+    return same[0] if len(same) == 1 else None
+
+
 def flow_named(flows_dir: Path, name: str, project: str | None) -> Path:
     """The flow file whose `flow:` is `name`, chosen for the project as find_flow does (a follow-up's
     `then: flow:`, core/chain.py)."""

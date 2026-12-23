@@ -2,7 +2,7 @@
 
 Finds bugs in a project's existing code. All projects share this one flow. Each run looks at a batch of files in a fixed order, with several auditors in parallel, verifies the findings and writes a daily report. It suits nightly schedules that work through the whole repository batch by batch.
 
-It is observe-only: it writes only the daily report `docs/sweep/report.md`. It does not change code, does not push, does not start development and does not change the knowledge. To fix a problem it found, a person starts a separate [development](development.md) run. The difference from [review](review.md): review looks at a PR's change; sweep looks at code already on the main branch.
+It is observe-only: it writes only the daily report `docs/sweep/report.md`. It does not change code, does not push, does not start development and does not change the knowledge. To fix a problem it found, a person starts a separate [development](ck2-development.md) run. The difference from [review](review.md): review looks at a PR's change; sweep looks at code already on the main branch.
 
 ```sh
 uv run myorch run flows/sweep.yaml --project cookbook                     # run once, audit depth defaults to standard

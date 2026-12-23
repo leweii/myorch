@@ -36,7 +36,7 @@ RUN = "ck-development-1a2b3c4d"
 
 
 def ck_flow():
-    return load_flow(read_flow_file(FLOWS / "development.yaml", {"ticket": "1"}, PUB))
+    return load_flow(read_flow_file(FLOWS / "ck2-development.yaml", {"ticket": "1"}, PUB))
 
 
 def git(repo: Path, *args: str) -> str:
@@ -55,8 +55,8 @@ def test_the_takeaway_steps_are_in_development_for_projects_that_ask_for_them():
     for path in sorted(FLOWS.glob("*.yaml")):
         text = path.read_text()
         has = any(f"id: {s}\n" in text for s in STEPS)
-        assert has == (flow_meta(path)["flow"] == "development"), path.name
-    off = load_flow(read_flow_file(FLOWS / "development.yaml", {"ticket": "1"}, {**PUB, "flows": {}}))
+        assert has == (flow_meta(path)["role"] == "development"), path.name
+    off = load_flow(read_flow_file(FLOWS / "ck2-development.yaml", {"ticket": "1"}, {**PUB, "flows": {}}))
     assert not set(STEPS) & {s.id for s in off.steps}  # flows.development.takeaway is off by default
     flow = ck_flow()
     order = [s.id for s in flow.steps]

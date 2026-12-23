@@ -32,3 +32,28 @@ def test_the_projects_own_flow_is_found_by_role(tmp_path: Path):
     assert flow_meta(tmp_path / "demo-eval.yaml") == {"flow": "demo-eval", "role": "eval", "projects": ["demo"], "file": "demo-eval.yaml"}
     with pytest.raises(ValueError, match="No .* flow for project"):
         find_flow(tmp_path, "sweep", "mdm")
+
+
+REPO_FLOWS = Path(__file__).resolve().parent.parent / "flows"
+
+
+def test_an_old_flow_name_finds_the_one_flow_of_its_role():
+    """development became ck2-development (2026-12-23): old runs, sessions and scripts still say development."""
+    from myorch.flowfile import renamed_flow
+    from myorch.runs import flow_inputs_of
+
+    now = REPO_FLOWS / "ck2-development.yaml"
+    assert renamed_flow(REPO_FLOWS, "development") == now and renamed_flow(REPO_FLOWS, "ck-development") == now
+    assert renamed_flow(REPO_FLOWS, "review") is None              # still has its own file
+    assert renamed_flow(REPO_FLOWS, "test-case-ra-verify") is None  # no role in the name: not guessed
+    assert "from_run" in flow_inputs_of(REPO_FLOWS)("development")  # an old run's inputs still have their specs
+
+
+def test_ck_flows_are_listed_first_in_their_numbers_order():
+    from myorch.core.inputs import role_view
+
+    names = ["review", "ck4-test-case-verify", "test-case-plan", "ck2-development", "ck1-ra-verify", "ck3-test-case-plan"]
+    roles = {"review": "review", "ck2-development": "development"}
+    listed = sorted(names, key=lambda n: (role_view(roles.get(n, "qa"), {"flow": n})["order"], n))
+    assert listed == ["ck1-ra-verify", "ck2-development", "ck3-test-case-plan", "ck4-test-case-verify", "review", "test-case-plan"]
+    assert role_view("development", {"flow": "ck2-development"})["default"]  # still the task the console selects first

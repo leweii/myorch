@@ -50,7 +50,7 @@ def test_push_branch_runs_and_reports_instead_of_failing_to_parse(tmp_path: Path
     base is ok with no commit; the base branch itself is refused (exit 3)."""
     import os
     inputs = {"task": "x", "ticket": "1", "from_run": "", "at": "", "ticket_as_of": ""}
-    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, PROJECT))
+    flow = load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", inputs, PROJECT))
     step = next(x for x in flow.all_steps() if x.id == "push-develop")
     from myorch.core.flow import render_template
     script = render_template(step.prompt, {"inputs": inputs, "project": PROJECT, "run": {"id": "r"}, "steps": {},

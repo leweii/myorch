@@ -148,7 +148,7 @@ Five actions are registered today; the list is in [8. Writing flows · Host acti
 
 ## 14. Flows do not depend on projects
 
-One flow per role (`flows/development.yaml`, `review.yaml` ...), shared by all projects. Flows contain no facts about a project. Repository, branch, check commands, risk rules and knowledge all live in the project pack, and flows refer to them with `{{project.x}}` and `project/checks.sh`. Changing one project's rules does not touch the flows, and improving a flow once benefits every project.
+One flow per role (`flows/ck2-development.yaml`, `review.yaml` ...), shared by all projects. Flows contain no facts about a project. Repository, branch, check commands, risk rules and knowledge all live in the project pack, and flows refer to them with `{{project.x}}` and `project/checks.sh`. Changing one project's rules does not touch the flows, and improving a flow once benefits every project.
 
 The real differences between projects also live in the project pack, in three kinds:
 

@@ -146,7 +146,7 @@ jira: {url: "https://<site>", key: MD, auth: basic, email: <email of the account
 
 ## Project settings for the shared flows (flows:)
 
-Flows are shared by all projects. The project decides their shape. `flows.development` in `project.yaml` decides how `flows/development.yaml` runs (`Development` in `src/myorch/project.py`). You do not choose anything when you start a run. The project's settings are applied automatically.
+Flows are shared by all projects. The project decides their shape. `flows.development` in `project.yaml` decides how `flows/ck2-development.yaml` runs (`Development` in `src/myorch/project.py`). You do not choose anything when you start a run. The project's settings are applied automatically.
 
 | Field | Default | Range | Effect |
 |---|---|---|---|

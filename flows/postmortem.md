@@ -2,7 +2,7 @@
 
 Analyses a problem that already got into the project's code: finds the commit that introduced it, works out at which layer it should have been stopped first and why it was not, proposes knowledge changes, and turns the change into an eval case. Use it after the problem is fixed (or reverted), when you want to know why it was not stopped at the time.
 
-It only analyses and does not change project code; to fix the bug, use [development](development.md). The only things it changes outside are the local `myorch-knowledge` (the proposals you adopt) and the local eval set (`myorch-data/evals/cases/`). The difference from [learn](learn.md): learn looks for patterns across a batch of runs; postmortem works backwards from one concrete problem. learn later reads postmortem's conclusions too.
+It only analyses and does not change project code; to fix the bug, use [development](ck2-development.md). The only things it changes outside are the local `myorch-knowledge` (the proposals you adopt) and the local eval set (`myorch-data/evals/cases/`). The difference from [learn](learn.md): learn looks for patterns across a batch of runs; postmortem works backwards from one concrete problem. learn later reads postmortem's conclusions too.
 
 ```sh
 uv run myorch run flows/postmortem.yaml --project cookbook -i commit=<fix or revert commit>

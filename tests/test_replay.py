@@ -22,7 +22,7 @@ PROJECT = {"name": "mdm", "repo": "o/r", "base": "master", "image": "img", "bran
 
 def _flow(**inputs):
     inputs = {"task": "", "ticket": "1", "from_run": "", "at": "", "ticket_as_of": "", **inputs}
-    return inputs, load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, PROJECT))
+    return inputs, load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", inputs, PROJECT))
 
 
 def _git(repo: Path, *args: str) -> str:

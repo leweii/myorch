@@ -47,7 +47,7 @@ def world(tmp_path):
                              f"else echo '[]'; fi;; *pulls) test ! -f {tmp_path}/pr.json || exit 2; cat > {tmp_path}/pr.json; "
                              "echo '{\"html_url\": \"https://github.com/o/r/pull/8\"}';; esac\n")
     (bin_ / "gh").chmod(0o755)
-    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", {"task": "t"}, PROJECT))
+    flow = load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", {"task": "t"}, PROJECT))
     ctx = {"steps": {"deliver": {"outputs": {"merge_conflict": "develop"}}}, "project": PROJECT}
     scripts = {}
     for sid in ("merge-prepare", "merge-pr"):
