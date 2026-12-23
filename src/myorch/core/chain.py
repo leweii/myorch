@@ -10,7 +10,7 @@ what to start (follow_ups) and whether a chain limit forbids it (check); both ar
 
 There is no static cycle detection, on purpose: development -> test -> fix -> retest is a cycle in the
 flow graph. What stops a runaway chain are the limits below, checked at run time before each start against
-the follow-ups already started (their chain_started events):
+the follow-ups already started or reserved (storage/chain.py):
 
     max_depth       a follow-up's depth in its chain (the run a person started is depth 0)
     max_repeats     runs of the same (flow, ticket) within one chain, the first run included
@@ -142,8 +142,8 @@ def follow_ups(state: RunState) -> list[FollowUpRequest | FollowUp]:
 def check(limits: ChainLimits, req: FollowUpRequest, ticket: str,
           started: Iterable[tuple[str, float, Mapping[str, Any]]], now: float) -> tuple[str, list[str]]:
     """Why the follow-up must not start ("" when it may), and the runs of its chain so far, oldest first.
-    `ticket`: the follow-up's (run_ticket). `started`: every follow-up started so far, as its chain_started
-    event: (the parent run, when, data with chain_id, next_run, flow, ticket, parent_flow, parent_ticket)."""
+    `ticket`: the follow-up's (run_ticket). `started`: relevant starts and reservations (at now):
+    (the parent run, when, data with chain_id, next_run, flow, ticket, parent_flow, parent_ticket)."""
     started = list(started)
     runs: dict[str, tuple[str, str]] = {}  # every run of this chain -> (flow, ticket)
     for parent, _, d in started:

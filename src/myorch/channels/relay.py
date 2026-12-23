@@ -19,7 +19,7 @@ import logging
 import re
 import secrets
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -276,7 +276,8 @@ class Relay:
                     via: str, account: str, source: str = "", knowledge: list[str] | None = None,
                     labels: list[str] | None = None, attachments: dict[str, bytes] | None = None,
                     run_id: str | None = None, aliases: list[str] | None = None,
-                    parent_run: str = "", chain_id: str = "", depth: int = 0) -> str:
+                    parent_run: str = "", chain_id: str = "", depth: int = 0,
+                    before_start: Callable[[], None] | None = None) -> str:
         """Start a run. The message is the request: saved verbatim in the run, and it fills the flow's
         message input (core/inputs.py) unless the caller gave one.
         `knowledge`: the knowledge sources to mount (None: the project's defaults), fixed to their
@@ -352,7 +353,7 @@ class Relay:
         return await tc.start_run(self.client, flow_yaml, inputs, person,
                                   self.cfg.aliases(person) if aliases is None else list(aliases), pub, run_id=run_id,
                                   source=source or via, files=files, knowledge=refs, labels=labels,
-                                  parent_run=parent_run, chain_id=chain_id, depth=depth)
+                                  parent_run=parent_run, chain_id=chain_id, depth=depth, before_start=before_start)
 
     async def reply(self, run_id: str, step: str, text: str, *, via: str, account: str) -> None:
         if not (text or "").strip():

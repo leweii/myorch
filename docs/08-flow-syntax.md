@@ -273,7 +273,7 @@ How it runs (`src/myorch/core/chain.py`, `src/myorch/engines/temporal/chain.py`)
 - Each entry ends as a `chain_started` event (with the follow-up's run id, `next_run`) or a `chain_blocked` event (with `reason` and the runs of the chain so far, `chain`) on the parent run. The console shows them in the parent's run header, and the parent's run in the follow-up's. Slack posts both in the parent's thread; the Claude Code channel pushes `chain_blocked`.
 - An entry whose inputs do not render (e.g. a step gave no such output), or whose start the follow-up's own checks refuse, is blocked too, with the reason.
 
-There is no static cycle detection: development → test → fix → retest is a cycle in the flow graph on purpose. Three limits, checked at run time before each start against the `chain_started` events in the event log, stop a chain that keeps going:
+There is no static cycle detection: development → test → fix → retest is a cycle in the flow graph on purpose. Before each start the worker checks three limits and reserves a place in one SQLite transaction (`storage/chain.py`):
 
 | Limit | Default | Worker environment variable |
 |---|---|---|
@@ -284,7 +284,13 @@ There is no static cycle detection: development → test → fix → retest is a
 - The ticket is the run's first filled `type: ticket` input (with its prefix, e.g. `MD-18700`), else its first label that is a Jira key. A run without a ticket counts as "no ticket" for the second limit and is not counted by the third.
 - Example: a → b → a → b on one ticket runs; the next a would be the third a in the chain, so it is blocked.
 - The limits are set in the worker's environment (`deploy/compose.yaml` passes them through from `deploy/.env`), not in the project pack: the platform's own flows can change a project pack (`project-apply`), and a flow must not be able to raise the limit that stops it. The worker refuses to start with a value that is not a whole number in range.
-- Two runs that end at the same moment can both pass the 24-hour limit before either's `chain_started` is written; the limit is a safety net, not an exact quota.
+- All workers must share the same `events.db` and limits. The `chain_quota` table counts each child workflow id once, including pending starts. Completion, failure and cancellation do not refund a start. Only confirmed starts age out of the ticket window; the chain count never expires. A missing or delayed `chain_started` notification does not free a place.
+
+**Upgrade and recovery.** Stop and drain old workers before starting the new ones; do not mix versions. Back up the database consistently with its WAL. Before polling, the first upgraded worker imports historical `chain_started` rows once and checks retained Temporal flow histories for unpublished starts and outstanding attempts. Allow time for that scan and make sure Temporal visibility has caught up. Restore missing history from backups before cutover if neither source covers it. The workflow commands, activity name, inputs and `chain-v1` marker are unchanged.
+
+On worker restart, reconciliation discards only `reserved` rows: the old attempt must still claim that exact generation before it can send. A `sending` row means the RPC may have escaped. Restart or retry to confirm it against Temporal by child id; neither a timeout nor `NOT_FOUND` releases it. A parent may report a failed activity even if its child starts later. Inspect `SELECT child,parent,chain_id,ticket,state FROM chain_quota WHERE state != 'started'` **inside the worker container**, never by opening the live database on the host. If no positive evidence survives, keep the place held; do not delete it based on age.
+
+**Rollback.** Stop all workers and preserve the upgraded database. Old workers ignore reservations: keep `then:` starts disabled (`MYORCH_CHAIN_MAX_DEPTH=0`) while rolled back. Resolve outstanding attempts and verify projection coverage before any return to event-only accounting, which cannot enforce concurrent quotas. Prefer rolling forward with the ledger intact.
 
 ## Loops
 

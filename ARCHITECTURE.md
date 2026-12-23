@@ -80,6 +80,7 @@ src/myorch/
     base.py        ArtifactStore protocol and volume layout
     docker_volume.py  implementation on a docker volume (helper containers)
     events.py      event log events.db (SQLite), and HttpEventLog, which reads it through the console on the host
+    chain.py       cumulative follow-up starts and reservations, keyed by child workflow id in events.db
   runner/
     runner.py      StepRunner
     profiles.py    profile loading
@@ -699,7 +700,7 @@ Each activity only converts arguments and forwards to the core library:
 | `run_action` | `ActionRunner.run` | Host actions |
 | `cleanup_step` | `StepRunner.cleanup` | Runs when `run_step` raises, makes sure the sandbox is deleted |
 | `publish_events` | `EventLog.append` | Skips existing keys |
-| `start_follow_up` | `core/chain.py` + `channels/relay.py` start (`engines/temporal/chain.py`) | After `run_finished`, once per `then:` entry whose `when` holds (`chain-v1`): checks the chain limits against the `chain_started` events, then starts the follow-up with an id fixed by the parent, so a retry finds it started |
+| `start_follow_up` | `core/chain.py` + `channels/relay.py` start (`engines/temporal/chain.py`) | After `run_finished`, once per matching `then:` entry (`chain-v1`): `storage/chain.py` checks limits and reserves under `BEGIN IMMEDIATE`, then fences the start by reservation generation before the Temporal RPC. Confirmation does not depend on publication. |
 
 Scheduled triggers have their own short workflow `ScheduledLaunch` with its activity `launch_scheduled` (`schedules.py`). The Temporal Schedule starts it when due. Like the console, it expands the flow and resolves knowledge sources before starting the run, so changes to `flows/` and new snapshots reach the next scheduled run. If the previous run has not finished, it skips.
 

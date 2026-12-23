@@ -11,10 +11,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 
 import myorch.engines.temporal.workflow as wfmod
-from myorch.core.chain import ChainLimits, follow_ups
+from myorch.core.chain import ChainLimits, FollowUpRequest, follow_ups
+from myorch.core.run import FollowUp
 from myorch.engines.temporal import TASK_QUEUE
 from myorch.engines.temporal import client as tc
 from myorch.engines.temporal.activities import Activities
@@ -127,6 +130,84 @@ async def test_when_false_starts_nothing(client, tmp_path):
     log, runs, states = await run_chain(client, tmp_path, ChainLimits(), when="false")
     assert len(runs) == 1 and states[0].status == "succeeded" and states[0].follow_ups == []
     assert not [e for e in log.read(limit=5000) if e.kind.startswith("chain_")]
+
+
+async def test_failed_start_projection_cannot_admit_another_child(client, tmp_path, monkeypatch):
+    write_flows(tmp_path)
+    log = EventLog(tmp_path / "events.db")
+    append = log.append
+    failed = []
+
+    def publish(run_id, events):
+        if any(kind == "chain_started" for _, kind, _, _ in events):
+            failed.append(run_id)
+            raise ApplicationError("projection failed", non_retryable=True)
+        return append(run_id, events)
+
+    monkeypatch.setattr(log, "append", publish)
+    acts = Activities(Store(), Runner(), actions=None, events=log)
+    follow = FollowUpActivities(client, Store(), tmp_path, tmp_path / "kb", log, ChainLimits(per_ticket_day=1))
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        async with Worker(client, task_queue=TASK_QUEUE, workflows=[FlowWorkflow], activities=[*acts.all(), *follow.all()],
+                          activity_executor=executor, workflow_runner=UnsandboxedWorkflowRunner()):
+            root = await tc.start_run(client, read_flow_file(tmp_path / "flows" / "a.yaml", {"ticket": "1"}),
+                                      {"ticket": "1"})
+            state = await tc.wait_result(client, root)
+            child = await tc.wait_result(client, state.follow_ups[0].run_id)
+    assert failed == [root] and not log.read_kind("chain_started")
+    assert child.follow_ups[0].status == "blocked" and "24 hours" in child.follow_ups[0].reason
+
+
+@pytest.mark.parametrize("late", [False, True])
+async def test_cutover_inherits_unpublished_child_and_replays_legacy_activity(client, tmp_path, late):
+    write_flows(tmp_path)
+    log = EventLog(tmp_path / "old.db")
+    acts = Activities(Store(), Runner(), actions=None, events=log)
+    launched, finish = asyncio.Event(), asyncio.Event()
+    requests = []
+
+    @activity.defn(name="start_follow_up")
+    async def legacy(req: FollowUpRequest) -> FollowUp:
+        requests.append(req)
+        if req.depth == 1:
+            if late:
+                launched.set()
+                await finish.wait()
+            await tc.start_run(client, read_flow_file(tmp_path / "flows" / "b.yaml", req.inputs), req.inputs,
+                               run_id=req.run_id, parent_run=req.parent_run, chain_id=req.chain_id, depth=req.depth)
+            launched.set()
+            await finish.wait()
+        return FollowUp(index=req.index, resume=req.resume, flow=req.flow, depth=req.depth, chain_id=req.chain_id,
+                        status="started" if req.depth == 1 else "blocked", run_id=req.run_id, ticket="T-1")
+
+    def upgraded(name):
+        return FollowUpActivities(client, Store(), tmp_path, tmp_path / "kb", EventLog(tmp_path / name),
+                                  limits=ChainLimits(per_ticket_day=1))
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        async with Worker(client, task_queue=TASK_QUEUE, workflows=[FlowWorkflow], activities=[*acts.all(), legacy],
+                          activity_executor=executor, workflow_runner=UnsandboxedWorkflowRunner()):
+            root = await tc.start_run(client, read_flow_file(tmp_path / "flows" / "a.yaml", {"ticket": "1"}),
+                                      {"ticket": "1"})
+            try:
+                await asyncio.wait_for(launched.wait(), 15)
+                during = upgraded("during.db")
+                await during.import_history()
+                assert during.quota.get(requests[0].run_id).state == ("sending" if late else "started")
+                other = requests[0].model_copy(update={"run_id": "b-99999999", "chain_id": "another"})
+                assert (await during.start_follow_up(other)).status == "blocked"
+            finally:
+                finish.set()
+            await tc.wait_result(client, root)
+            await tc.wait_result(client, requests[0].run_id)
+            await during.reconcile()
+            assert during.quota.get(requests[0].run_id).state == "started"
+            history = await client.get_workflow_handle(root).fetch_history()
+    after = upgraded("after.db")
+    await after.import_history()
+    assert after.quota.get(requests[0].run_id).ticket == "T-1"
+    assert not after.quota.needs_import()
+    await replay(history)
 
 
 async def test_a_run_recorded_before_chaining_replays(client, tmp_path, monkeypatch):

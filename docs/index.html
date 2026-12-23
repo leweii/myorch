@@ -3746,6 +3746,14 @@ uv run myorch run flows/review.yaml --project blog -i pr=13 -i depth=quick
 <li>What people said to that run (questions and answers, change requests, approval notes) is written to the new run's <code>docs/previous/conversation.md</code>.</li>
 <li><strong>Continue on this branch</strong> in the console does the same thing.</li>
 </ul>
+<p><strong>Starting from another branch.</strong> development-type flows also have a <code>from_branch</code> input (a branch name, under "More options" in the console), for a change that depends on a branch that is not merged yet:</p>
+<pre><code class="language-sh">uv run myorch run flows/development.yaml --project cookbook -i ticket=18990 -i from_branch=MD-18700-myorch-development-1f29e33a
+</code></pre>
+<ul>
+<li>The run's own new branch is cut from the tip of that branch. The chosen branch is never pushed to, and it is not a continuation (no <code>docs/previous/</code>).</li>
+<li>The pull request still goes into the project's base (and, for cookbook, the merge into develop still happens after approval; the PR into master stays a person's merge). It therefore also shows the commits of the chosen branch.</li>
+<li>A name that does not exist in the repository fails <code>checkout-branch</code> with "Branch '...' does not exist". A branch more than 100 commits ahead of the base (usually develop) is refused. <code>from_branch</code> cannot be combined with <code>from_run</code> or <code>at</code>.</li>
+</ul>
 <p><strong>learn and postmortem.</strong> When <code>runs</code> is not given, or with <code>-i runs=auto</code>:</p>
 <ul>
 <li>learn: the finished development and review runs of this project since the last learn. The picked runs are printed to standard error. If there are none, the command reports an error.</li>
@@ -5236,6 +5244,7 @@ then: [...]                       # optional: runs to start when this one ends, 
     hint: e.g. 18700 or MD-18700  # placeholder in the input box
     prefix: &quot;{{project.jira.key}}-&quot;   # ticket: this prefix is removed, so MD-18700 and 18700 are both stored as 18700. The spec can use {{project.x}}
     required: true                # required. The run does not start without it. Can also be an expression on project, see below
+    labels: false                 # optional: a Jira key found in this input's value does not become a run tag (for inputs that hold a branch name or a path)
     default: &quot;&quot;                   # written into defaults. If defaults has its own value with the same name, defaults wins
   from_run:
     type: run                     # pick from this project's finished runs
@@ -5610,7 +5619,7 @@ then: [...]                       # optional: runs to start when this one ends, 
 <li>Each entry ends as a <code>chain_started</code> event (with the follow-up's run id, <code>next_run</code>) or a <code>chain_blocked</code> event (with <code>reason</code> and the runs of the chain so far, <code>chain</code>) on the parent run. The console shows them in the parent's run header, and the parent's run in the follow-up's. Slack posts both in the parent's thread; the Claude Code channel pushes <code>chain_blocked</code>.</li>
 <li>An entry whose inputs do not render (e.g. a step gave no such output), or whose start the follow-up's own checks refuse, is blocked too, with the reason.</li>
 </ul>
-<p>There is no static cycle detection: development → test → fix → retest is a cycle in the flow graph on purpose. Three limits, checked at run time before each start against the <code>chain_started</code> events in the event log, stop a chain that keeps going:</p>
+<p>There is no static cycle detection: development → test → fix → retest is a cycle in the flow graph on purpose. Before each start the worker checks three limits and reserves a place in one SQLite transaction (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/storage/chain.py"><code>storage/chain.py</code></a>):</p>
 <table>
 <thead>
 <tr>
@@ -5641,8 +5650,11 @@ then: [...]                       # optional: runs to start when this one ends, 
 <li>The ticket is the run's first filled <code>type: ticket</code> input (with its prefix, e.g. <code>MD-18700</code>), else its first label that is a Jira key. A run without a ticket counts as "no ticket" for the second limit and is not counted by the third.</li>
 <li>Example: a → b → a → b on one ticket runs; the next a would be the third a in the chain, so it is blocked.</li>
 <li>The limits are set in the worker's environment (<a class="code" href="https://github.com/leweii/myorch/blob/main/deploy/compose.yaml"><code>deploy/compose.yaml</code></a> passes them through from <code>deploy/.env</code>), not in the project pack: the platform's own flows can change a project pack (<code>project-apply</code>), and a flow must not be able to raise the limit that stops it. The worker refuses to start with a value that is not a whole number in range.</li>
-<li>Two runs that end at the same moment can both pass the 24-hour limit before either's <code>chain_started</code> is written; the limit is a safety net, not an exact quota.</li>
+<li>All workers must share the same <code>events.db</code> and limits. The <code>chain_quota</code> table counts each child workflow id once, including pending starts. Completion, failure and cancellation do not refund a start. Only confirmed starts age out of the ticket window; the chain count never expires. A missing or delayed <code>chain_started</code> notification does not free a place.</li>
 </ul>
+<p><strong>Upgrade and recovery.</strong> Stop and drain old workers before starting the new ones; do not mix versions. Back up the database consistently with its WAL. Before polling, the first upgraded worker imports historical <code>chain_started</code> rows once and checks retained Temporal flow histories for unpublished starts and outstanding attempts. Allow time for that scan and make sure Temporal visibility has caught up. Restore missing history from backups before cutover if neither source covers it. The workflow commands, activity name, inputs and <code>chain-v1</code> marker are unchanged.</p>
+<p>On worker restart, reconciliation discards only <code>reserved</code> rows: the old attempt must still claim that exact generation before it can send. A <code>sending</code> row means the RPC may have escaped. Restart or retry to confirm it against Temporal by child id; neither a timeout nor <code>NOT_FOUND</code> releases it. A parent may report a failed activity even if its child starts later. Inspect <code>SELECT child,parent,chain_id,ticket,state FROM chain_quota WHERE state != 'started'</code> <strong>inside the worker container</strong>, never by opening the live database on the host. If no positive evidence survives, keep the place held; do not delete it based on age.</p>
+<p><strong>Rollback.</strong> Stop all workers and preserve the upgraded database. Old workers ignore reservations: keep <code>then:</code> starts disabled (<code>MYORCH_CHAIN_MAX_DEPTH=0</code>) while rolled back. Resolve outstanding attempts and verify projection coverage before any return to event-only accounting, which cannot enforce concurrent quotas. Prefer rolling forward with the ledger intact.</p>
 <h2 id="08-flow-syntax--loops">Loops</h2>
 <pre><code class="language-yaml">- loop: review-fix
   needs: [implement]

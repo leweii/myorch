@@ -252,7 +252,7 @@ class FlowWorkflow:
 
     async def _follow_up(self) -> None:
         """Start the flow's `then:` entries whose `when` holds, one at a time (core/chain.py), after
-        run_finished. Each outcome is published before the next start, whose chain limits count it."""
+        run_finished. Each outcome is published before the next start; admission is inside the activity."""
         assert self._state is not None
         state = self._state
         for item in follow_ups(state):

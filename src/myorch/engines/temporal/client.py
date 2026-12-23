@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import secrets
+from collections.abc import Callable
 from typing import Any
 
 from temporalio.client import Client, WorkflowFailureError
+from temporalio.common import WorkflowIDReusePolicy
 
 from myorch.core.flow import load_flow
 from myorch.core.inputs import start_labels
@@ -17,7 +19,8 @@ async def start_run(client: Client, flow_yaml: str, inputs: dict[str, Any], init
                     initiator_aliases: list[str] | None = None, project: dict[str, Any] | None = None,
                     run_id: str | None = None, source: str = "", files: dict[str, str] | None = None,
                     knowledge: list | None = None, labels: list[str] | None = None,
-                    parent_run: str = "", chain_id: str = "", depth: int = 0) -> str:
+                    parent_run: str = "", chain_id: str = "", depth: int = 0,
+                    before_start: Callable[[], None] | None = None) -> str:
     """Start a run. A given run_id makes the start idempotent: a second start with the same id
     raises WorkflowAlreadyStartedError (channels derive it from the message).
     `labels`: the caller's own (e.g. --label MD-18700); the tickets in the inputs are added here.
@@ -26,13 +29,16 @@ async def start_run(client: Client, flow_yaml: str, inputs: dict[str, Any], init
     flow.check_inputs(inputs)
     labels = start_labels(flow.inputs, inputs, labels or [])
     run_id = run_id or f"{flow.flow}-{secrets.token_hex(4)}"
+    inp = FlowInput(flow_yaml=flow_yaml, inputs=inputs, initiator=initiator, initiator_aliases=initiator_aliases or [],
+                    project=project, source=source, files=files or {}, knowledge=list(knowledge or []),
+                    labels=labels, parent_run=parent_run, chain_id=chain_id, depth=depth)
+    if before_start:
+        before_start()
     await client.start_workflow(
-        FlowWorkflow.run,
-        FlowInput(flow_yaml=flow_yaml, inputs=inputs, initiator=initiator, initiator_aliases=initiator_aliases or [],
-                  project=project, source=source, files=files or {}, knowledge=list(knowledge or []),
-                  labels=labels, parent_run=parent_run, chain_id=chain_id, depth=depth),
+        FlowWorkflow.run, inp,
         id=run_id,
         task_queue=TASK_QUEUE,
+        id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE if parent_run else WorkflowIDReusePolicy.ALLOW_DUPLICATE,
     )
     return run_id
 
@@ -68,8 +74,6 @@ async def resume_run(client: Client, run_id: str, steps: list[str] | None = None
     """Continue a failed or cancelled run from its failed steps: a new execution with the same id,
     the same workspace and mandate, starting from the last state (RunState.reopen). Returns the
     instances that run again. `steps`: only these (instance or step ids); empty: every failed one."""
-    from temporalio.common import WorkflowIDReusePolicy
-
     desc = await client.get_workflow_handle(run_id).describe()
     engine = desc.status.name if desc.status else "UNKNOWN"
     if engine == "RUNNING":
