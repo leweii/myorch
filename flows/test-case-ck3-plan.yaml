@@ -1,11 +1,11 @@
 # CK3: plan from a verified requirement, independently of development.
-# Docs: https://leweii.github.io/myorch/workflows/#ch-test-case-verified-plan
-flow: test-case-verified-plan
+# Docs: https://leweii.github.io/myorch/workflows/#ch-test-case-ck3-plan
+flow: test-case-ck3-plan
 role: qa
 label: CK3 Test Case Plan
 hint: Design cases from a passing CK1 run, without seeing the implementation.
 inputs:
-  ra_run: {type: run, role: qa, flow: test-case-ra-verify, carry: [ticket], label: CK1 run, required: true,
+  ra_run: {type: run, role: qa, flow: test-case-ck1-ra-verify, carry: [ticket], label: CK1 run, required: true,
            option: "{run_id} · {inputs.ticket} · {status}"}
   ticket: {type: ticket, prefix: "{{project.jira.key}}-", label: Jira ticket, required: true}
 image: "{{project.image}}"

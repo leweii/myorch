@@ -12,9 +12,9 @@ Flows shared by every project. What each flow does, its inputs, its step graph a
 | [`learn.yaml`](learn.yaml) | `learn` | [learn](https://leweii.github.io/myorch/workflows/#ch-learn) | [`learn.md`](learn.md) |
 | [`eval.yaml`](eval.yaml) | `eval` | [eval](https://leweii.github.io/myorch/workflows/#ch-eval) | [`eval.md`](eval.md) |
 | [`onboard.yaml`](onboard.yaml) | `onboard` | [onboard](https://leweii.github.io/myorch/workflows/#ch-onboard) | [`onboard.md`](onboard.md) |
+| [`test-case-ck1-ra-verify.yaml`](test-case-ck1-ra-verify.yaml) | `qa` | [test-case-ck1-ra-verify](https://leweii.github.io/myorch/workflows/#ch-test-case-ck1-ra-verify) | [`test-case-ck1-ra-verify.md`](test-case-ck1-ra-verify.md) |
+| [`test-case-ck3-plan.yaml`](test-case-ck3-plan.yaml) | `qa` | [test-case-ck3-plan](https://leweii.github.io/myorch/workflows/#ch-test-case-ck3-plan) | [`test-case-ck3-plan.md`](test-case-ck3-plan.md) |
+| [`test-case-ck4-verify.yaml`](test-case-ck4-verify.yaml) | `qa` | [test-case-ck4-verify](https://leweii.github.io/myorch/workflows/#ch-test-case-ck4-verify) | [`test-case-ck4-verify.md`](test-case-ck4-verify.md) |
 | [`test-case-plan.yaml`](test-case-plan.yaml) | `qa` | [test-case-plan](https://leweii.github.io/myorch/workflows/#ch-test-case-plan) | [`test-case-plan.md`](test-case-plan.md) |
-| [`test-case-ra-verify.yaml`](test-case-ra-verify.yaml) | `qa` | [test-case-ra-verify](https://leweii.github.io/myorch/workflows/#ch-test-case-ra-verify) | [`test-case-ra-verify.md`](test-case-ra-verify.md) |
-| [`test-case-verified-check.yaml`](test-case-verified-check.yaml) | `qa` | [test-case-verified-check](https://leweii.github.io/myorch/workflows/#ch-test-case-verified-check) | [`test-case-verified-check.md`](test-case-verified-check.md) |
-| [`test-case-verified-plan.yaml`](test-case-verified-plan.yaml) | `qa` | [test-case-verified-plan](https://leweii.github.io/myorch/workflows/#ch-test-case-verified-plan) | [`test-case-verified-plan.md`](test-case-verified-plan.md) |
 | [`test-case-verify.yaml`](test-case-verify.yaml) | `qa` | [test-case-verify](https://leweii.github.io/myorch/workflows/#ch-test-case-verify) | [`test-case-verify.md`](test-case-verify.md) |
 | [`warm.yaml`](warm.yaml) | `warm` | [warm](https://leweii.github.io/myorch/workflows/#ch-warm) | [`warm.md`](warm.md) |
