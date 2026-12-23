@@ -53,7 +53,7 @@ def _scenario_run(tmp_path: Path, with_start: bool) -> dict:
     (fake / "myorch-checks").chmod(0o755)
 
     inputs = {"task": "t", "ticket": "1", "from_run": "", "from_branch": "", "at": "", "ticket_as_of": ""}
-    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, PROJECT))
+    flow = load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", inputs, PROJECT))
     loop = next(i for i in flow.steps if isinstance(i, Loop))
     ci = next(x for x in loop.steps if x.id == "ci")
     outputs = {"since": "", "start": start if with_start else ""}

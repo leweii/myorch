@@ -146,7 +146,7 @@ def test_runs_of_a_renamed_flow_read_the_shared_one_with_their_projects_prefix(t
     from myorch.runs import flow_inputs_of
     flows_dir, kb = tmp_path / "flows", tmp_path / "kb"
     flows_dir.mkdir()
-    (flows_dir / "development.yaml").write_text(
+    (flows_dir / "ck2-development.yaml").write_text(
         'inputs:\n  ticket: {if: "project.jira.url", type: ticket, prefix: "{{project.jira.key}}-"}\n')
     (kb / "mdm").mkdir(parents=True)
     (kb / "mdm" / "project.yaml").write_text("repo: o/r\nimage: i\nidentity: {account: a, git_name: a, git_email: a@x}\n"
@@ -187,6 +187,6 @@ def test_ticket_inputs_come_first_whatever_the_order_of_the_inputs():
 
 def test_the_development_flow_declares_from_branch_without_labels():
     import yaml
-    doc = yaml.safe_load((Path(__file__).resolve().parents[1] / "flows" / "development.yaml").read_text())
+    doc = yaml.safe_load((Path(__file__).resolve().parents[1] / "flows" / "ck2-development.yaml").read_text())
     assert doc["inputs"]["from_branch"]["labels"] is False
     assert fi.input_labels(doc["inputs"], {"from_branch": "MD-18925"}) == []

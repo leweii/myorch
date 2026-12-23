@@ -8,7 +8,7 @@ This chapter only lists the flows.
 
 | Role | Task in the console | Purpose | Flow file |
 |---|---|---|---|
-| `development` | Development | From requirement to pushed branch: requirements, implementation, review, approval, push the branch. Does not open a PR | `development.yaml` |
+| `development` | Development | From requirement to pushed branch: requirements, implementation, review, approval, push the branch. Does not open a PR | `ck2-development.yaml` |
 | `review` | Review PR | Reviews an existing PR. The verdict is shown in the console | `review.yaml` |
 | `postmortem` | Postmortem | Finds which change introduced a missed problem and which layer should have caught it, improves the knowledge, generates eval cases | `postmortem.yaml` |
 | `sweep` | Find bugs | Finds bugs in existing code, one batch of files at a time. Produces only a daily report | `sweep.yaml` |

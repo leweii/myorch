@@ -113,7 +113,7 @@ PROJECT = {"name": "blog", "repo": "o/r", "base": "master", "image": "img", "e2e
 
 
 def test_development_uses_the_review_loop():
-    f = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"}, PROJECT))
+    f = load_flow(read_flow_file(REPO / "flows" / "ck2-development.yaml", {"ticket": "1"}, PROJECT))
     lp = loop_of(f)
     assert lp.id == "review-fix" and lp.needs == ["push-develop"] and lp.max_rounds == 3
     assert [s.id for s in lp.steps] == ["ci", "review", "security", "verify", "fix", "publish-fix", "pack-choose", "pack-apply"]
@@ -123,7 +123,7 @@ def test_development_uses_the_review_loop():
     assert "origin/master" in lp.steps[0].prompt and f.image == "img"  # {{project.x}} filled in (CI computes the range)
     assert "{{steps.ci.outputs.range}}" in lp.steps[1].prompt  # reviewers get the range from this round's CI
     with pytest.raises(FragmentError, match="--project"):
-        read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"})
+        read_flow_file(REPO / "flows" / "ck2-development.yaml", {"ticket": "1"})
 
 
 @pytest.mark.parametrize(("rule", "checks"), [
@@ -135,7 +135,7 @@ def test_development_uses_the_review_loop():
 def test_case_rules_reach_each_agent_and_can_be_replayed_without_them(rule, checks):
     def prompts(ablate):
         project = {**PROJECT, "flows": {"ablate": ablate}}
-        flow = load_flow(read_flow_file(REPO / "flows/development.yaml", {"task": "t"}, project))
+        flow = load_flow(read_flow_file(REPO / "flows/ck2-development.yaml", {"task": "t"}, project))
         return {s.id: s.prompt for s in flow.all_steps()}
 
     full, replay = prompts([]), prompts([rule])
@@ -146,7 +146,7 @@ def test_case_rules_reach_each_agent_and_can_be_replayed_without_them(rule, chec
 
 def test_blocking_runtime_finding_runs_fix_then_resync_before_next_review():
     inputs = {"task": "change calculation"}
-    state = RunState.create("r", read_flow_file(REPO / "flows/development.yaml", inputs, PROJECT),
+    state = RunState.create("r", read_flow_file(REPO / "flows/ck2-development.yaml", inputs, PROJECT),
                             inputs, project=PROJECT)
 
     def complete(expected, **outputs):
@@ -175,7 +175,7 @@ def test_the_project_pack_shapes_development():
     light = {**PROJECT, "flows": {"development": {"reviewers": 1, "max_rounds": 1, "security": False,
                                                    "on_exhausted": "accept"}},
              "prompts": {"develop": "## Blog\nThis is a personal blog.", "review": "## Also check for the blog\n- links"}}
-    f = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"task": "x"}, light))
+    f = load_flow(read_flow_file(REPO / "flows" / "ck2-development.yaml", {"task": "x"}, light))
     assert [i.id for i in f.steps] == ["sync-master", "checkout-branch", "develop", "publish-develop", "push-develop", "review-fix", "risk-rules",
                                        "classify-risk", "push-reviewed", "human-review", "deliver"]  # no Jira, no takeaway
     assert next(i for i in f.steps if i.id == "develop").needs == ["checkout-branch"]
@@ -188,14 +188,14 @@ def test_the_project_pack_shapes_development():
 
     full = {**PROJECT, "jira": {**PROJECT["jira"], "url": "https://j", "key": "MD"},
             "flows": {"development": {"takeaway": True, "incident": True}}}
-    g = load_flow(read_flow_file(REPO / "flows" / "development.yaml", {"ticket": "1"}, full))
+    g = load_flow(read_flow_file(REPO / "flows" / "ck2-development.yaml", {"ticket": "1"}, full))
     ids = [i.id for i in g.steps]
     assert ids[:4] == ["sync-master", "checkout-branch", "fetch-ticket", "develop"]
     assert ids[7:11] == ["takeaway-trail", "takeaway", "takeaway-redact", "takeaway-commit"]
     assert next(i for i in g.steps if i.id == "risk-rules").needs == ["takeaway-commit"]
     assert g.inputs["ticket"]["prefix"] == "MD-" and g.inputs["incident"]["type"] == "string"
     assert loop_of(g).steps[1].fanout == 3 and "{{project." not in read_flow_file(
-        REPO / "flows" / "development.yaml", {"ticket": "1"}, full)
+        REPO / "flows" / "ck2-development.yaml", {"ticket": "1"}, full)
 
 
 def test_review_loop_without_fix_and_security(tmp_path: Path):

@@ -57,7 +57,7 @@ docker compose -f deploy/compose.yaml run --rm providers   # after changing depl
 claude --dangerously-load-development-channels server:myorch
 
 # Start runs, answer questions and approve in the console. The command line can do the same:
-uv run myorch run flows/development.yaml --project blog -i task="..."
+uv run myorch run flows/ck2-development.yaml --project blog -i task="..."
 uv run myorch list                       # recent runs, and which ones are waiting on you
 uv run myorch status <run_id>            # a run's progress, questions, approvals
 uv run myorch reply <run_id> <step> "…"  # answer an agent's question

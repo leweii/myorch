@@ -19,7 +19,7 @@ PROJECT = {"name": "p", "repo": "o/r", "base": "main", "image": "img", "branch":
            "e2e": {"image": "", "profile": "dev-read", "acceptance": True}, "jira": {"url": "", "key": "", "auth": "basic", "email": ""}}
 
 
-def deliver_step(flow_file: str = "development.yaml") -> dict:
+def deliver_step(flow_file: str = "ck2-development.yaml") -> dict:
     flow = yaml.safe_load(read_flow_file(FLOWS / flow_file, {"task": "x"}, PROJECT))
     return next(s for s in flow["steps"] if s.get("id") == "deliver")
 
@@ -65,7 +65,7 @@ def workspace(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 def run(tmp_path: Path, ws: Path, repo: Path, approved: str, branch: str = "MD-5-run",
-        flow_file: str = "development.yaml", open_pr: bool = False, env_extra: dict | None = None,
+        flow_file: str = "ck2-development.yaml", open_pr: bool = False, env_extra: dict | None = None,
         merge_into: str = "", base: str = "main"):
     script = deliver_step(flow_file)["prompt"].replace("{{approvals.human-review.subject}}", approved)
     assert 'export DELIVER_OPEN_PR="false"' in script  # projects without flows.development.open_pr
@@ -116,7 +116,7 @@ def test_refuses_a_moved_branch_or_the_base_branch(tmp_path: Path, case: str):
 
 
 def test_run_finished_carries_the_delivery():
-    flow = read_flow_file(FLOWS / "development.yaml", {"task": "x"}, PROJECT)
+    flow = read_flow_file(FLOWS / "ck2-development.yaml", {"task": "x"}, PROJECT)
     s = RunState.create("r", flow, {"task": "x"}, project=PROJECT)
     for inst in s.instances.values():
         inst.status = "skipped"
@@ -298,7 +298,7 @@ def test_without_open_pr_no_platform_api_is_called(tmp_path: Path):
 
 def publish_step(auto: bool = True) -> dict:
     project = {**PROJECT, "flows": {"development": {"auto_publish": auto}}}
-    flow = yaml.safe_load(read_flow_file(FLOWS / "development.yaml", {"task": "x"}, project))
+    flow = yaml.safe_load(read_flow_file(FLOWS / "ck2-development.yaml", {"task": "x"}, project))
     return next(s for s in flow["steps"] if s.get("id") == "deliver"), next(s for s in flow["steps"] if s.get("id") == "human-review")
 
 
@@ -355,20 +355,20 @@ def test_auto_publish_does_not_overwrite_a_base_that_moved(tmp_path: Path):
 def test_without_auto_publish_the_approval_gate_stays():
     deliver, review = publish_step(auto=False)
     assert 'export DELIVER_PUBLISH="false"' in deliver["prompt"]
-    off = yaml.safe_load(read_flow_file(FLOWS / "development.yaml", {"task": "x"}, PROJECT))
+    off = yaml.safe_load(read_flow_file(FLOWS / "ck2-development.yaml", {"task": "x"}, PROJECT))
     assert any(s.get("id") == "human-review" and "approval" in s for s in off["steps"])
 
 
 def test_merge_into_follows_the_project_setting():
     on = {**PROJECT, "flows": {"development": {"merge_into": "develop"}}}
-    flow = yaml.safe_load(read_flow_file(FLOWS / "development.yaml", {"task": "x"}, on))
+    flow = yaml.safe_load(read_flow_file(FLOWS / "ck2-development.yaml", {"task": "x"}, on))
     step = next(s for s in flow["steps"] if s.get("id") == "deliver")
     assert 'export DELIVER_MERGE_INTO="develop"' in step["prompt"]
 
 
 def test_open_pr_follows_the_project_setting():
     on = {**PROJECT, "flows": {"development": {"open_pr": True}}}
-    flow = yaml.safe_load(read_flow_file(FLOWS / "development.yaml", {"task": "x"}, on))
+    flow = yaml.safe_load(read_flow_file(FLOWS / "ck2-development.yaml", {"task": "x"}, on))
     step = next(s for s in flow["steps"] if s.get("id") == "deliver")
     assert 'export DELIVER_OPEN_PR="true"' in step["prompt"]
 

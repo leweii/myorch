@@ -100,7 +100,7 @@ Rules (`src/myorch/core/inputs.py`, enforced by the console, the CLI and the rel
 Each run has a set of tags, and the run list can be searched by tag. Tags are computed at start and recorded in the mandate:
 
 - Tags given with `myorch run --label MD-18700` (can be given several times).
-- Inputs with `type: ticket`: the `prefix` is added (resolved for the run's project), e.g. `18700` becomes `MD-18700`. `ck-development` runs from before 2026-11-10 use the spec of `development.yaml`.
+- Inputs with `type: ticket`: the `prefix` is added (resolved for the run's project), e.g. `18700` becomes `MD-18700`. `ck-development` runs from before 2026-11-10 use the spec of `ck2-development.yaml`.
 - Inputs of type `string` (and inputs the flow does not declare): Jira numbers written in them, e.g. `tickets: "MD-1,MD-2"`. Only the uppercase `ABC-123` form counts. Things like `UTF-8` and `SHA-256` do not.
 - Inputs of type `message`, `text`, `hidden` and `select` are not scanned.
 

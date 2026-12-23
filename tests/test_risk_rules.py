@@ -11,7 +11,7 @@ FLOWS = Path(__file__).resolve().parents[1] / "flows"
 
 
 def risk_rules_script() -> str:
-    flow = yaml.safe_load(read_flow_file(FLOWS / "development.yaml", {"task": "x"}, {
+    flow = yaml.safe_load(read_flow_file(FLOWS / "ck2-development.yaml", {"task": "x"}, {
         "name": "p", "repo": "o/r", "base": "main", "image": "img", "e2e": {"image": "", "profile": "dev-read", "acceptance": True}, "jira": {"url": "", "key": "", "auth": "basic", "email": ""}, "branch": "b", "identity": {}, "providers": {}}))
     return next(s for s in flow["steps"] if s.get("id") == "risk-rules")["prompt"]
 

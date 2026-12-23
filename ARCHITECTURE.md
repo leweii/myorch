@@ -293,7 +293,7 @@ steps:
       changes: {loop: review-fix, rounds: 2}    # optional: approvers can request changes, going back to this loop
 ```
 
-This is a simplified sketch. The real flow is `flows/development.yaml`; the full syntax is in `docs/08-flow-syntax.md`.
+This is a simplified sketch. The real flow is `flows/ck2-development.yaml`; the full syntax is in `docs/08-flow-syntax.md`.
 
 ### Instance expansion
 
@@ -345,7 +345,7 @@ item:                      # one loop (loop) or one step (id)
     - {id: review, fanout: "{{params.reviewers}}", prompt: "... origin/{{params.base}} ...", ...}
     - {id: fix, if: "params.fix", ...}
 
-# flows/development.yaml
+# flows/ck2-development.yaml
   - use: lib/review-loop.yaml
     id: review-fix
     needs: [develop]
@@ -913,7 +913,7 @@ Forms not prioritized for now:
 
 ## 13. The development flow
 
-One development flow, `flows/development.yaml`, shared by all projects; see `flows/development.md`. The flow declares `role`; code finds flows by role, not by name. Project-specific parts (checks, risk rules, identity, branch name, prompt clauses, review strength) come from the project pack, see Project packs in section 5. Designed after Anthropic's article *Solving code review at Anthropic*: verify before review, several reviewers in parallel plus voting, a cap on review rounds, the number of approvers decided by risk, and finally only pushing a branch instead of pushing straight to the base branch. Between 2026-11-03 and 11-10 it was copied per project into three flows (`ck-development`, `blog-development`, `mo-development`); on 2026-11-10 they were merged back into one (`docs/notes/2026-11-10-one-set-of-flows.md`).
+One development flow, `flows/ck2-development.yaml`, shared by all projects; see `flows/ck2-development.md`. The flow declares `role`; code finds flows by role, not by name. Project-specific parts (checks, risk rules, identity, branch name, prompt clauses, review strength) come from the project pack, see Project packs in section 5. Designed after Anthropic's article *Solving code review at Anthropic*: verify before review, several reviewers in parallel plus voting, a cap on review rounds, the number of approvers decided by risk, and finally only pushing a branch instead of pushing straight to the base branch. Between 2026-11-03 and 11-10 it was copied per project into three flows (`ck-development`, `blog-development`, `mo-development`); on 2026-11-10 they were merged back into one (`docs/notes/2026-11-10-one-set-of-flows.md`).
 
 | # | Step | Type / profile | What it does |
 |---|---|---|---|
@@ -974,7 +974,7 @@ One more environment issue: the sandbox has no UTF-8 locale by default, and the 
 
 ### First real run (development-38b24c5b, history)
 
-At the time it was still the generic `flows/development.yaml`, and the last step opened a PR. Request: proofread the computer-use article. Requirements analysis found no ambiguity and asked nothing. After implementation, review converged in round 1 (3 reviewers and the security review all had 0 Important findings). Both risk classifiers said low, 0 approvers. Finally it created [PR #13](https://github.com/leweii/leweii.github.io/pull/13). The PR-creation step failed once because the token lacked a permission; after adding it, that step was re-run on its own with `StepRunner`.
+At the time it was still the generic `flows/ck2-development.yaml`, and the last step opened a PR. Request: proofread the computer-use article. Requirements analysis found no ambiguity and asked nothing. After implementation, review converged in round 1 (3 reviewers and the security review all had 0 Important findings). Both risk classifiers said low, 0 approvers. Finally it created [PR #13](https://github.com/leweii/leweii.github.io/pull/13). The PR-creation step failed once because the token lacked a permission; after adding it, that step was re-run on its own with `StepRunner`.
 
 ## 14. The review flow: review PRs only
 

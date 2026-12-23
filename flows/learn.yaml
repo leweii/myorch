@@ -291,7 +291,7 @@ steps:
          Write them into project/guide/decisions.md: one item per decision, stating "situation → what to do → why (the person's words or reason) → source".
          Record only decisions that apply to later work. Do not record choices that only held this once (for example which post to change this time).
       2. Causes of rework (kind: fill-gap): why a run was continued on its branch, postmortem conclusions, an implementation that deviated from the requirements or design, assumptions the implementation had to make.
-         Ask: what, written in the knowledge earlier, would have made the first attempt right? Write it into development.md, the design guides, or writing-conventions.md.
+         Ask: what, written in the knowledge earlier, would have made the first attempt right? Write it into ck2-development.md, the design guides, or writing-conventions.md.
       3. Problems of the same kind that recur (kind: add-rule): at least 2 runs, or 1 run with a large impact. Write a rule to avoid during implementation, or add it to review-guide.md so reviewers spot it.
       4. Rules that are too strict or wrong (kind: relax-rule): comments that were rebutted repeatedly, or merged without a change. Relax review-guide.md.
       5. Deterministic checks (kind: add-check): recurring problems a script can decide, or CI checks that fail repeatedly.

@@ -42,7 +42,7 @@ def test_the_ticket_is_written_for_the_analysis(tmp_path: Path):
                "e2e": {"image": "", "profile": "dev-read", "acceptance": True},
                "jira": {"url": f"http://127.0.0.1:{srv.server_port}", "key": "MD", "auth": "basic", "email": "me@x"}}
     inputs = {"task": "t", "ticket": "18700", "from_run": ""}
-    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, project))
+    flow = load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", inputs, project))
     step = next(s for s in flow.all_steps() if s.id == "fetch-ticket")
     prompt = render_template(step.prompt, {"inputs": inputs, "project": project, "run": {"id": "r"}, "steps": {}})
     script = prompt.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0].replace("/sandbox/out/manifest.json", str(tmp_path / "manifest.json"))
@@ -98,7 +98,7 @@ def test_a_replay_reads_the_ticket_as_it_was(tmp_path: Path):
                "e2e": {"image": "", "profile": "dev-read", "acceptance": True},
                "jira": {"url": f"http://127.0.0.1:{srv.server_port}", "key": "MD", "auth": "basic", "email": "me@x"}}
     inputs = {"task": "", "ticket": "18701", "from_run": "", "at": "abc", "ticket_as_of": "2026-10-01T00:00:00Z"}
-    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, project))
+    flow = load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", inputs, project))
     step = next(s for s in flow.all_steps() if s.id == "fetch-ticket")
     prompt = render_template(step.prompt, {"inputs": inputs, "project": project, "run": {"id": "r"}, "steps": {}})
     script = prompt.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0].replace("/sandbox/out/manifest.json", str(tmp_path / "manifest.json"))
@@ -124,7 +124,7 @@ def test_comments_can_be_left_out(tmp_path: Path):
                "jira": {"url": f"http://127.0.0.1:{srv.server_port}", "key": "MD", "auth": "basic", "email": "me@x"}}
     inputs = {"task": "", "ticket": "18701", "from_run": "", "at": "abc", "ticket_as_of": "2026-10-01T00:00:00Z",
               "ticket_comments": "none"}
-    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, project))
+    flow = load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", inputs, project))
     step = next(s for s in flow.all_steps() if s.id == "fetch-ticket")
     prompt = render_template(step.prompt, {"inputs": inputs, "project": project, "run": {"id": "r"}, "steps": {}})
     script = prompt.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0].replace("/sandbox/out/manifest.json", str(tmp_path / "manifest.json"))
@@ -167,7 +167,7 @@ def test_screenshots_before_the_cut_are_downloaded(tmp_path: Path):
                "e2e": {"image": "", "profile": "dev-read", "acceptance": True},
                "jira": {"url": f"http://127.0.0.1:{srv.server_port}", "key": "MD", "auth": "basic", "email": "me@x"}}
     inputs = {"task": "", "ticket": "18703", "from_run": "", "at": "abc", "ticket_as_of": "2026-10-01T00:00:00Z", "ticket_comments": "all"}
-    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, project))
+    flow = load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", inputs, project))
     step = next(s for s in flow.all_steps() if s.id == "fetch-ticket")
     prompt = render_template(step.prompt, {"inputs": inputs, "project": project, "run": {"id": "r"}, "steps": {}})
     script = prompt.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0].replace("/sandbox/out/manifest.json", str(tmp_path / "manifest.json"))

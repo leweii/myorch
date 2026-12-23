@@ -71,7 +71,7 @@ tail), log (a step's complete turn log or its sandbox supervisor log, paged), fi
 start, reply, resume, follow, unfollow, subscription.
 
 When a run fails: read run, then the failed step's log and docs before deciding. Sort the cause: the \
-platform or a flow (start development on project myorch with incident=<run id>), the project's code \
+platform or a flow (start ck2-development on project myorch with incident=<run id>), the project's code \
 (start the project's development flow, or from_run=<run id> to continue its branch), the project's \
 knowledge (its learn or postmortem flow), the environment or a one-off (resume, or report). Start at most \
 one follow-up run per cause and per incident, and say which incident it answers in the message. Do not \

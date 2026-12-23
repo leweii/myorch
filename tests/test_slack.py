@@ -190,7 +190,7 @@ async def test_a_finished_run_says_it_merged_into_develop_and_the_pr_stays_open(
 
 def test_the_start_form_offers_each_project_flow_pair_and_draws_the_flows_fields(tmp_path):
     choices = catalog(REPO, make_kb(tmp_path / "kb"))
-    mo = next(c for c in choices if c["flow"] == "development" and c["project"] == "myorch")
+    mo = next(c for c in choices if c["flow"] == "ck2-development" and c["project"] == "myorch")
     assert mo["project"] == "myorch" and not any(c["role"] == "eval" for c in choices)
     view = start_view(choices, mo, [])
     fields = {b["block_id"]: b for b in view["blocks"] if b["block_id"].startswith("in:")}
@@ -198,7 +198,7 @@ def test_the_start_form_offers_each_project_flow_pair_and_draws_the_flows_fields
     assert fields["in:task"]["optional"] is False and fields["in:incident"]["optional"] is True
     blocks = {b["block_id"]: b for b in view["blocks"] if b["type"] == "input"}
     assert blocks["project"]["element"]["initial_option"]["value"] == "p:myorch"
-    assert blocks["pick:myorch"]["element"]["initial_option"]["value"] == "myorch|flows/development.yaml"
+    assert blocks["pick:myorch"]["element"]["initial_option"]["value"] == "myorch|flows/ck2-development.yaml"
 
 
 def test_the_start_form_opens_with_only_the_project_list(tmp_path):
@@ -251,23 +251,23 @@ def test_flows_without_a_project_are_listed_under_no_project(tmp_path):
 
 async def test_a_form_submitted_before_its_fields_were_drawn_shows_them_instead_of_starting(adapter):
     view = {"callback_id": "start", "private_metadata": "{}", "state": {"values": {
-        "pick": {"pick": {"selected_option": {"value": "myorch|flows/development.yaml"}}}}}}
+        "pick": {"pick": {"selected_option": {"value": "myorch|flows/ck2-development.yaml"}}}}}}
     res = await adapter.on_submit(view, ME)
     assert res["response_action"] == "update" and adapter.relay.done == []
     assert any(b.get("block_id") == "in:task" for b in res["view"]["blocks"])
 
 
 async def test_submitting_the_start_form_starts_the_run_with_the_message(adapter):
-    view = {"callback_id": "start", "private_metadata": json.dumps({"chosen": "myorch|flows/development.yaml"}),
+    view = {"callback_id": "start", "private_metadata": json.dumps({"chosen": "myorch|flows/ck2-development.yaml"}),
             "state": {"values": {
         "project": {"project": {"selected_option": {"value": "p:myorch"}}},
-        "pick:myorch": {"pick": {"selected_option": {"value": "myorch|flows/development.yaml"}}},
+        "pick:myorch": {"pick": {"selected_option": {"value": "myorch|flows/ck2-development.yaml"}}},
         "in:task": {"v": {"type": "plain_text_input", "value": "the worker image lacks ssh"}},
         "in:incident": {"v": {"type": "plain_text_input", "value": "blog-development-1"}}}}}
-    assert form_values(view) == ("myorch|flows/development.yaml",
+    assert form_values(view) == ("myorch|flows/ck2-development.yaml",
                                  {"task": "the worker image lacks ssh", "incident": "blog-development-1"})
     assert await adapter.on_submit(view, ME) is None
-    assert adapter.relay.done[-1] == ("start", "flows/development.yaml", "myorch", {"incident": "blog-development-1"},
+    assert adapter.relay.done[-1] == ("start", "flows/ck2-development.yaml", "myorch", {"incident": "blog-development-1"},
                                       "the worker image lacks ssh", "slack", ME)
 
 
@@ -275,22 +275,22 @@ async def test_a_failed_start_is_shown_in_the_form(adapter):
     async def boom(*a, **k):
         raise ValueError("project myorch is not synced")
     adapter.relay.start = boom
-    view = {"callback_id": "start", "private_metadata": json.dumps({"chosen": "myorch|flows/development.yaml"}),
+    view = {"callback_id": "start", "private_metadata": json.dumps({"chosen": "myorch|flows/ck2-development.yaml"}),
             "blocks": [{"block_id": "project"}, {"block_id": "pick:myorch"}, {"block_id": "in:task"}],
             "state": {"values": {
-        "pick:myorch": {"pick": {"selected_option": {"value": "myorch|flows/development.yaml"}}},
+        "pick:myorch": {"pick": {"selected_option": {"value": "myorch|flows/ck2-development.yaml"}}},
         "in:task": {"v": {"value": "x"}}}}}
     res = await adapter.on_submit(view, ME)
     assert res["response_action"] == "errors" and "not synced" in res["errors"]["pick:myorch"]
 
 
 async def test_a_form_opened_before_the_upgrade_still_starts(adapter):
-    view = {"callback_id": "start", "private_metadata": json.dumps({"chosen": "myorch|flows/development.yaml"}),
+    view = {"callback_id": "start", "private_metadata": json.dumps({"chosen": "myorch|flows/ck2-development.yaml"}),
             "state": {"values": {
-        "pick": {"pick": {"selected_option": {"value": "myorch|flows/development.yaml"}}},
+        "pick": {"pick": {"selected_option": {"value": "myorch|flows/ck2-development.yaml"}}},
         "in:task": {"v": {"value": "x"}}}}}
     assert await adapter.on_submit(view, ME) is None
-    assert adapter.relay.done[-1][:3] == ("start", "flows/development.yaml", "myorch")
+    assert adapter.relay.done[-1][:3] == ("start", "flows/ck2-development.yaml", "myorch")
 
 
 async def test_submitting_without_a_project_asks_for_one(adapter):

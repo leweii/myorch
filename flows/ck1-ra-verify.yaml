@@ -1,6 +1,6 @@
 # CK1: verify the product requirement against pre-development code. No delivery or automatic follow-up.
-# Docs: https://leweii.github.io/myorch/workflows/#ch-test-case-ck1-ra-verify
-flow: test-case-ck1-ra-verify
+# Docs: https://leweii.github.io/myorch/workflows/#ch-ck1-ra-verify
+flow: ck1-ra-verify
 role: qa
 label: CK1 RA Verify
 hint: Check scope, acceptance criteria and missing information before development.

@@ -59,7 +59,7 @@ def _project():
 def test_set_overrides_flow_settings_on_replays_only():
     from myorch.cli import _flow_sets
 
-    flow = FLOWS / "development.yaml"
+    flow = FLOWS / "ck2-development.yaml"
     p = _project()
     done = _flow_sets(p, ["flows.development.reviewers=1", "flows.ablate=nit-cap,entry-points/review"], {"at": "abc"}, flow)
     assert done == [("flows.development.reviewers", "1"), ("flows.ablate", "nit-cap,entry-points/review")]
@@ -76,7 +76,7 @@ def test_ablated_rule_is_gone_from_the_expanded_flow():
     from myorch.flowfile import read_flow_file
     from myorch.project import Flows
 
-    flow = FLOWS / "development.yaml"
+    flow = FLOWS / "ck2-development.yaml"
     project = {"name": "p", "base": "main", "image": "i", "repo": "o/r", "flows": Flows().model_dump(mode="json"),
                "prompts": {}, "jira": {"url": "", "key": ""}}
     try:

@@ -11,12 +11,12 @@ The differences between projects are all in the project pack; you do not pick th
 - The project's own prompt rules (`prompts/develop.md`, `review.md`, `verify.md`, `fix.md`, `risk.md`). At expansion their text is appended verbatim to the prompt of the matching step.
 
 ```sh
-uv run myorch run flows/development.yaml --project cookbook -i ticket=18700
-uv run myorch run flows/development.yaml --project cookbook -i ticket=18700 -i task="Backend API only; the frontend gets its own ticket"
-uv run myorch run flows/development.yaml --project blog -i task="Add a word count to article pages"
-uv run myorch run flows/development.yaml --project myorch -i task="..." -i incident=development-1a2b3c4d
-uv run myorch run flows/development.yaml --project cookbook -i from_run=<previous run ID> -i task="Found in testing: bulk import does not validate"
-uv run myorch run flows/development.yaml --project cookbook -i ticket=18700 -i at=<the PR's merge-base> -i ticket_as_of=2026-10-01T08:00:00Z
+uv run myorch run flows/ck2-development.yaml --project cookbook -i ticket=18700
+uv run myorch run flows/ck2-development.yaml --project cookbook -i ticket=18700 -i task="Backend API only; the frontend gets its own ticket"
+uv run myorch run flows/ck2-development.yaml --project blog -i task="Add a word count to article pages"
+uv run myorch run flows/ck2-development.yaml --project myorch -i task="..." -i incident=development-1a2b3c4d
+uv run myorch run flows/ck2-development.yaml --project cookbook -i from_run=<previous run ID> -i task="Found in testing: bulk import does not validate"
+uv run myorch run flows/ck2-development.yaml --project cookbook -i ticket=18700 -i at=<the PR's merge-base> -i ticket_as_of=2026-10-01T08:00:00Z
 ```
 
 Console: pick the project first, then the task **Development**. The form shows only the fields this project uses.
@@ -259,7 +259,7 @@ There is only this one flow. Before 2026-11-10 each project had its own copy (`c
 | prompts | From the core-ng template: `develop.md` (Gradle dependencies, `*-interface` contract comments), `review.md` (checks for `*-interface`) | `develop.md` (Jekyll: keep documents short, writing rules, what to ask a person), `review.md` (build, links, writing rules, accidental publishing) | `develop.md` (incident cause analysis, platform matters the design must cover, "What to do after merging"), `risk.md` |
 | Approval | 1 person | None (`auto_publish`): the reviewed commit goes straight to master | 0 or 1 person, by risk |
 
-To change how one project works: change its project pack (`flows.development`, `prompts/`, `risk-rules.yaml`), then run `uv run myorch project sync <project>`. Changing `flows/development.yaml` or a fragment affects all projects.
+To change how one project works: change its project pack (`flows.development`, `prompts/`, `risk-rules.yaml`), then run `uv run myorch project sync <project>`. Changing `flows/ck2-development.yaml` or a fragment affects all projects.
 
 ### blog
 

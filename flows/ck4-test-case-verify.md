@@ -1,9 +1,9 @@
 # CK4 Test Case Verify
 
-Start manually **after development**. Select the [CK3](test-case-ck3-plan.md) run. This does not execute tests, wait for a ticket transition, publish changes or open bugs.
+Start manually **after development**. Select the [CK3](ck3-test-case-plan.md) run. This does not execute tests, wait for a ticket transition, publish changes or open bugs.
 
 ```sh
-uv run myorch run flows/test-case-ck4-verify.yaml --project demo -i plan_run=test-case-ck3-plan-12345678
+uv run myorch run flows/ck4-test-case-verify.yaml --project demo -i plan_run=ck3-test-case-plan-12345678
 ```
 
 <!-- flow-graph -->

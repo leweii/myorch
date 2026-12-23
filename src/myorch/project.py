@@ -100,7 +100,7 @@ class Jira(BaseModel):
 
 
 class Development(BaseModel):
-    """How the development flow (flows/development.yaml) runs for this project. The flow is the same
+    """How the development flow (flows/ck2-development.yaml) runs for this project. The flow is the same
     for every project; these settings pick its shape: how hard the review is, what happens after it."""
 
     reviewers: int = Field(default=3, ge=1, le=8)  # parallel reviewers per round

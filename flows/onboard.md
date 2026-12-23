@@ -68,7 +68,7 @@ The project pack needs at least a `project.yaml`, and `uv run myorch project syn
 | `checks.sh`, `setup.sh` | `checks.env` (learn can change it) |
 | `risk-rules.yaml`, `security.md` | Other files, including `prompts/` |
 
-onboard cannot change the development flow's per-project settings (`flows.development` in `project.yaml`, `prompts/`; see [development's "Differences by project"](development.md#differences-by-project)). A person changes them by hand when needed.
+onboard cannot change the development flow's per-project settings (`flows.development` in `project.yaml`, `prompts/`; see [development's "Differences by project"](ck2-development.md#differences-by-project)). A person changes them by hand when needed.
 
 A change can be written in three ways: exact replacement (`edits`; `old` must occur exactly once in the file), append (`append`), whole file (`content`).
 

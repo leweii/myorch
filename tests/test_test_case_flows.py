@@ -39,11 +39,11 @@ def test_verified_entries_are_independent_and_keep_the_original_developer_and_st
     # The original entry is still there by name. (Not by role: find_flow takes the first qa file by name, and the
     # CK flows are named to sort CK1, CK3, CK4 first; nothing starts a qa flow by its role.)
     assert flow_named(flows, "test-case-plan", "p") == PLAN
-    assert find_flow(flows, "development", "p") == flows / "development.yaml"
+    assert find_flow(flows, "development", "p") == flows / "ck2-development.yaml"
     project = {**PROJECT, "jira": {**PROJECT["jira"], "write": True}}
     ra, plan, check = [
         load_flow(read_flow_file(flow_named(flows, name, "p"), {}, project))
-        for name in ("test-case-ck1-ra-verify", "test-case-ck3-plan", "test-case-ck4-verify")
+        for name in ("ck1-ra-verify", "ck3-test-case-plan", "ck4-test-case-verify")
     ]
     for flow in (ra, plan, check):
         assert not flow.then
@@ -65,7 +65,7 @@ def test_verified_entries_are_independent_and_keep_the_original_developer_and_st
     ("", ["crosscheck", "judge", "evidence plan-sha " + "b" * 40 + " requirement-sha"]),
 ])
 def test_ck4_evidence_step_cannot_skip_static_checks_on_approval(tmp_path, invalid, expected):
-    flow = load_flow(read_flow_file(REPO / "flows/test-case-ck4-verify.yaml", {}, PROJECT))
+    flow = load_flow(read_flow_file(REPO / "flows/ck4-test-case-verify.yaml", {}, PROJECT))
     ctx = {"steps": {"round1": {"outputs": {"version": "plan-sha", "requirement": "requirement-sha"}},
                      "briefs": {"outputs": {"commit": "b" * 40}}}}
     script = render_template(item(flow, "evidence").prompt, ctx).replace("/sandbox/out/", f"{tmp_path}/")
@@ -98,9 +98,9 @@ print('{"status":"ok","outputs":{"verdict":"BLOCKED","proceed":false}}')
 
 
 @pytest.mark.parametrize("name,missing", [
-    ("test-case-ck1-ra-verify", "ticket"),
-    ("test-case-ck3-plan", "ra_run"),
-    ("test-case-ck4-verify", "plan_run"),
+    ("ck1-ra-verify", "ticket"),
+    ("ck3-test-case-plan", "ra_run"),
+    ("ck4-test-case-verify", "plan_run"),
 ])
 def test_verified_entry_requires_its_source_but_not_execution_evidence(name, missing):
     declared = flow_inputs(REPO / "flows" / f"{name}.yaml", PROJECT)

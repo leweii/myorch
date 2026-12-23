@@ -47,12 +47,17 @@ ROLE_INFO: dict[str, dict[str, str]] = {
     "warm": {"label": "Warm caches", "hint": "Build the project's shared caches (e.g. Gradle dependencies) fresh from the base branch, so later runs do not download everything. Run once on a new machine, then weekly."},
 }
 DEFAULT_ROLE = "development"  # the task the console selects first
+# Flows named ck<n>-... are the steps of one ticket's pipeline (ck1-ra-verify, ck2-development, ck3-test-case-plan,
+# ck4-test-case-verify): listed together first, in their number's order, whatever their roles.
+CK_FLOW = re.compile(r"ck(\d+)-")
 
 
 def role_view(role: str | None, doc: dict[str, Any]) -> dict[str, Any]:
     """How the console shows a flow: label, hint, order in the task list, default task or not."""
     info = ROLE_INFO.get(role or "", {})
     order = list(ROLE_INFO).index(role) if role in ROLE_INFO else len(ROLE_INFO)
+    if ck := CK_FLOW.match(str(doc.get("flow") or "")):
+        order = int(ck.group(1)) - 1000
     return {"label": doc.get("label") or info.get("label") or str(doc.get("flow") or ""),
             "hint": doc.get("hint") or info.get("hint") or "", "order": order, "default": role == DEFAULT_ROLE}
 

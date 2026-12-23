@@ -29,7 +29,7 @@ def _commit(repo: Path, name: str) -> str:
 
 def _sync(tmp: Path, origin: Path, run: str) -> subprocess.CompletedProcess:
     inputs = {"task": "", "ticket": "1", "from_run": "", "at": "", "ticket_as_of": "", "ticket_comments": "all"}
-    flow = load_flow(read_flow_file(ROOT / "flows" / "development.yaml", inputs, PROJECT))
+    flow = load_flow(read_flow_file(ROOT / "flows" / "ck2-development.yaml", inputs, PROJECT))
     step = next(s for s in flow.all_steps() if s.id == "sync-master")
     assert "git-mirror" in step.shared
     script = render_template(step.prompt, {"inputs": inputs, "project": PROJECT, "run": {"id": run}, "steps": {}})

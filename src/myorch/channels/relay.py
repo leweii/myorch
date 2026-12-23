@@ -27,6 +27,7 @@ from myorch.attachments import ATTACH_DIR
 from myorch.channels.model import ChannelsConfig, load_config
 from myorch.core.inputs import label_matches
 from myorch.engines.temporal import client as tc
+from myorch.flowfile import renamed_flow
 from myorch.runs import flow_inputs_of, inherited_labels, label_index, run_labels, started_lookup
 from myorch.storage.base import run_dir, step_dir
 from myorch.storage.events import EventLog, LoggedEvent, OutputChunk
@@ -239,6 +240,8 @@ class Relay:
         if "/" in name or not name:
             raise ValueError(f"unknown flow {flow!r}")
         p = self.config_dir / "flows" / f"{name}.yaml"
+        if not p.is_file():
+            p = renamed_flow(self.config_dir / "flows", name) or p  # an old name (development)
         if not p.is_file():
             raise ValueError(f"unknown flow {flow!r}")
         return p

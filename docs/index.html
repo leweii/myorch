@@ -458,7 +458,7 @@ docker compose -f deploy/compose.yaml run --rm providers   # after changing depl
 claude --dangerously-load-development-channels server:myorch
 
 # Start runs, answer questions and approve in the console. The command line can do the same:
-uv run myorch run flows/development.yaml --project blog -i task=&quot;...&quot;
+uv run myorch run flows/ck2-development.yaml --project blog -i task=&quot;...&quot;
 uv run myorch list                       # recent runs, and which ones are waiting on you
 uv run myorch status &lt;run_id&gt;            # a run's progress, questions, approvals
 uv run myorch reply &lt;run_id&gt; &lt;step&gt; &quot;…&quot;  # answer an agent's question
@@ -3690,7 +3690,7 @@ uv run lint-imports    # checks the layer dependencies
 <tbody>
 <tr>
 <td><code>&lt;flow file&gt;</code></td>
-<td>For example <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/development.yaml"><code>flows/development.yaml</code></a>. Flows are shared by all projects and shaped by <code>--project</code></td>
+<td>For example <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/ck2-development.yaml"><code>flows/ck2-development.yaml</code></a>. Flows are shared by all projects and shaped by <code>--project</code></td>
 </tr>
 <tr>
 <td><code>--project</code></td>
@@ -3732,13 +3732,13 @@ uv run lint-imports    # checks the layer dependencies
 <li>Syncs and picks the snapshots of the knowledge sources: <code>dir</code> knowledge sources are synced every time (nothing is copied when nothing changed); <code>git</code> knowledge sources are synced again only when the latest snapshot is more than 1 hour old. If a sync fails, the previous snapshot is used.</li>
 <li>Reads the flow file → picks parameters with presets → shapes it for the project (<code>if:</code>, project values filled into <code>with:</code>) → expands <code>use:</code> fragments → fills in project values (including the clauses from <code>prompts/</code>) → checks.</li>
 </ol>
-<pre><code class="language-sh">uv run myorch run flows/development.yaml --project cookbook -i ticket=18700
-uv run myorch run flows/development.yaml --project blog -i task=&quot;Add a word count to the article page&quot;
-uv run myorch run flows/development.yaml --project myorch -i task=&quot;...&quot; -i incident=development-1a2b3c4d
+<pre><code class="language-sh">uv run myorch run flows/ck2-development.yaml --project cookbook -i ticket=18700
+uv run myorch run flows/ck2-development.yaml --project blog -i task=&quot;Add a word count to the article page&quot;
+uv run myorch run flows/ck2-development.yaml --project myorch -i task=&quot;...&quot; -i incident=development-1a2b3c4d
 uv run myorch run flows/review.yaml --project blog -i pr=13 -i depth=quick
 </code></pre>
 <p><strong>Continuing from a run.</strong> development-type flows have a <code>from_run</code> input (<code>type: run</code>):</p>
-<pre><code class="language-sh">uv run myorch run flows/development.yaml --project cookbook -i from_run=development-1f29e33a -i task=&quot;Found in self-testing: ...&quot;
+<pre><code class="language-sh">uv run myorch run flows/ck2-development.yaml --project cookbook -i from_run=development-1f29e33a -i task=&quot;Found in self-testing: ...&quot;
 </code></pre>
 <ul>
 <li>That run must have finished, belong to the same project, and have the development role. Otherwise the command reports an error.</li>
@@ -3747,7 +3747,7 @@ uv run myorch run flows/review.yaml --project blog -i pr=13 -i depth=quick
 <li><strong>Continue on this branch</strong> in the console does the same thing.</li>
 </ul>
 <p><strong>Starting from another branch.</strong> development-type flows also have a <code>from_branch</code> input (a branch name, under "More options" in the console), for a change that depends on a branch that is not merged yet:</p>
-<pre><code class="language-sh">uv run myorch run flows/development.yaml --project cookbook -i ticket=18990 -i from_branch=MD-18700-myorch-development-1f29e33a
+<pre><code class="language-sh">uv run myorch run flows/ck2-development.yaml --project cookbook -i ticket=18990 -i from_branch=MD-18700-myorch-development-1f29e33a
 </code></pre>
 <ul>
 <li>The run's own new branch is cut from the tip of that branch. The chosen branch is never pushed to, and it is not a continuation (no <code>docs/previous/</code>).</li>
@@ -3831,7 +3831,7 @@ uv run myorch schedule pause|unpause|delete|trigger &lt;name&gt;
 <p>Every run carries tags (<code>labels</code>), mainly the Jira tickets it belongs to. They are for finding runs. Tags come from:</p>
 <ol>
 <li>Given explicitly at start: CLI <code>--label</code>, <code>labels</code> of HTTP <code>POST /channel/runs</code>, <code>labels</code> of the Claude Code channel's <code>start</code> tool; eval replays (<code>myorch eval run</code>) carry the case's ticket (if the case has one).</li>
-<li>Flow inputs: an input with <code>type: ticket</code> plus its <code>prefix</code> (in cookbook's development, <code>ticket=18700</code> is <code>MD-18700</code>; the prefix is resolved from the run's project, and old <code>ck-development</code> runs are resolved by <code>development.yaml</code>); ticket numbers written in plain string inputs (<code>tickets: "MD-1,MD-2"</code>, <code>MD-18700</code> in a branch name). Only uppercase <code>ABC-123</code> counts; things like <code>UTF-8</code> and <code>SHA-256</code> do not. Free text such as <code>task</code> is not scanned.</li>
+<li>Flow inputs: an input with <code>type: ticket</code> plus its <code>prefix</code> (in cookbook's development, <code>ticket=18700</code> is <code>MD-18700</code>; the prefix is resolved from the run's project, and old <code>ck-development</code> runs are resolved by <code>ck2-development.yaml</code>); ticket numbers written in plain string inputs (<code>tickets: "MD-1,MD-2"</code>, <code>MD-18700</code> in a branch name). Only uppercase <code>ABC-123</code> counts; things like <code>UTF-8</code> and <code>SHA-256</code> do not. Free text such as <code>task</code> is not scanned.</li>
 <li>The tags of another run referenced in an input, one level only: <code>from_run</code>, or an input whose value is exactly a run id (for example <code>-i run=development-1f29e33a</code>). A comma-separated batch of runs (learn's <code>runs</code>) does not count.</li>
 </ol>
 <p>At start, 1, 2 and whatever of 3 can be read are recorded in the mandate (<code>labels</code> in <code>.myorch/mandate.json</code>) and in the <code>run_started</code> event. When listing runs, rules 2 and 3 are applied again, so old runs from before tags existed can also be found. The rules are in <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/core/inputs.py"><code>core/inputs.py</code></a> (tags) and <code>runs.py</code> (derivation when listing).</p>
@@ -4182,7 +4182,7 @@ uv run myorch eval report [--batch &lt;B&gt;]                       # how many e
 <td><code>development</code></td>
 <td>Development</td>
 <td>From requirement to pushed branch: requirements, implementation, review, approval, push the branch. Does not open a PR</td>
-<td><code>development.yaml</code></td>
+<td><code>ck2-development.yaml</code></td>
 </tr>
 <tr>
 <td><code>review</code></td>
@@ -4571,7 +4571,7 @@ jira: {url: &quot;https://&lt;site&gt;&quot;, key: MD, auth: basic, email: &lt;e
 <li>After that, development's form has the ticket inputs, and runs with a <code>ticket</code> read the ticket first. The step that reads the ticket uses the <code>ticket-read</code> profile (only the <code>jira</code> credentials, repository read-only).</li>
 </ol>
 <h2 id="07-projects--project-settings-for-the-shared-flows-flows">Project settings for the shared flows (flows:)</h2>
-<p>Flows are shared by all projects. The project decides their shape. <code>flows.development</code> in <code>project.yaml</code> decides how <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/development.yaml"><code>flows/development.yaml</code></a> runs (<code>Development</code> in <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/project.py"><code>src/myorch/project.py</code></a>). You do not choose anything when you start a run. The project's settings are applied automatically.</p>
+<p>Flows are shared by all projects. The project decides their shape. <code>flows.development</code> in <code>project.yaml</code> decides how <a class="code" href="https://github.com/leweii/myorch/blob/main/flows/ck2-development.yaml"><code>flows/ck2-development.yaml</code></a> runs (<code>Development</code> in <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/project.py"><code>src/myorch/project.py</code></a>). You do not choose anything when you start a run. The project's settings are applied automatically.</p>
 <table>
 <thead>
 <tr>
@@ -5286,7 +5286,7 @@ then: [...]                       # optional: runs to start when this one ends, 
 <p>Each run has a set of tags, and the run list can be searched by tag. Tags are computed at start and recorded in the mandate:</p>
 <ul>
 <li>Tags given with <code>myorch run --label MD-18700</code> (can be given several times).</li>
-<li>Inputs with <code>type: ticket</code>: the <code>prefix</code> is added (resolved for the run's project), e.g. <code>18700</code> becomes <code>MD-18700</code>. <code>ck-development</code> runs from before 2026-11-10 use the spec of <code>development.yaml</code>.</li>
+<li>Inputs with <code>type: ticket</code>: the <code>prefix</code> is added (resolved for the run's project), e.g. <code>18700</code> becomes <code>MD-18700</code>. <code>ck-development</code> runs from before 2026-11-10 use the spec of <code>ck2-development.yaml</code>.</li>
 <li>Inputs of type <code>string</code> (and inputs the flow does not declare): Jira numbers written in them, e.g. <code>tickets: "MD-1,MD-2"</code>. Only the uppercase <code>ABC-123</code> form counts. Things like <code>UTF-8</code> and <code>SHA-256</code> do not.</li>
 <li>Inputs of type <code>message</code>, <code>text</code>, <code>hidden</code> and <code>select</code> are not scanned.</li>
 </ul>
@@ -6712,7 +6712,7 @@ deploy/update.sh
 <li><code>postmortem-replay</code>: writes eval cases and starts a separate eval run for the replay. The replay run cannot see the postmortem run's workspace.</li>
 </ul>
 <h2 id="09-principles--14-flows-do-not-depend-on-projects">14. Flows do not depend on projects</h2>
-<p>One flow per role (<a class="code" href="https://github.com/leweii/myorch/blob/main/flows/development.yaml"><code>flows/development.yaml</code></a>, <code>review.yaml</code> ...), shared by all projects. Flows contain no facts about a project. Repository, branch, check commands, risk rules and knowledge all live in the project pack, and flows refer to them with <code>{{project.x}}</code> and <code>project/checks.sh</code>. Changing one project's rules does not touch the flows, and improving a flow once benefits every project.</p>
+<p>One flow per role (<a class="code" href="https://github.com/leweii/myorch/blob/main/flows/ck2-development.yaml"><code>flows/ck2-development.yaml</code></a>, <code>review.yaml</code> ...), shared by all projects. Flows contain no facts about a project. Repository, branch, check commands, risk rules and knowledge all live in the project pack, and flows refer to them with <code>{{project.x}}</code> and <code>project/checks.sh</code>. Changing one project's rules does not touch the flows, and improving a flow once benefits every project.</p>
 <p>The real differences between projects also live in the project pack, in three kinds:</p>
 <ul>
 <li><strong>Flow shape</strong>: <code>flows.development</code> in <code>project.yaml</code> (number of reviewers, number of rounds, whether there is a security review, what happens when the loop runs out of rounds, whether there is a takeaway and the <code>incident</code> input). The flow passes these values to fragment parameters, or uses <code>if:</code> to drop steps and inputs per project. Whether there is Jira or an e2e image is decided with <code>if:</code> too.</li>

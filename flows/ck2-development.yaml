@@ -7,10 +7,10 @@
 #   - prompts/develop.md, review.md, verify.md, fix.md, risk.md: the project's own text in those prompts;
 #   - jira: with a Jira, the ticket inputs and fetch-ticket; without, the request is the requirement.
 #
-#   uv run myorch run flows/development.yaml --project blog -i task="..."
-#   uv run myorch run flows/development.yaml --project cookbook -i ticket=18700
-#   uv run myorch run flows/development.yaml --project myorch -i task="..." -i incident=development-1a2b3c4d
-#   uv run myorch run flows/development.yaml --project cookbook -i task="..." -i from_run=development-1a2b3c4d
+#   uv run myorch run flows/ck2-development.yaml --project blog -i task="..."
+#   uv run myorch run flows/ck2-development.yaml --project cookbook -i ticket=18700
+#   uv run myorch run flows/ck2-development.yaml --project myorch -i task="..." -i incident=development-1a2b3c4d
+#   uv run myorch run flows/ck2-development.yaml --project cookbook -i task="..." -i from_run=development-1a2b3c4d
 #
 # from_branch: start the run's own new branch from the tip of any existing branch of the repository instead of the
 # base (a ticket that depends on another branch that is not merged yet). Not a continuation: the run pushes only its
@@ -33,11 +33,12 @@
 # history removed and no origin remote; `ticket_as_of` = when work started: the ticket as it was then.
 # A replay never asks for approval, never delivers and writes no takeaway.
 #
-#   uv run myorch run flows/development.yaml --project cookbook -i ticket=18700 -i at=<sha> -i ticket_as_of=2026-10-01T08:00:00Z
+#   uv run myorch run flows/ck2-development.yaml --project cookbook -i ticket=18700 -i at=<sha> -i ticket_as_of=2026-10-01T08:00:00Z
 #
-# Docs: https://leweii.github.io/myorch/workflows/#ch-development
-flow: development
+# Docs: https://leweii.github.io/myorch/workflows/#ch-ck2-development
+flow: ck2-development
 role: development
+label: CK2 Development
 inputs:
   # The console draws the start form from these specs (label, hint, type); the CLI takes -i name=value.
   # `if:` (over the project pack): the input is offered to the projects it applies to; for the

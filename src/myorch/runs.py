@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from myorch.core import inputs as fi
 from myorch.core.flow import role_of
+from myorch.flowfile import renamed_flow
 
 LEARNABLE_ROLES = ("development", "review", "postmortem")  # runs with findings, decisions or lessons
 CHANGE_ROLES = ("development", "review")  # runs that changed or reviewed code (postmortem candidates)
@@ -99,7 +100,8 @@ def flow_inputs_of(flows_dir: Path, kb_root: Path | None = None) -> DeclaredOf:
     """(flow name, project) -> the input specs of flows/<name>.yaml as it is now, as that project sees
     them (a ticket's prefix comes from the project's Jira key). Parsed again only when a file changes:
     the console lists runs every few seconds. A run of a flow that was renamed to the shared one
-    (ck-development before 2026-11-10) reads the shared flow of its role (development.yaml). A flow
+    (ck-development before 2026-11-10) reads the shared flow of its role; a run of development (before
+    2026-12-23) reads the one flow of its role now (ck2-development.yaml, flowfile.renamed_flow). A flow
     that is not there (a tool's own flow file, a deleted flow) has no specs: its inputs count as plain
     strings."""
     import yaml
@@ -141,6 +143,8 @@ def flow_inputs_of(flows_dir: Path, kb_root: Path | None = None) -> DeclaredOf:
             specs = raw(name)
             if specs is None and role_of(name) and role_of(name) != name:
                 specs = raw(str(role_of(name)))
+            if specs is None and (now := renamed_flow(flows_dir, name)):  # development -> ck2-development
+                specs = raw(now.stem)
             return resolve_inputs(specs, project_of(project)) if specs else {}
         except (OSError, yaml.YAMLError, AttributeError, FragmentError):
             return {}
