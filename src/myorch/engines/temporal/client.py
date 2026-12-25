@@ -2,11 +2,16 @@ from __future__ import annotations
 
 import secrets
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
-from temporalio.client import Client, WorkflowFailureError
+from temporalio.client import (Client, WorkflowExecution, WorkflowFailureError, WorkflowQueryFailedError,
+                               WorkflowUpdateFailedError, WorkflowUpdateRPCTimeoutOrCancelledError)
 from temporalio.common import WorkflowIDReusePolicy
+from temporalio.exceptions import TemporalError
+from temporalio.service import RPCError, RPCStatusCode
 
+from myorch.core import ra
 from myorch.core.chain import run_ticket
 from myorch.core.flow import load_flow
 from myorch.core.inputs import start_labels
@@ -50,6 +55,22 @@ async def get_status(client: Client, run_id: str) -> RunState | None:
     return await client.get_workflow_handle(run_id).query(FlowWorkflow.status)
 
 
+class ReadUnavailable(RuntimeError):
+    """Transient visibility or query errors say nothing about execution outcome."""
+
+
+async def query_detail(client: Client, run_id: str) -> RunState | None:
+    """Only old runs without detail events need a consistent query in the console."""
+    try:
+        return await client.get_workflow_handle(run_id).query(FlowWorkflow.status, rpc_timeout=timedelta(seconds=3))
+    except RPCError as e:
+        if e.status == RPCStatusCode.NOT_FOUND:
+            return None
+        raise ReadUnavailable("Run details are temporarily unavailable. Please retry shortly.") from e
+    except (TimeoutError, WorkflowQueryFailedError) as e:
+        raise ReadUnavailable("Cannot query run details right now. Please retry shortly.") from e
+
+
 async def wait_result(client: Client, run_id: str) -> RunState | None:
     """Final state of a run. Failed and cancelled runs end the workflow with an error, so their
     state is read back through the status query instead."""
@@ -59,11 +80,38 @@ async def wait_result(client: Client, run_id: str) -> RunState | None:
         return await get_status(client, run_id)
 
 
+FLOW_QUERY = f"TaskQueue = '{TASK_QUEUE}' AND WorkflowType = 'FlowWorkflow'"
+
+
+async def run_batch(client: Client, token: bytes | None, size: int,
+                    running: bool) -> tuple[list[WorkflowExecution], bytes | None]:
+    query = FLOW_QUERY + (" AND ExecutionStatus = 'Running'" if running else "")
+    it = client.list_workflows(query, page_size=size, next_page_token=token)
+    try:
+        await it.fetch_next_page()
+    except RPCError as e:
+        raise ReadUnavailable("Run list is temporarily unavailable. Please retry shortly.") from e
+    return list(it.current_page or ()), it.next_page_token
+
+
+async def latest_runs(client: Client, ids: list[str]) -> dict[str, WorkflowExecution]:
+    """Resolve a batch against visibility, including newer executions before the current page."""
+    latest = {}
+    for i in range(0, len(ids), 50):
+        values = ", ".join("'" + rid.replace("'", "''") + "'" for rid in ids[i:i + 50])
+        try:
+            async for wf in client.list_workflows(f"{FLOW_QUERY} AND WorkflowId IN ({values})"):
+                latest.setdefault(wf.id, wf)
+        except RPCError as e:
+            raise ReadUnavailable("Run status is temporarily unavailable. Please retry shortly.") from e
+    return latest
+
+
 async def list_runs(client: Client, limit: int = 20) -> list[tuple[str, str]]:
     """Flow runs only, newest first. A continued run (resume_run) has several executions under one
     id; only the newest counts."""
     out, seen = [], set()
-    async for wf in client.list_workflows(f"TaskQueue = '{TASK_QUEUE}' AND WorkflowType = 'FlowWorkflow'"):
+    async for wf in client.list_workflows(FLOW_QUERY):
         if wf.id in seen:
             continue
         seen.add(wf.id)
@@ -104,6 +152,8 @@ async def _waiting(client: Client, run_id: str, step_id: str, statuses: set[str]
     state = await get_status(client, run_id)
     if state is None:
         raise ValueError(f"run {run_id!r} has not started yet")
+    if step_id == ra.GATE and state.flow.flow == ra.FLOW:
+        raise ValueError("Use the current RA review in the console to decide this run")
     inst = state.instances.get(step_id)
     loop = state.loops.get(step_id)
     status = inst.status if inst else loop.status if loop else None
@@ -143,11 +193,32 @@ async def answer(client: Client, run_id: str, step_id: str, question_id: str, ap
     state = await get_status(client, run_id)
     if state is None:
         raise ValueError(f"run {run_id!r} has not started yet")
+    if step_id == ra.GATE and state.flow.flow == ra.FLOW:
+        raise ValueError("Use the current RA review in the console to answer this run")
     problem = state.answer_problem(step_id, question_id, text)
     if problem:
         raise ValueError(problem)
     await client.get_workflow_handle(run_id).signal(
         FlowWorkflow.answer, AnswerInput(step_id=step_id, question_id=question_id, approver=approver, text=text))
+
+
+async def decide_ra(client: Client, cmd: ra.Command) -> None:
+    handle = client.get_workflow_handle(cmd.binding.run)
+    receipt = ra.digest(cmd.model_dump())
+    try:
+        await handle.execute_update(FlowWorkflow.decide_ra, cmd, id=receipt,
+                                    rpc_timeout=timedelta(seconds=12))
+    except WorkflowUpdateFailedError as e:
+        raise ValueError(str(e.cause or e)) from e
+    except (WorkflowUpdateRPCTimeoutOrCancelledError, RPCError, TimeoutError) as e:
+        # A lost reply is not a refusal. Check the bound operation, never send a new approval.
+        try:
+            state = await handle.query(FlowWorkflow.status, rpc_timeout=timedelta(seconds=5))
+        except (TemporalError, RPCError, TimeoutError) as query_error:
+            raise ValueError("RA status unavailable. Reload before retrying.") from query_error
+        if state and receipt in state.ra_receipts:
+            return
+        raise ValueError("RA update not confirmed. Reload to check its status.") from e
 
 
 async def reply(client: Client, run_id: str, step_id: str, text: str) -> None:

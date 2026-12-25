@@ -2889,7 +2889,7 @@ channels.yaml            Identity mapping (who is which account on which platfor
 <ul>
 <li>Events speak only when a run starts, needs a person, or ends (<a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/core/events.py"><code>core/events.py</code></a>), and when an ended run's follow-up (<code>then:</code>) starts or is blocked (<code>chain_started</code>, <code>chain_blocked</code>). New runs also send detailed events (step start and end, loop rounds, approval progress, replies), so the console can draw a whole run from events alone.</li>
 <li>Each run carries tags: those given by the caller, ticket inputs (<code>18700</code> → <code>MD-18700</code>), Jira numbers in the inputs, and the tags of runs referenced in the inputs. Tags are stored in the mandate and in the <code>run_started</code> event. Searching by tag scans the whole event log, so runs that Temporal has already deleted can still be found.</li>
-<li>The status in the run list comes from Temporal. Without a tag condition, only the runs Temporal still keeps are listed.</li>
+<li>The console requests <code>GET /api/runs?scope=running</code> or <code>scope=all</code> (20 summaries by default, <code>limit</code> 1–100). Pass <code>next_cursor</code> as <code>cursor</code> with the same filters until it is null. The server follows Temporal visibility tokens, counting only the latest execution per run. <strong>All</strong> then continues through older starts in descending event sequence, excluding IDs still in Temporal and using <code>run_finished</code> for their status. Project access, project, label or ID, and Mine apply before the page fills. Requests without <code>scope</code> or <code>cursor</code> retain the legacy response.</li>
 </ul>
 <h2 id="03-architecture--how-the-console-works">How the console works</h2>
 <div class="diagram"><meta charset="utf-8">
@@ -2984,7 +2984,7 @@ channels.yaml            Identity mapping (who is which account on which platfor
 
 <p>Diagram file: <a href="diagrams/console.html">diagrams/console.html</a>.</p>
 <ul>
-<li>The console is the web adapter of the channel layer. It neither calls Temporal directly nor reads the volume directly; all reads and writes go through <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/channels/relay.py"><code>channels/relay.py</code></a>. The run state is built from events by <a class="code" href="https://github.com/leweii/myorch/blob/main/src/myorch/ui/runview.py"><code>ui/runview.py</code></a>, and the browser receives new events through SSE (<code>/channel/events</code>). Old runs without detailed events fall back to a Temporal query for now.</li>
+<li>The console is the web adapter of the channel layer. Lists and inboxes use visibility and batched events, not per-run workflow queries. A detail request reads one run's events and snapshot, independent of the list. A <code>run_finished</code> event settles the status until a resume; otherwise the relay checks visibility by ID. Only an old <code>run_started</code> without a snapshot marker needs a bounded Temporal workflow query. Before the first events arrive, or if the query is overloaded, HTTP 503 means the read is unavailable, not that the run failed. The browser receives changes through SSE (<code>/channel/events</code>).</li>
 <li>There is no agent in the console. A run's tab is its conversation. The first message you write is the request, and its original text is written to <code>docs/external/request.md</code>. Later messages are sent unchanged to the step that is asking.</li>
 <li>Approvals are buttons. Who presses them:</li>
 <li>Without sign-in (a single-user machine), every request acts as the local user. In compose, the container gets the host's user name (<code>USER</code>, <code>LOGNAME</code>, from <code>MYORCH_USER</code>), so it is not <code>root</code>.</li>
@@ -3824,6 +3824,7 @@ uv run myorch schedule pause|unpause|delete|trigger &lt;name&gt;
 <ul>
 <li>The state is Temporal's state: <code>RUNNING</code>, <code>COMPLETED</code>, <code>FAILED</code>, <code>CANCELED</code> and so on. Temporal keeps runs for only 24 hours after they finish; older ones show <code>UNKNOWN</code>. The console's list fills in their state from the event log.</li>
 <li>Last column: while a run is running, the steps waiting on you (<code>waiting on you:</code> questions, approvals, loops that ran out of rounds). Otherwise the source link; for runs before 2026-11-06 it may be the PR the run opened (myorch does not open PRs now).</li>
+<li>Waiting hints come from events, not a workflow query per row. On the host, <code>list</code> asks the console (<code>MYORCH_URL</code>, <code>MYORCH_TOKEN</code> when sign-in is enabled) for visible, actionable steps in batches. If the console cannot supply them, the CLI warns and still prints the run statuses.</li>
 <li><code>--flow</code> takes the full flow name, for example <code>development</code>. It matches the name exactly only; for runs before 2026-11-10, use the old name (<code>ck-development</code>).</li>
 <li><code>--label MD-18700</code>: lists only runs with this tag (case-insensitive; <code>18700</code> alone also works), or runs whose run_id contains it (<code>--label 1f29e33a</code>). It searches all runs first, then takes <code>--limit</code> of them. When given several times, all must match.</li>
 </ul>
@@ -6189,7 +6190,7 @@ steps:
 <tr>
 <td>Side bar</td>
 <td>Left</td>
-<td>The view you picked. <strong>Runs</strong> lists runs by project, each with who started it ("you" for yours); click the arrow to see a run's steps. <strong>Mine</strong> shows only the runs you started; it works with <strong>Running</strong>, <strong>All</strong> and a search</td>
+<td><strong>Runs</strong> groups each page of 20 by project. <strong>Previous</strong> and <strong>Next</strong> keep the open tab. Search by label or part of an ID across all matching pages; combine it with project, <strong>Running</strong> or <strong>All</strong>, and <strong>Mine</strong> (runs you started). Changing a filter returns to page 1. Choose <strong>All</strong> to include finished runs</td>
 </tr>
 <tr>
 <td>Tabs</td>

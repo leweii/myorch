@@ -9,5 +9,5 @@ Where the [myorch docs](https://leweii.github.io/myorch/) describe what is in th
 | [`static/`](static/) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
 | [`app.py`](app.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
 | [`flowgraph.py`](flowgraph.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
-| [`runview.py`](runview.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) · [3. Architecture › How the console works](https://leweii.github.io/myorch/#03-architecture--how-the-console-works) |
+| [`runview.py`](runview.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |
 | [`service.py`](service.py) | [3. Architecture › Code map](https://leweii.github.io/myorch/#03-architecture--code-map) |

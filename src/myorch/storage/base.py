@@ -195,8 +195,12 @@ class ArtifactStore(Protocol):
         `idle` seconds. `name` names the follower (a container, for the docker store)."""
         ...
 
-    def run_records(self) -> list[tuple[str, str, str]]:
-        """(run_id, mandate JSON, push-and-pr manifest JSON or "") for every run on the volume."""
+    def read_texts(self, paths: list[str]) -> list[str | None]:
+        """Text in path order, None for each missing file."""
+        ...
+
+    def run_records(self, ids: list[str] | None = None) -> list[tuple[str, str, str]]:
+        """(run_id, mandate JSON, push-and-pr manifest JSON or "") for selected runs, default all."""
         ...
 
     def review_bundle(self, run_id: str, base: str) -> dict[str, str]:

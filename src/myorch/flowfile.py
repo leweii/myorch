@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,12 @@ def find_flow(flows_dir: Path, role: str, project: str | None) -> Path:
     return _pick(flows_dir, project, "role", role)
 
 
+@lru_cache(maxsize=256)
+def _file_role(path: Path, mtime_ns: int, ctime_ns: int, size: int, inode: int) -> str | None:
+    """Cache just the immutable role, not the mutable metadata returned to callers."""
+    return flow_meta(path)["role"]
+
+
 def renamed_flow(flows_dir: Path, name: str) -> Path | None:
     """The flow file a flow name that no longer has one now goes by: the one flow of the same role
     (development became ck2-development on 2026-12-23; old runs, scripts and sessions still say
@@ -68,7 +75,11 @@ def renamed_flow(flows_dir: Path, name: str) -> Path | None:
     role = role_of(name)
     if not role or (flows_dir / f"{name}.yaml").is_file():
         return None
-    same = [p for p in sorted(flows_dir.glob("*.yaml")) if flow_meta(p)["role"] == role]
+    same = []
+    for p in flows_dir.glob("*.yaml"):
+        st = p.stat()
+        if _file_role(p, st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino) == role:
+            same.append(p)
     return same[0] if len(same) == 1 else None
 
 

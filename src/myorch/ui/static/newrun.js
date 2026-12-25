@@ -47,18 +47,32 @@ const FIELD_TYPES = {
     initial: (spec) => spec.options?.[0]?.value ?? spec.options?.[0] ?? "",
   },
   run: {
-    render: (name, spec, ctx) => el("select", { name }, el("option", { value: "", text: spec.empty || "(none)" }),
-      ...runChoices(ctx.project, spec.role || ctx.flow.role, spec.flow).map((r) => el("option", { value: r.run_id,
-        text: fillTemplate(spec.option || "{run_id} · {status}", runFields(r)) }))),
+    render: (name, spec, ctx) => {
+      const value = NR.values[name] ?? ctx.flow.defaults?.[name] ?? "";
+      const field = el("select", { name, disabled: true }, el("option", { value, text: "Loading runs…" }));
+      ctx.choices ??= api(`/api/runs?scope=all&choices=1&limit=80&project=${enc(ctx.project)}`);
+      ctx.choices.then(({ runs }) => {
+        if (!field.isConnected) return;
+        const choices = runs.filter((r) => r.role === (spec.role || ctx.flow.role) && r.status !== "RUNNING"
+          && (!spec.flow || (r.flow === spec.flow && r.status === "COMPLETED")));
+        field.replaceChildren(el("option", { value: "", text: spec.empty || "(none)" }),
+          ...choices.map((r) => el("option", { value: r.run_id, text: fillTemplate(spec.option || "{run_id} · {status}", runFields(r)) })));
+        field.disabled = false;
+        field.value = value;
+        NR.values[name] = field.value;
+        changed();
+      }).catch((e) => {
+        if (!field.isConnected) return;
+        field.replaceChildren(el("option", { value: "", text: "Could not load runs" }));
+        NR.values[name] = "";
+        $("#nrError").textContent = e.message;
+      });
+      return field;
+    },
   },
   message: null,  // the first message: the form's own text box
   hidden: null,   // filled by the server (e.g. learn's runs)
 };
-
-function runChoices(project, role, flow) {  // finished runs of this project with this role, newest first
-  return (S.lastRuns?.runs || []).filter((r) => r.project === project && r.role === role && r.status !== "RUNNING"
-    && (!flow || (r.flow === flow && r.status === "COMPLETED")));
-}
 
 // ---- catalog ------------------------------------------------------------------------------------
 
@@ -155,6 +169,7 @@ function formValues() {
 
 // The flow's rules, before asking the server (which checks them again, core/inputs.py).
 function formProblem(f, text) {
+  if ($("#pane-new .f-run select:disabled")) return "Run choices are not available yet.";
   const projectRequired = new Set(S.projects.find((p) => p.name === NR.project)?.required_inputs || []);
   const values = formValues(), specs = Object.fromEntries(specsOf(f));
   const label = (n) => specs[n]?.label || n;

@@ -16,6 +16,30 @@ def test_the_role_comes_from_the_declaration_or_the_name():
     assert role_of("my-thing") is None and role_of("ship", "development") == "development"
 
 
+def test_old_names_reuse_unchanged_roles_but_see_edits_and_ambiguity(tmp_path, monkeypatch):
+    from myorch import flowfile
+
+    current = tmp_path / "current.yaml"
+    current.write_text("role: development\n")
+    reads = []
+
+    def read(path):
+        reads.append(path)
+        return flow_meta(path)
+
+    monkeypatch.setattr(flowfile, "flow_meta", read)
+    assert flowfile.renamed_flow(tmp_path, "development") == current
+    assert flowfile.renamed_flow(tmp_path, "ck-development") == current
+    assert reads == [current]
+    other = tmp_path / "other.yaml"
+    other.write_text("role: development\n")
+    assert flowfile.renamed_flow(tmp_path, "development") is None
+    current.write_text("role: review\n")
+    assert flowfile.renamed_flow(tmp_path, "development") == other
+    other.unlink()
+    assert flowfile.renamed_flow(tmp_path, "development") is None
+
+
 def test_a_flow_for_one_project_refuses_another():
     f = load_flow("flow: ck-development\nrole: development\nprojects: [mdm]\nsteps:\n  - {id: a, harness: script, profile: p}\n")
     assert f.kind == "development"

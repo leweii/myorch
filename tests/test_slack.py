@@ -114,6 +114,13 @@ async def test_a_person_who_turned_slack_off_gets_no_messages(adapter, tmp_path)
     await adapter.handle_event(ev("question", "analyze", question="?", options=[]))
     assert adapter.web.calls == []
 
+async def test_versioned_approval_only_links_to_the_console(adapter):
+    await start_run(adapter)
+    await adapter.handle_event(ev("approval", "ra-release", console_only=True, actions=[]))
+    buttons = adapter.web.named("chat_postMessage")[-1]["blocks"][-1]["elements"]
+    assert [button["action_id"] for button in buttons] == ["open_changes"]
+
+
 async def test_progress_is_one_message_edited_in_place(adapter):
     await start_run(adapter)
     await adapter.handle_event(ev("step_started", "sync-master"))

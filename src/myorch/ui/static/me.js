@@ -191,11 +191,14 @@ function tokenBox(error) {
 
 // ---- notifications ---------------------------------------------------------------------------------
 
-function notify(kind, title, body, run) {
+function canNotify(kind) {
   const p = ME.profile;
-  if (!p || p.browser === false || p.notify?.[kind] === false) return;
-  if (!window.isSecureContext || !("Notification" in window) || Notification.permission !== "granted") return;
-  if (document.hasFocus()) return;  // you are looking at the console: the inbox and the run already show it
+  return p && p.browser !== false && p.notify?.[kind] !== false && window.isSecureContext &&
+    "Notification" in window && Notification.permission === "granted" && !document.hasFocus();
+}
+
+function notify(kind, title, body, run) {
+  if (!canNotify(kind)) return;
   const n = new Notification(title, { body: (body || "").slice(0, 240), tag: `${run}:${kind}` });
   n.onclick = () => { window.focus(); location.hash = `run=${encodeURIComponent(run)}`; n.close(); };
 }
@@ -218,10 +221,14 @@ window.onInbox = (items) => {
 // A run you started ended (the event stream; its initiator comes from the run itself).
 window.onLiveEvent = async (e) => {
   if (e.kind !== "run_finished" || !e.run_id) return;
-  let d;
-  try { d = await api(`/api/runs/${encodeURIComponent(e.run_id)}`); } catch { return; }
-  if ((d.mandate?.initiator || "") !== ME.user) return;
-  const status = e.data?.status || d.status;
+  const status = e.data?.status;
+  if (!status || !canNotify(status === "succeeded" ? "finished" : "failed")) return;
+  let initiator = runOf(e.run_id)?.initiator || DETAIL.get(e.run_id)?.mandate?.initiator;
+  if (!initiator) {
+    try { initiator = (await api(`/api/runs/${enc(e.run_id)}?summary=1`)).initiator; }
+    catch { return; }
+  }
+  if (initiator !== ME.user) return;
   if (status === "succeeded") notify("finished", `Run succeeded: ${e.run_id}`, e.data?.pr_url ? `PR ${e.data.pr_url}` : "", e.run_id);
   else notify("failed", `Run ${status}: ${e.run_id}`, e.data?.failure || e.data?.stopped || "", e.run_id);
 };

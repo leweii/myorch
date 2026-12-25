@@ -258,6 +258,7 @@ Recent runs, one per line: time, project, flow, state, run_id, tags, last column
 
 - The state is Temporal's state: `RUNNING`, `COMPLETED`, `FAILED`, `CANCELED` and so on. Temporal keeps runs for only 24 hours after they finish; older ones show `UNKNOWN`. The console's list fills in their state from the event log.
 - Last column: while a run is running, the steps waiting on you (`waiting on you:` questions, approvals, loops that ran out of rounds). Otherwise the source link; for runs before 2026-11-06 it may be the PR the run opened (myorch does not open PRs now).
+- Waiting hints come from events, not a workflow query per row. On the host, `list` asks the console (`MYORCH_URL`, `MYORCH_TOKEN` when sign-in is enabled) for visible, actionable steps in batches. If the console cannot supply them, the CLI warns and still prints the run statuses.
 - `--flow` takes the full flow name, for example `development`. It matches the name exactly only; for runs before 2026-11-10, use the old name (`ck-development`).
 - `--label MD-18700`: lists only runs with this tag (case-insensitive; `18700` alone also works), or runs whose run_id contains it (`--label 1f29e33a`). It searches all runs first, then takes `--limit` of them. When given several times, all must match.
 

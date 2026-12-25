@@ -232,7 +232,7 @@ The channel layer relays between myorch and the platforms people use; it keeps n
 
 - Events speak only when a run starts, needs a person, or ends (`core/events.py`), and when an ended run's follow-up (`then:`) starts or is blocked (`chain_started`, `chain_blocked`). New runs also send detailed events (step start and end, loop rounds, approval progress, replies), so the console can draw a whole run from events alone.
 - Each run carries tags: those given by the caller, ticket inputs (`18700` → `MD-18700`), Jira numbers in the inputs, and the tags of runs referenced in the inputs. Tags are stored in the mandate and in the `run_started` event. Searching by tag scans the whole event log, so runs that Temporal has already deleted can still be found.
-- The status in the run list comes from Temporal. Without a tag condition, only the runs Temporal still keeps are listed.
+- The console requests `GET /api/runs?scope=running` or `scope=all` (20 summaries by default, `limit` 1–100). Pass `next_cursor` as `cursor` with the same filters until it is null. The server follows Temporal visibility tokens, counting only the latest execution per run. **All** then continues through older starts in descending event sequence, excluding IDs still in Temporal and using `run_finished` for their status. Project access, project, label or ID, and Mine apply before the page fills. Requests without `scope` or `cursor` retain the legacy response.
 
 ## How the console works
 
@@ -240,7 +240,7 @@ The channel layer relays between myorch and the platforms people use; it keeps n
 
 Diagram file: [diagrams/console.html](diagrams/console.html).
 
-- The console is the web adapter of the channel layer. It neither calls Temporal directly nor reads the volume directly; all reads and writes go through `channels/relay.py`. The run state is built from events by `ui/runview.py`, and the browser receives new events through SSE (`/channel/events`). Old runs without detailed events fall back to a Temporal query for now.
+- The console is the web adapter of the channel layer. Lists and inboxes use visibility and batched events, not per-run workflow queries. A detail request reads one run's events and snapshot, independent of the list. A `run_finished` event settles the status until a resume; otherwise the relay checks visibility by ID. Only an old `run_started` without a snapshot marker needs a bounded Temporal workflow query. Before the first events arrive, or if the query is overloaded, HTTP 503 means the read is unavailable, not that the run failed. The browser receives changes through SSE (`/channel/events`).
 - There is no agent in the console. A run's tab is its conversation. The first message you write is the request, and its original text is written to `docs/external/request.md`. Later messages are sent unchanged to the step that is asking.
 - Approvals are buttons. Who presses them:
   - Without sign-in (a single-user machine), every request acts as the local user. In compose, the container gets the host's user name (`USER`, `LOGNAME`, from `MYORCH_USER`), so it is not `root`.

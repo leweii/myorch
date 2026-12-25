@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import codecs
 import hashlib
 import io
@@ -231,10 +232,14 @@ class DockerVolumeStore:
                                                     stderr=asyncio.subprocess.DEVNULL)
         await proc.wait()
 
-    def run_records(self) -> list[tuple[str, str, str]]:
-        """(run_id, mandate.json, push-and-pr manifest.json or "") for every run, in one helper call."""
+    def run_records(self, ids: list[str] | None = None) -> list[tuple[str, str, str]]:
+        """(run_id, mandate.json, push-and-pr manifest.json or "") in one helper call."""
+        if ids == []:
+            return []
+        dirs = "*/" if ids is None else shlex.join(ids)
         out = self._sh(
-            "cd /v/runs 2>/dev/null || exit 0; for d in */; do r=${d%/}; [ -f \"$r/.myorch/mandate.json\" ] || continue;"
+            f"cd /v/runs 2>/dev/null || exit 0; for d in {dirs}; "
+            "do r=${d%/}; [ -f \"$r/.myorch/mandate.json\" ] || continue;"
             " echo \"@@RUN $r\"; cat \"$r/.myorch/mandate.json\"; echo; echo @@PR;"
             " cat \"$r/.myorch/steps/push-and-pr/out/manifest.json\" 2>/dev/null; echo; done"
         )
@@ -314,6 +319,19 @@ class DockerVolumeStore:
     def read_file(self, rel_path: str) -> str | None:
         """Read any file on the volume (CLI helper)."""
         return self._read(rel_path)
+
+    def read_texts(self, paths: list[str]) -> list[str | None]:
+        """One helper for a run's immutable files. Dots frame base64 payloads; '-' means missing."""
+        if not paths:
+            return []
+        names = shlex.join([f"/v/{path}" for path in paths])
+        out = self._sh(f'for f in {names}; do if [ -f "$f" ]; then base64 < "$f" || exit 1; '
+                       'else printf -- -; fi; printf .; done')
+        parts = out.replace("\n", "").split(".")
+        if len(parts) != len(paths) + 1 or parts[-1]:
+            raise RuntimeError("Incomplete snapshot from storage helper")
+        return [None if part == "-" else base64.b64decode(part, validate=True).decode(errors="replace")
+                for part in parts[:-1]]
 
     def read_bytes(self, rel_path: str, max_bytes: int) -> bytes | None:
         """Read a file as bytes (images for the console), at most max_bytes + 1: a longer result

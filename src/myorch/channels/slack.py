@@ -119,6 +119,10 @@ def approval_message(e: dict[str, Any], risk: str, console: str, progress: dict[
     value = json.dumps({"run": rid, "step": step})
     if closed:
         blocks.append(context(closed))
+    elif d.get("console_only"):
+        blocks.append({"type": "actions", "elements": [
+            button("View in console", "open_changes", rid, url=f"{console}#run={rid}"),
+        ]})
     else:
         blocks.append({"type": "actions", "elements": [
             button("Approve", "approve", value, "primary"),
