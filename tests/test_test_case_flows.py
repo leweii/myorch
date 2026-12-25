@@ -47,7 +47,8 @@ def test_verified_entries_are_independent_and_keep_the_original_developer_and_st
     ]
     for flow in (ra, plan, check):
         assert not flow.then
-        assert not any(step.profile == "ticket-write" or step.approval for step in flow.all_steps())
+        assert not any(step.profile == "ticket-write" for step in flow.all_steps())
+        assert [s.id for s in flow.all_steps() if s.approval] == (["ra-release"] if flow is ra else [])
     assert item(plan, "baseline").observe_runs == "{{inputs.ra_run}}"
     assert item(plan, "plan").needs == ["baseline"]
     assert item(check, "round1").observe_runs == "{{inputs.plan_run}}"

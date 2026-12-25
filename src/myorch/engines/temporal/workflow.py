@@ -12,6 +12,7 @@ from temporalio.exceptions import ActivityError, ApplicationError
 from temporalio.workflow import ActivityCancellationType
 
 with workflow.unsafe.imports_passed_through():
+    from myorch.core import ra
     from myorch.core.run import (
         LOOP_OPTIONS, ApprovalRecord, AskLoop, FollowUp, Mandate, RunState, StartInstance, continued_session, failure_question,
         POLL_OPTIONS, failure_reason, key_attempt, match_option, parse_failure_reply, poll_question, skip_after_failure,
@@ -284,6 +285,8 @@ class FlowWorkflow:
             record = ApprovalRecord(subject=state.approval_subject(iid),
                                     changes=list(previous.changes) if previous else [])
             needed = state.approvals_required(iid)
+            if self._ra_gate(iid) and not needed:
+                ra.lock(state, "auto", "MyOrch", workflow.now().isoformat())
             if needed > 0:
                 state.open_questions(iid)  # approval.questions: fixed for this visit, answered while it waits
                 inst.status, inst.approvals_needed = "waiting_approval", needed
@@ -371,6 +374,16 @@ class FlowWorkflow:
                 skip_after_failure(inst, f"platform error: {e.cause or e}")
                 return
             if outcome == "succeeded":
+                # CK1's new gate is part of the immutable flow YAML. Older flows have no gate.
+                if state.flow.flow == ra.FLOW and ra.GATE in state.instances:
+                    try:
+                        if step.id == "assess":
+                            ra.assess(state, iid)
+                        elif step.id == "conclusion":
+                            ra.check_final(state)
+                    except ValueError as e:
+                        inst.status, inst.error = "failed", str(e)[:500]
+                        return
                 inst.status, inst.poll_from = "succeeded", None
                 return
             if outcome == "fatal":
@@ -591,8 +604,31 @@ class FlowWorkflow:
     def status(self) -> RunState | None:
         return self._state
 
+    def _ra_gate(self, iid: str) -> bool:
+        return bool(iid == ra.GATE and self._state and self._state.flow.flow == ra.FLOW)
+
+    @workflow.update
+    def decide_ra(self, cmd: ra.Command) -> None:
+        if self._state is None:
+            raise ApplicationError("Run not started")
+        try:
+            ra.apply(self._state, cmd, workflow.now().isoformat())
+        except ValueError as e:
+            raise ApplicationError(str(e), non_retryable=True) from e
+        if cmd.action == "answer":
+            return
+        decision = self._state.ra_decisions[-1]
+        if decision.kind == "recheck":
+            self._changes[ra.GATE] = (cmd.by, "Approved clarifications; verify again")
+        elif decision.kind == "rejected":
+            self._rejected[ra.GATE] = cmd.by
+        else:
+            self._approvals[ra.GATE] = {cmd.by}
+
     @workflow.signal
     def approve(self, inp: ApproveInput) -> None:
+        if self._ra_gate(inp.step_id):
+            return
         # Only the run's deciders (RunState.deciders: initiator and project approvers, or anyone when the
         # project's members decide: then the relay's visibility check is the gate); the relay refuses
         # the others before signalling, this is the engine's own check (the CLI signals directly).
@@ -603,12 +639,16 @@ class FlowWorkflow:
 
     @workflow.signal
     def reject(self, inp: ApproveInput) -> None:
+        if self._ra_gate(inp.step_id):
+            return
         inst = self._state.instances.get(inp.step_id) if self._state else None
         if inst is not None and inst.status == "waiting_approval" and self._state.may_decide(inp.approver):
             self._rejected[inp.step_id] = inp.approver
 
     @workflow.signal
     def request_changes(self, inp: ChangesInput) -> None:
+        if self._ra_gate(inp.step_id):
+            return
         # Only while the gate waits, only at gates that configure approval.changes, first request wins. A gate
         # with questions needs an answer instead of a text.
         inst = self._state.instances.get(inp.step_id) if self._state else None
@@ -623,6 +663,8 @@ class FlowWorkflow:
 
     @workflow.signal
     def answer(self, inp: AnswerInput) -> None:
+        if self._ra_gate(inp.step_id):
+            return
         # Saved one at a time while the gate waits, by the run's deciders; a refused answer changes nothing
         # (the client checks first and says why).
         if self._state is None or not self._state.may_decide(inp.approver) \

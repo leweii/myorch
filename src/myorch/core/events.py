@@ -25,12 +25,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from myorch.core import ra
 from myorch.core.chain import chain_of, run_ticket
 from myorch.core.flow import Loop
 from myorch.core.run import RunState
 
 EventKind = Literal["run_started", "question", "approval", "approval_reminder", "pr_opened", "run_finished",
-                    "step_started", "step_finished", "approval_progress", "loop_round",
+                    "step_started", "step_finished", "approval_progress", "loop_round", "ra_phase",
                     "replied", "changes_requested", "run_resumed", "chain_started", "chain_blocked", "answered"]
 
 FINISHED = ("succeeded", "failed", "rejected", "skipped", "blocked", "cancelled")
@@ -156,6 +157,11 @@ def derive_events(state: RunState, finished: bool = False, detail: bool = False)
             if approval is not None and approval.questions is not None:  # answered one by one ("answer"), then decided
                 gate["questions"] = [q.model_dump() for q in state.questions.get(inst.step_id, [])]
                 gate["actions"] = ["answer", *actions]
+            if inst.id == ra.GATE and state.flow.flow == ra.FLOW:
+                visit += f":resume:{state.resumes}"
+                gate["actions"] = []  # only the console carries the versioned review
+                gate["console_only"] = True
+                gate["missing"] = "Review RA in the console"
             out.append(RunEvent(key=f"approve:{inst.id}{visit}", kind="approval", run_id=rid, step=inst.id, data=gate))
             if inst.reminded:
                 out.append(RunEvent(key=f"remind:{inst.id}{visit}", kind="approval_reminder", run_id=rid,
@@ -168,6 +174,12 @@ def derive_events(state: RunState, finished: bool = False, detail: bool = False)
                                 data={"question": lr.question.question, "options": list(lr.question.options)}))
     if detail:
         out.extend(_detail_events(state))
+    review = None
+    if state.flow.flow == ra.FLOW and ra.GATE in state.instances:
+        review = ra.detail(state)
+        phase = review["phase"]
+        key = f"ra:{state.resumes}:{state.loops['ra-review'].round}:{len(state.ra_decisions)}:{phase}"
+        out.append(RunEvent(key=key, kind="ra_phase", run_id=rid, step=ra.GATE, data={"phase": phase}))
     for url in dict.fromkeys(str(u) for u in _outputs(state, "pr_url")):
         m = PR_URL.search(url)
         if m:
@@ -175,6 +187,8 @@ def derive_events(state: RunState, finished: bool = False, detail: bool = False)
                                 data={"url": url, "repo": m.group(1), "number": int(m.group(2))}))
     if finished:
         data: dict[str, Any] = {"status": state.status}
+        if review is not None:
+            data["ra"] = review
         if state.status == "succeeded":
             data["pr_url"] = str(next(iter(_outputs(state, "pr_url")), ""))
             data["review_url"] = str(next(iter(_outputs(state, "review_url")), ""))

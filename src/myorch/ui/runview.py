@@ -52,15 +52,15 @@ def _blank(iid: str, step: str, loop: str | None, round_: int, replica: int) -> 
             "questions": [], "answers": {}}
 
 
-def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None) -> dict[str, Any]:
-    """The run from its events, in seq order. `engine_status` (RUNNING, TERMINATED, ...) settles the
-    run's status when no run_finished was written (a run terminated from outside)."""
-    from myorch.ui.service import stages
-
-    loop_of = {s.id: item.id for item in flow.steps if isinstance(item, Loop) for s in item.all_steps()}
+def _state(events: list[LoggedEvent], engine_status: str | None, flow: Flow | None):
+    items = flow.steps if flow else []
+    loop_of = {s.id: item.id for item in items if isinstance(item, Loop) for s in item.all_steps()}
+    limits = {item.id: item.max_rounds for item in items if isinstance(item, Loop)}
+    if not flow:
+        limits.update({e.step: 0 for e in events if e.kind == "question" and e.key.startswith("loop:")})
     loops: dict[str, dict[str, Any]] = {
-        item.id: {"status": "pending", "round": 0, "max_rounds": item.max_rounds, "error": None, "question": None}
-        for item in flow.steps if isinstance(item, Loop)}
+        lid: {"status": "pending", "round": 0, "max_rounds": limit, "error": None, "question": None}
+        for lid, limit in limits.items()}
     insts: dict[str, dict[str, Any]] = {}
     started: dict[str, Any] = {}
     finished: dict[str, Any] | None = None
@@ -137,6 +137,22 @@ def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None
             if i["status"] in ("running", "waiting_input", "waiting_approval"):
                 i["status"] = "cancelled"
 
+    return started, finished, status, insts, loops, said, follow_ups
+
+
+def activity(events: list[LoggedEvent]) -> dict[str, Any]:
+    """Sidebar and inbox only: no flow snapshot, workspace, or per-run engine query."""
+    started, _, status, insts, loops, _, _ = _state(events, "RUNNING", None)
+    return {"mandate": started, "waiting": _waiting(insts, loops) if status == "running" else [],
+            "progress": _progress(list(insts.values()))}
+
+
+def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None) -> dict[str, Any]:
+    """The run from its events, in seq order. `engine_status` (RUNNING, TERMINATED, ...) settles the
+    run's status when no run_finished was written (a run terminated from outside)."""
+    from myorch.ui.service import stages
+
+    started, finished, status, insts, loops, said, follow_ups = _state(events, engine_status, flow)
     # Only agent steps use a model. Runs from before the fix logged the flow's model on script steps too.
     kind_of = {s.id: exec_kind(s) for item in flow.steps
                for s in (item.all_steps() if isinstance(item, Loop) else [item])}
@@ -165,20 +181,7 @@ def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None
     for t in tree:
         t["stage"] = top[t["id"]]
 
-    waiting: list[dict[str, Any]] = []
-    if status == "running":
-        for i in insts.values():
-            if i["status"] == "waiting_input" and i["question"]:
-                waiting.append({"step": i["id"], "kind": "question", "text": i["question"]["question"],
-                                "options": i["question"]["options"]})
-            elif i["status"] == "waiting_approval":
-                waiting.append({"step": i["id"], "kind": "approval",
-                                "text": i["missing"] or f"{i['approvals_needed']} approval(s) needed", "approvals": i["approvals"],
-                                **({"questions": len(i["questions"])} if i["questions"] else {})})
-        for lid, lp in loops.items():
-            if lp["status"] == "waiting_input" and lp["question"]:
-                waiting.append({"step": lid, "kind": "loop", "text": lp["question"]["question"],
-                                "options": lp["question"]["options"]})
+    waiting = _waiting(insts, loops) if status == "running" else []
     mandate = {k: started.get(k) for k in ("initiator", "initiator_aliases", "requested_at", "source", "deciders",
                                            "parent_run", "chain_id", "depth")} if started else None
     return {"flow": started.get("flow") or flow.flow, "role": started.get("role") or flow.kind, "status": status, "inputs": started.get("inputs") or {},
@@ -186,8 +189,29 @@ def fold(flow: Flow, events: list[LoggedEvent], engine_status: str | None = None
             "said": said, "finished": finished, "follow_ups": follow_ups, "source": "events"}
 
 
+def _waiting(insts, loops) -> list[dict[str, Any]]:
+    waiting = []
+    for i in insts.values():
+        if i["status"] == "waiting_input" and i["question"]:
+            waiting.append({"step": i["id"], "kind": "question", "text": i["question"]["question"],
+                            "options": i["question"]["options"]})
+        elif i["status"] == "waiting_approval":
+            waiting.append({"step": i["id"], "kind": "approval",
+                            "text": i["missing"] or f"{i['approvals_needed']} approval(s) needed", "approvals": i["approvals"],
+                            **({"questions": len(i["questions"])} if i["questions"] else {})})
+    for lid, lp in loops.items():
+        if lp["status"] == "waiting_input" and lp["question"]:
+            waiting.append({"step": lid, "kind": "loop", "text": lp["question"]["question"],
+                            "options": lp["question"]["options"]})
+    return waiting
+
+
 def progress(view: dict[str, Any]) -> dict[str, Any]:
     insts = [i for t in view["tree"] for i in (t["instances"] if t["kind"] == "step" else [x for r in t["rounds"] for x in r["instances"]])]
+    return _progress(insts)
+
+
+def _progress(insts):
     done = sum(1 for i in insts if i["status"] in ("succeeded", "skipped"))
     current = [i["id"] for i in insts if i["status"] in ("running", "waiting_input", "waiting_approval")]
     return {"done": done, "total": len(insts), "current": current}

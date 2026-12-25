@@ -16,8 +16,12 @@ kept in myorch-data/ui/runs/<run>.jsonl.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hmac
 import json
+import logging
 import re
+import secrets
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,11 +32,13 @@ import yaml
 from myorch.attachments import (ATTACH_DIR, ATTACH_MARK, ATTACH_PATH, MAX_ATTACH, MAX_ATTACH_BYTES, attach_block,  # noqa: F401
                                check_images, derived_files, new_path, sniff_file, sniff_image)
 from myorch.channels.auth import acting_user
+from myorch.core import ra
 from myorch.core.flow import role_of
 from myorch.core.inputs import role_view
 
 from myorch.core.flow import Flow, Loop, load_flow
 from myorch.core.run import RunState
+from myorch.engines.temporal.client import ReadUnavailable
 from myorch.storage.base import run_dir, step_dir
 from myorch.storage.events import LoggedEvent
 from myorch.ui import runview
@@ -89,12 +95,14 @@ class Service:
         self._requests: dict[str, str | None] = {}  # run id -> request.md text (it never changes)
         self._event_locks = [asyncio.Lock() for _ in range(64)]
         self._events: dict[str, list[LoggedEvent]] = {}  # run id -> its events so far (appended by seq)
-        self._flows: dict[str, Flow] = {}  # run id -> its flow snapshot (never changes)
+        self._snapshots: dict[str, tuple[Flow, list[dict[str, Any]]]] = {}
         self._runs: tuple[float, list[dict[str, Any]]] = (0.0, [])
         self._records: tuple[float, dict[str, Any]] = (0.0, {})
+        self._cursor_key = secrets.token_bytes(32)
         self.volume_error: str | None = None  # set while the artifact volume cannot be read
-        self.state_errors: dict[str, str] = {}  # run id -> why it could not be read
-        self._knowledge: dict[str, list[dict[str, Any]]] = {}  # run id -> Mandate.knowledge
+        self._detail_slots = asyncio.Semaphore(4)
+        self._details: dict[str, asyncio.Task] = {}
+        self._engine_lock = asyncio.Lock()
         self._catalog: dict[str, tuple[float, list[dict[str, Any]]]] = {}  # project -> knowledge catalog
 
     @property
@@ -173,39 +181,121 @@ class Service:
                     self._events.pop(next(iter(self._events)))
                 return have.copy()
 
-    async def flow(self, run_id: str) -> Flow | None:
-        """The run's own flow, as it was expanded at start (the files in flows/ may have changed since)."""
-        if run_id not in self._flows:
-            text = await self.relay.read_file(run_id, runview.FLOW_FILE)
+    async def _snapshot(self, run_id: str) -> tuple[Flow, list[dict[str, Any]]]:
+        """Read the immutable flow, mandate and original request in one volume helper."""
+        if run_id not in self._snapshots:
+            text, mandate, request = await self.relay.read_texts(
+                run_id, [runview.FLOW_FILE, ".myorch/mandate.json", REQUEST_FILE])
             if not text:
-                return None
-            self._flows[run_id] = load_flow(text)
-        return self._flows[run_id]
+                raise ReadUnavailable("The run's flow snapshot is unavailable. Please retry shortly.")
+            flow = await asyncio.to_thread(load_flow, text)
+            try:
+                knowledge = list((json.loads(mandate) if mandate else {}).get("knowledge") or [])
+            except json.JSONDecodeError:
+                logging.getLogger(__name__).warning("Ignoring unreadable mandate metadata for %s", run_id)
+                knowledge = []
+            self._requests[run_id] = request
+            self._snapshots[run_id] = flow, knowledge
+        return self._snapshots[run_id]
 
     async def engine_runs(self, max_age: float = 2.0) -> list[dict[str, Any]]:
         """relay.runs(): run_started data with the engine's status of each run (briefly cached)."""
-        at, cached = self._runs
-        if time.monotonic() - at > max_age:
-            cached = await self.relay.runs(500 if self.directory is not None else 200, include_active=True)  # members: enough after filtering
-            self._runs = (time.monotonic(), cached)
-        return cached
+        async with self._engine_lock:
+            at, cached = self._runs
+            if time.monotonic() - at > max_age:
+                cached = await self.relay.runs(500 if self.directory is not None else 200, include_active=True)
+                self._runs = (time.monotonic(), cached)
+            return cached
 
-    async def _legacy_records(self) -> dict[str, Any]:
+    async def _legacy_records(self, ids: list[str]) -> dict[str, Any]:
         """Mandates of runs whose run_started does not say who started them (before the event-detail
         patch), read from the volume. Migration only; cached for a minute."""
         from myorch.cli import _run_records
 
         at, cached = self._records
         if time.monotonic() - at > 60:
+            self._records = (time.monotonic(), {})
+            cached = self._records[1]
+        missing = [check_run_id(rid) for rid in ids if rid not in cached]
+        if missing:
             try:
-                cached = {r.run_id: r for r in await _run_records(self.relay.client, self.relay.store)}
+                records = await _run_records(self.relay.client, self.relay.store, missing)
+                cached.update(dict.fromkeys(missing))
+                cached.update({r.run_id: r for r in records})
                 self.volume_error = None
             except RuntimeError as e:  # Docker is down
                 self.volume_error = str(e).splitlines()[0][:300]
-            self._records = (time.monotonic(), cached)
         return cached
 
     # ---- runs ---------------------------------------------------------------------------
+
+    async def run_page(self, *, limit: int = 20, cursor: str = "", project: str | None = None,
+                       label: str | None = None, mine: bool = False, scope: str = "all", alerts=(),
+                       choices: bool = False) -> dict[str, Any]:
+        if not 1 <= limit <= 100 or scope not in ("running", "all"):
+            raise ValueError("Expected limit 1-100 and scope running or all.")
+        running = scope == "running"
+        binding = json.dumps([self.user, project, label, mine, scope, limit, choices]).encode()
+
+        def sign(raw: bytes) -> bytes:
+            return hmac.digest(self._cursor_key, binding + raw, "sha256")
+
+        start = None
+        if cursor:
+            try:
+                buf = base64.b64decode(cursor, altchars=b"-_", validate=True)
+                raw = buf[32:]
+                if not hmac.compare_digest(sign(raw), buf[:32]):
+                    raise ValueError
+                start = int(raw[1:]) if raw.startswith(b"L") else raw[1:]
+            except ValueError:
+                raise ValueError("Invalid or expired run cursor.") from None
+
+        rows, boundary = [], None
+        size = limit
+        while True:
+            batch, positions, after = await self.relay.run_batch(start, size, running, label)
+            hits = await self._rows(batch, project, limit + 1 - len(rows), mine)
+            rows.extend(hits)
+            if len(rows) > limit:
+                if boundary is None:
+                    rid = rows[limit - 1]["run_id"]
+                    boundary = await self.relay.run_boundary(start, positions[rid], running, rid)
+                rows.pop()
+                break
+            if after is None:
+                boundary = None
+                break
+            if len(rows) == limit and boundary is None:
+                boundary = after
+            start = after
+            size = 100 if len(hits) < size else max(1, limit - len(rows))
+
+        next_cursor = None
+        if boundary is not None:
+            raw = b"L" + str(boundary).encode() if isinstance(boundary, int) else b"T" + boundary
+            next_cursor = base64.urlsafe_b64encode(sign(raw) + raw).decode()
+
+        if choices:
+            return {"runs": rows, "next_cursor": next_cursor}
+        active = {r["run_id"] for r in rows if r["status"] == "RUNNING"}
+        pending = await self.relay.waiting_events({a["run_id"] for a in alerts}, active)
+        live, inbox, progress = {}, [], {}
+        for rid, evs in pending.items():
+            activity = runview.activity(evs)
+            d = activity["mandate"]
+            if not self.sees(d.get("project")) or (project and project != d.get("project")):
+                continue
+            progress[rid] = activity["progress"]
+            live[rid] = {"run_id": rid, "project": d.get("project"), "flow": d.get("flow")}
+            if self.can_act(activity):
+                inbox.extend({**w, **live[rid]} for w in activity["waiting"])
+        for r in rows:
+            r.pop("inputs", None)
+            if r["run_id"] in progress:
+                r["progress"] = progress[r["run_id"]]
+        return {"runs": rows, "next_cursor": next_cursor, "inbox": inbox, "volume_error": self.volume_error,
+                "_live": live}
 
     async def runs(self, limit: int = 40, project: str | None = None, label: str | None = None,
                    mine: bool = False) -> dict[str, Any]:
@@ -222,15 +312,15 @@ class Service:
         active = [r for r in engine if r["status"] == "RUNNING"]
         pending = {r["run_id"] for r in await self._rows(active, project, len(active))}
         running = sorted(pending | {r["run_id"] for r in rows if r["status"] == "RUNNING"})
-        views = await asyncio.gather(*(self.run_detail(rid) for rid in running))
+        events = await self.relay.activity_events(running) if running else {}
         inbox, prog = [], {}
-        for rid, v in zip(running, views):
-            if v is None:
-                continue
-            prog[rid] = runview.progress(v)
+        for rid, evs in events.items():
+            v = runview.activity(evs)
+            prog[rid] = v["progress"]
             # Only what this person may act on waits on them (the run page shows the same).
             if rid in pending and self.can_act(v):
-                inbox += [{**w, "run_id": rid, "project": v.get("project"), "flow": v.get("flow")} for w in v["waiting"]]
+                inbox += [{**w, "run_id": rid, "project": v["mandate"].get("project"),
+                           "flow": v["mandate"].get("flow")} for w in v["waiting"]]
         return {"runs": [{**r, **({"progress": prog[r["run_id"]]} if r["run_id"] in prog else {})} for r in rows],
                 "inbox": inbox, "volume_error": self.volume_error}
 
@@ -239,7 +329,7 @@ class Service:
         """relay.runs() rows for the run list: the Mandate fills in what an old run_started lacks; the project
         and the started-by-me filters; flow and role always set."""
         if any(not r.get("initiator") for r in rows):
-            legacy = await self._legacy_records()
+            legacy = await self._legacy_records([r["run_id"] for r in rows if not r.get("initiator")])
             for r in rows:
                 rec = legacy.get(r["run_id"])
                 if rec is not None:
@@ -250,11 +340,16 @@ class Service:
         rows = [{**r, "flow": r.get("flow") or r["run_id"].rsplit("-", 1)[0]} for r in rows
                 if (not project or r.get("project") == project) and self.sees(r.get("project"))
                 and (not mine or r.get("initiator") in names)][:limit]  # filter, then cut
+        reviews = [r for r in rows if r["flow"] == ra.FLOW]
+        if reviews:
+            phases = await asyncio.to_thread(self.relay.events_log.ra_phases, [r["run_id"] for r in reviews])
+            for row in reviews:
+                row["ra_phase"] = phases.get(row["run_id"], "legacy")
         return [{**r, "role": role_of(r["flow"], r.get("role"))} for r in rows]
 
     async def run_labels(self, run_id: str) -> list[str]:
         """The run's labels: from the run list when it is there, else read for this run alone."""
-        row = next((r for r in await self.engine_runs() if r["run_id"] == run_id), None)
+        row = next((r for r in self._runs[1] if r["run_id"] == run_id), None)
         if row is not None and "labels" in row:
             return list(row["labels"])
         try:
@@ -263,16 +358,61 @@ class Service:
             return []
 
     async def run_detail(self, run_id: str) -> dict[str, Any] | None:
-        try:
+        """Share only the run state; the route adds each viewer's permissions and conversation."""
+        check_run_id(run_id)
+        task = self._details.get(run_id)
+        if task is None:
+            task = asyncio.create_task(self._read_detail(run_id))
+            self._details[run_id] = task
+            task.add_done_callback(lambda _: self._details.pop(run_id, None))
+        view = await asyncio.shield(task)
+        return view.copy() if view is not None else None
+
+    async def _read_detail(self, run_id: str) -> dict[str, Any] | None:
+        async with self._detail_slots:
             evs = await self.events(run_id)
-            status = next((r["status"] for r in await self.engine_runs() if r["run_id"] == run_id), None)
-            if runview.has_detail(evs):
-                f = await self.flow(run_id)
-                if f is not None:
-                    return {"run_id": run_id, **runview.fold(f, evs, status), "knowledge": await self.mandate_knowledge(run_id)}
-        except (RuntimeError, ValueError) as e:  # Docker down, a bad snapshot
-            self.state_errors[run_id] = str(e).splitlines()[0][:300]
-        return await self._engine_view(run_id)
+            if not any(e.kind == "run_started" for e in evs):
+                # A queued workflow cannot answer a consistent query until its first workflow task.
+                status = await self.relay.run_status(run_id)
+                if status == "RUNNING":
+                    raise ReadUnavailable("Waiting for the first run events. Please retry shortly.")
+                if status:
+                    raise ReadUnavailable("This run has no recorded start event. Its details are unavailable.")
+                return None
+            if not runview.has_detail(evs):
+                return await self._engine_view(run_id)
+            lifecycle = next((e.kind for e in reversed(evs) if e.kind in ("run_finished", "run_resumed")), None)
+            try:
+                if lifecycle == "run_finished":
+                    status = None
+                    f, knowledge = await self._snapshot(run_id)
+                else:
+                    (f, knowledge), status = await asyncio.gather(self._snapshot(run_id), self.relay.run_status(run_id))
+            except ReadUnavailable:
+                raise
+            except (RuntimeError, ValueError) as e:
+                raise ReadUnavailable("Cannot read this run's snapshot. Please retry shortly.") from e
+            return {"run_id": run_id, **runview.fold(f, evs, status), "knowledge": knowledge}
+
+    async def ra_detail(self, run_id: str, view: dict) -> dict:
+        from myorch.engines.temporal import client as tc
+        from temporalio.exceptions import TemporalError
+        from temporalio.service import RPCError
+
+        if view["status"] != "running":
+            events = await self.events(run_id)
+            end = next((e for e in reversed(events) if e.kind in ("run_finished", "run_resumed")), None)
+            if end and end.kind == "run_finished" and "ra" in end.data:
+                return {**end.data["ra"]}
+        if not any(t["id"] == ra.GATE for t in view["tree"]):
+            return {"phase": "legacy"}
+        try:
+            state = await asyncio.wait_for(tc.get_status(self.relay.client, check_run_id(run_id)), timeout=3)
+        except (TemporalError, RPCError, TimeoutError):
+            return {"phase": "unavailable"}
+        if not state or state.run_id != run_id or state.flow.flow != ra.FLOW:
+            return {"phase": "unavailable"}
+        return ra.detail(state)
 
     # ---- migration: runs without detail events --------------------------------------------
 
@@ -281,12 +421,8 @@ class Service:
         are gone (docs/notes/2026-11-02-channel-layer.md, Migration)."""
         from myorch.engines.temporal import client as tc
 
-        try:
-            st = await tc.get_status(self.relay.client, run_id)
-        except Exception as e:  # not started, gone from Temporal, or its replay fails
-            self.state_errors[run_id] = str(e).splitlines()[0][:300]
-            return None
-        return self.describe(st)
+        st = await tc.query_detail(self.relay.client, run_id)
+        return self.describe(st) if st is not None else None
 
     @staticmethod
     def _waiting(st: RunState) -> list[dict[str, Any]]:
@@ -382,16 +518,6 @@ class Service:
             raise ValueError(f"unknown schedule action {op!r}")
 
     # ---- knowledge ----------------------------------------------------------------------
-
-    async def mandate_knowledge(self, run_id: str) -> list[dict[str, Any]]:
-        """The knowledge sources the run mounts, from its mandate (fixed at start, so cached)."""
-        if run_id not in self._knowledge:
-            text = await self.relay.read_file(run_id, ".myorch/mandate.json")
-            try:
-                self._knowledge[run_id] = list((json.loads(text) if text else {}).get("knowledge") or [])
-            except ValueError:
-                self._knowledge[run_id] = []
-        return self._knowledge[run_id]
 
     async def knowledge_catalog(self, project: str | None) -> list[dict[str, Any]]:
         """Registered sources (for a project: the ones it may use), briefly cached: each one
@@ -789,18 +915,20 @@ class Service:
         return out
 
     async def request_text(self, run_id: str) -> str | None:
-        if run_id not in self._requests:
-            try:
-                self._requests[run_id] = await self.relay.read_file(run_id, REQUEST_FILE)
-            except RuntimeError:  # Docker down: try again next time
-                return None
-        return self._requests[run_id]
+        if run_id in self._requests:
+            return self._requests[run_id]
+        async with self._detail_slots, self._event_locks[hash(run_id) % len(self._event_locks)]:
+            if run_id not in self._requests:
+                try:
+                    self._requests[run_id] = await self.relay.read_file(run_id, REQUEST_FILE)
+                except RuntimeError:  # Docker down: try again next time
+                    return None
+            return self._requests[run_id]
 
-    def _said(self, run_id: str, detail: dict[str, Any]) -> list[dict[str, Any]]:
+    def _said(self, log: list[dict[str, Any]], detail: dict[str, Any]) -> list[dict[str, Any]]:
         """What people said to the run, in order. From the engine's events when the run has them
         (replies and change requests from any channel, the CLI too), plus the console's own notes
         (approval comments, cancel); approvals made elsewhere show from the gate's approvers."""
-        log = self.read_log(run_id)
         if detail.get("said") is None:  # engine view (migration): the console's log is all there is
             return [e for e in log if e.get("step") or e.get("kind") in ("cancel", "resume")]
         out = list(detail["said"])  # resumes come from the run's own events (run_resumed)
@@ -818,9 +946,9 @@ class Service:
     async def conversation(self, run_id: str, detail: dict[str, Any]) -> dict[str, Any]:
         """The run as a conversation: the request, each step's progress, questions and the replies,
         approvals, the PR and the end. Plus where the user's next message would go."""
-        log = self.read_log(run_id)
+        log = await asyncio.to_thread(self.read_log, run_id)
         said: dict[str, list] = {}
-        for e in self._said(run_id, detail):
+        for e in self._said(log, detail):
             said.setdefault(e.get("step") or "", []).append(e)
         items: list[dict[str, Any]] = []
         req = next((e for e in log if e.get("kind") == "request" and e.get("text")), None)

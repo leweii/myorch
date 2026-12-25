@@ -39,7 +39,7 @@ async function api(path, opts = {}) {
   const r = await fetch(path, init);
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : await r.text();
   if (r.status === 401) { location.href = (data && data.login) || "/auth/login"; throw new Error("Sign in first."); }  // session ended
-  if (!r.ok && !(data && data.status)) throw new Error((data && data.error) || `HTTP ${r.status}`);
+  if (!r.ok && !(data && data.status)) throw Object.assign(new Error((data && data.error) || `HTTP ${r.status}`), { status: r.status });
   return data;
 }
 const fmtTime = (iso) => { if (!iso) return ""; try { const d = new Date(iso); if (isNaN(d)) return ""; return `${d.getMonth() + 1}-${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; } catch { return ""; } };
@@ -82,27 +82,51 @@ function runLabel(id) {
   return d?.labels?.[0] || r?.labels?.[0] || id;
 }
 
-async function loadRuns() {
-  let data;
-  const q = S.q;
-  const mine = S.mine;
-  try { data = await api(`/api/runs?limit=80${S.project ? `&project=${enc(S.project)}` : ""}${q ? `&label=${enc(q)}` : ""}${mine ? "&mine=1" : ""}`); }
-  catch (e) { $("#runs").replaceChildren(el("div", { class: "muted small pad", text: `Could not read the run list: ${e.message}. Check that Temporal is running.` })); return; }
+const pages = new RunPages();
+function renderPager() {
+  $("#runPrev").disabled = !!pages.request || pages.starts.length === 1;
+  $("#runNext").disabled = !!pages.request || !pages.next;
+  $("#runPage").textContent = `Page ${pages.starts.length}`;
+  $("#runs").setAttribute("aria-busy", String(!!pages.request));
+}
+
+async function loadRuns(move = 0) {
+  const filters = new URLSearchParams({ scope: S.scope, project: S.project, label: S.q, mine: S.mine ? "1" : "0" }).toString();
+  if (filters !== pages.filters) {
+    S.lastRuns = null;
+    $("#runs").replaceChildren();
+    document.querySelectorAll("#runScope [data-scope]").forEach((b) => {
+      b.classList.toggle("on", b.dataset.scope === S.scope);
+      b.setAttribute("aria-pressed", String(b.dataset.scope === S.scope));
+    });
+  }
+  let result;
+  try {
+    const reading = pages.read(filters, move, (cursor, signal) =>
+      api(`/api/runs?${filters}&cursor=${enc(cursor)}`, { signal }));
+    renderPager();
+    result = await reading;
+  } catch (e) {
+    $("#runError").textContent = `Could not read the run list: ${e.message}`;
+    return;
+  } finally { renderPager(); }
+  if (!result) return;
+  const { data, reset } = result;
+  $("#runError").textContent = "";
+  if (reset) $("#runs").scrollTop = 0;
   const warn = $("#volumeWarn");
   warn.textContent = data.volume_error ? "Cannot read the run data volume: docs, logs, initiators and start times are not shown for now" : "";
   warn.title = data.volume_error ? `Docker may not be running. Only the runs in Temporal are shown now.\n${data.volume_error}` : "";
   renderInbox(data);
-  if (q !== S.q || mine !== S.mine) return;  // the search or the filter changed while this one was on its way
-  $("#runCount").textContent = q ? `${data.runs.length} found` : "";
   S.lastRuns = data;
   renderRunTree();
   renderTabbar();
   renderStatus();
-  if (!TABS.list.length && !BOOT.picked && data.runs.length) {  // first visit: the run that needs you or is moving, else the newest
-    BOOT.picked = true;
+  if (!TABS.list.length && !BOOT.picked && data.runs.length && pages.starts.length === 1) {
     const pick = data.inbox[0]?.run_id || data.runs.find((r) => r.status === "RUNNING")?.run_id || data.runs[0].run_id;
     openTab({ kind: "run", run: pick });
   }
+  BOOT.picked = true;
 }
 
 const INBOX_KIND = { approval: ["approval", "wait"], loop: ["loop full", "wait"], watchdog: ["watchdog", "bad"] };
@@ -126,15 +150,13 @@ function renderInbox(data) {
 
 function renderStatus() {
   const n = (S.lastRuns?.runs || []).filter((r) => r.status === "RUNNING").length;
-  $("#stRuns").textContent = n ? `${n} running` : "";
+  $("#stRuns").textContent = n ? `${n} running on this page` : "";
 }
 
-// Running or all runs. A search always shows all it found. In "running" the run of the active tab stays
-// listed after it finishes, so the row you are looking at does not vanish under you.
 function setScope(scope) {
   S.scope = scope === "all" ? "all" : "running";
   store.set("myorch.runs.scope", S.scope);
-  renderRunTree();
+  loadRuns();
 }
 // Mine: only the runs you started (the server filters, so older ones count too). It goes with Running,
 // All and a search.
@@ -144,10 +166,6 @@ function setMine(on) {
   $("#runMine").classList.toggle("on", S.mine);
   $("#runMine").setAttribute("aria-pressed", String(S.mine));
   loadRuns();
-}
-function runShown(r) {
-  if (S.q || S.scope === "all") return true;
-  return r.status === "RUNNING" || S.inboxRuns?.has(r.run_id) || r.run_id === activeTab()?.run;
 }
 
 // The tree: project › run › the run's steps. A project opens by default when it holds the shown run or
@@ -160,17 +178,8 @@ function toggleExpand(id) { if (EXP.has(id)) EXP.delete(id); else EXP.add(id); s
 function renderRunTree() {
   const data = S.lastRuns;
   if (!data) return;
-  const nRunning = data.runs.filter((r) => r.status === "RUNNING").length;
-  document.querySelectorAll("#runScope [data-scope]").forEach((b) => {
-    b.classList.toggle("on", !S.q && b.dataset.scope === S.scope);
-    b.setAttribute("aria-pressed", String(!S.q && b.dataset.scope === S.scope));
-    b.disabled = !!S.q;  // a search lists everything it found
-    b.querySelector(".n").textContent = b.dataset.scope === "all" ? data.runs.length : nRunning;
-  });
-  $("#runScope").hidden = !!S.q;
   const groups = new Map();
   for (const r of data.runs) {
-    if (!runShown(r)) continue;
     const k = r.project || NO_PROJECT;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
@@ -193,13 +202,10 @@ function renderRunTree() {
       if (EXP.has(r.run_id)) nodes.push(...stepRows(r.run_id));
     }
   }
-  if (!nodes.length && data.runs.length && S.scope === "running") {
-    nodes.push(el("div", { class: "muted small pad" }, S.mine ? "None of your runs is running. " : "No run is running. ",
-      el("a", { href: "#", text: `Show all ${data.runs.length}`, onclick: (e) => { e.preventDefault(); setScope("all"); } })));
-  }
-  if (!data.runs.length && S.mine && !S.q) {
-    nodes.push(el("div", { class: "muted small pad" }, "You have not started a run yet. ",
-      el("a", { href: "#", text: "Show everyone's runs", onclick: (e) => { e.preventDefault(); setMine(false); } })));
+  if (!nodes.length) {
+    nodes.push(el("div", { class: "muted small pad" }, "No matching runs. ",
+      S.scope === "running" ? el("a", { href: "#", text: "Show all statuses", onclick: (e) => { e.preventDefault(); setScope("all"); } })
+        : S.mine ? el("a", { href: "#", text: "Show everyone's runs", onclick: (e) => { e.preventDefault(); setMine(false); } }) : null));
   }
   const box = $("#runs"), top = box.scrollTop;
   box.replaceChildren(...nodes);
@@ -216,7 +222,7 @@ function runRow(r) {
     el("span", { class: `caret${open ? " open" : ""}`, title: open ? "Collapse steps" : "Expand steps",
       onclick: (e) => { e.stopPropagation(); toggleExpand(r.run_id); } }),
     st(status), el("span", { class: "nm", text: r.labels?.[0] || r.run_id }),
-    el("span", { class: "sub", text: r.labels?.[0] ? r.flow : "" }),
+    el("span", { class: "sub", text: r.ra_phase ? `RA · ${raShort[r.ra_phase]}` : r.labels?.[0] ? r.flow : "" }),
     r.initiator && !S.mine ? el("span", { class: `by${isMe(r.initiator) ? " me" : ""}`, text: isMe(r.initiator) ? "you" : r.initiator }) : null,
     el("span", { class: "meta", text: r.progress && r.status === "RUNNING" ? `${r.progress.done}/${r.progress.total}` : fmtTime(r.requested_at) }));
 }
@@ -337,6 +343,7 @@ function activate(key) {
   S.run = t?.run || null;
   S.step = t?.kind === "step" ? t.step : null;
   S.detail = S.run ? DETAIL.get(S.run) || null : null;
+  S.retryDetail = false;
   S.newMode = t?.kind === "new";
   if (S.run && !EXP.has(S.run) && t.kind === "step") { EXP.add(S.run); saveExp(); }
   renderTabbar();
@@ -390,7 +397,7 @@ function togglePin(key) {
 function saveTabs() {
   store.set("myorch.tabs", { list: TABS.list.map(({ key, ...t }) => t), active: TABS.active });
 }
-function restoreTabs() {
+function restoreTabs(deepLink) {
   const s = store.get("myorch.tabs", null);
   if (!s?.list) return;
   // Knowledge pages were flow tabs before the Resources view existed.
@@ -402,7 +409,7 @@ function restoreTabs() {
   TABS.list = list.filter((t) => t.pinned || t === keep);
   normalizePins();
   const a = TABS.list.find((t) => t.key === s.active) || TABS.list[TABS.list.length - 1];
-  if (a) activate(a.key);
+  if (a && !deepLink) activate(a.key);
 }
 
 function tabInfo(t) {
@@ -560,8 +567,8 @@ function showPane(t) {
   const kind = t?.kind || "empty";
   for (const p of PANES) $(`#pane-${p}`).hidden = p !== kind;
   if (kind === "empty") return renderEmpty();
-  if (kind === "run") { enterRunPane(t.run); if (S.detail) renderRunPane(S.detail); loadDetail(); }
-  else if (kind === "step") { S.stepKey = null; S.stepReveal = true; renderStep(); loadDetail(); }
+  if (kind === "run") { enterRunPane(t.run); if (S.detail) renderRunPane(S.detail); loadDetail(t.run, true); }
+  else if (kind === "step") { S.stepKey = null; S.stepReveal = true; renderStep(); loadDetail(t.run, true); }
   else if (kind === "changes") { loadChanges(); if (!S.detail) loadDetail(); }
   else if (kind === "docs") { loadDocs(); if (!S.detail) loadDetail(); }
   else if (kind === "file") { loadFileTab(t); if (!S.detail) loadDetail(); }
@@ -588,25 +595,28 @@ function renderEmpty() {
 
 // ---- run detail ----------------------------------------------------------------------------------------
 
-const LOADING = new Set();
-async function loadDetail(run = S.run) {
-  if (!run || LOADING.has(run)) return;
-  LOADING.add(run);
-  let d;
-  try { d = await api(`/api/runs/${enc(run)}`); }
-  catch (e) {
+const reads = new DetailReads(run => api(`/api/runs/${enc(run)}`), applyDetail, run => watched(run));
+function loadDetail(run = S.run, refresh = false) {
+  return run ? reads.read(run, run === S.run, refresh) : Promise.resolve();
+}
+function applyDetail(run, d, e) {
+  if (run === S.run) S.retryDetail = !!e && (!e.status || e.status >= 500);
+  if (e) {
     if (run === S.run) {
       const t = activeTab();
+      S.convKey = S.stepKey = null;
       const msg = el("p", { class: "muted pad", text: `Could not read ${run}: ${e.message}` });
+      msg.append(" ", el("button", { class: "ghost small", text: "Retry", onclick: () => loadDetail(run) }));
       if (t?.kind === "run") $("#messages").replaceChildren(msg);
       if (t?.kind === "step") $("#pane-step").replaceChildren(msg);
     }
     return;
-  } finally { LOADING.delete(run); }
+  }
+  if (d.run_id !== run) return;
   DETAIL.set(run, d);
   if (EXP.has(run)) renderRunTree();
   renderTabbar();
-  if (run !== S.run) return;
+  if (run !== S.run) { if (PANEL.open) renderPanelBar(); return; }
   S.detail = d;
   const t = activeTab();
   if (t?.kind === "run") renderRunPane(d);
@@ -722,26 +732,28 @@ async function resumeRun(steps) {
   $("#sendError").textContent = "";
   try {
     await api(`/api/runs/${enc(S.run)}/do/resume`, { method: "POST", body: steps ? { steps } : {} });
-    S.convKey = null; loadDetail(); loadRuns();
+    S.convKey = null; loadDetail(S.run, true); loadRuns();
   } catch (e) { const m = `Not continued: ${e.message}`; $("#sendError").textContent = m; if (activeTab()?.kind !== "run") alert(m); }
 }
 
 function renderConversation(d) {
   const conv = d.conversation;
-  const key = JSON.stringify(conv);
+  const key = JSON.stringify([d.run_id, conv, d.ra]);
   if (key === S.convKey) return;  // nothing new: keep the scroll position
   S.convKey = key;
   const box = $("#messages");
   const fresh = box.dataset.run !== d.run_id;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   const typing = document.activeElement?.dataset?.qkey ? document.activeElement : null;  // an answer box (questionsGate)
-  box.replaceChildren(...conv.items.map(renderItem));
+  const items = conv.items.filter((it) => !(d.ra && it.kind === "approval" && it.step === "ra-release")).map(renderItem);
+  if (d.ra) items.unshift(raReview(d.ra));
+  box.replaceChildren(...items);
   if (typing && box.contains(document.activeElement) === false) {
     const again = [...box.querySelectorAll("textarea[data-qkey]")].find((t) => t.dataset.qkey === typing.dataset.qkey);
     if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(typing.selectionStart, typing.selectionEnd); }
   }
-  if (fresh) box.scrollTop = SCROLL[d.run_id] ?? box.scrollHeight;
-  else if (atBottom) box.scrollTop = box.scrollHeight;
+  if (fresh) box.scrollTop = SCROLL[d.run_id] ?? (d.ra ? 0 : box.scrollHeight);
+  else if (atBottom && !d.ra) box.scrollTop = box.scrollHeight;
   box.dataset.run = d.run_id;
   renderComposer(d, conv.target);
 }
@@ -845,7 +857,7 @@ function renderItem(it) {
       it.evidence ? el("pre", { class: "small", text: it.evidence }) : null,
       el("div", { class: "small muted", text: "The watchdog only alerts; it takes no action. You can cancel this run or let it go on." }),
       el("button", { class: "ghost small", text: "Got it", onclick: async () => {
-        try { await api(`/api/runs/${enc(S.run)}/do/dismiss`, { method: "POST", body: { text: it.alert } }); S.convKey = null; loadDetail(); loadRuns(); }
+        try { await api(`/api/runs/${enc(S.run)}/do/dismiss`, { method: "POST", body: { text: it.alert } }); S.convKey = null; loadDetail(S.run, true); loadRuns(); }
         catch (e) { $("#sendError").textContent = e.message; }
       } }));
   }
@@ -870,6 +882,94 @@ function renderItem(it) {
 const QA = { draft: {}, editing: new Set(), saved: {}, open: new Set(), busy: new Set(), note: {} };
 const qaKey = (step, qid) => `${S.run}|${step}|${qid}`;
 function qaRedraw() { S.convKey = null; if (S.detail) renderConversation(S.detail); }
+
+const raPhase = { questions: "Needs answers", approval: "Awaiting approval", checking: "Verifying",
+  released: "Released", rejected: "Returned", invalid: "Not released", unavailable: "Status unavailable", legacy: "Historical review" };
+const raShort = { ...raPhase, questions: "Q&A", approval: "Review", legacy: "History", invalid: "Stopped" };
+function raKey(it, id = "") {
+  const b = it.binding;
+  return JSON.stringify([it.viewer, b.run, b.requirement, b.version, b.round, b.resume, id, it.answers[id]?.version || 0]);
+}
+
+function raReview(it) {
+  const b = it.binding, review = it.value?.review, phase = it.phase;
+  const row = (...kids) => el("div", { class: "ra-row" }, ...kids);
+  const tag = (text, tone = "") => el("span", { class: `tag ${tone}`, text });
+  const sub = (text) => el("span", { class: "muted small", text });
+  const title = row(el("strong", { text: "RA Verify" }), b && tag(b.ticket), el("span", { class: "spacer" }),
+    tag(raPhase[phase], phase === "released" ? "ok" : it.editable ? "wait" : ""));
+  const card = el("section", { class: `msg ra-review ra-${phase}` }, title);
+  if (!review) {
+    card.append(sub(({ legacy: "Read only · This run predates release tracking. Repeat CK1 before planning.",
+      invalid: "No valid conclusion. Check the failed step and repeat CK1.",
+      unavailable: "Could not confirm the review. Reload the run before taking action." })[phase] || "Checking requirements and code evidence…"));
+    return card;
+  }
+  const busy = QA.busy.has(raKey(it)), pending = it.questions.filter((q) => !it.answers[q.id]).length;
+  const editing = it.questions.some((q) => QA.editing.has(raKey(it, q.id)));
+  const approved = it.decisions.at(-1);
+  const heading = phase === "released" ? (approved.kind === "auto" ? "Automatically released" : `Approved by ${approved.by}`)
+    : phase === "questions" ? `${pending} required answer${pending === 1 ? "" : "s"} remaining`
+    : phase === "approval" ? (it.questions.length ? "Answers ready for review" : "Review the revised conclusion")
+    : phase === "rejected" ? `Returned by ${approved.by}` : raPhase[phase];
+  const caption = phase === "released" ? `${fmtTime(approved.at)} · CK3 can now be started separately.`
+    : phase === "rejected" || phase === "invalid" ? "No release. Repeat CK1 to verify a new requirement."
+    : phase === "checking" ? "Checking the approved version. CK3 is not released."
+    : it.questions.length ? "Approval sends these answers for verification. A new PASS still needs your approval."
+    : "The machine review passed. Only explicit approval releases this version for CK3.";
+  card.append(el("div", { class: "ra-summary" }, row(sub(`Machine · round ${b.round}`),
+    tag(review.verdict, review.verdict === "PASS" ? "ok" : "wait"), el("span", { class: "spacer" }),
+    it.questions.length ? sub(`${it.questions.length - pending} / ${it.questions.length} saved`) : null),
+    el("h3", { text: heading }), sub(caption),
+    it.questions.length ? el("progress", { max: it.questions.length, value: it.questions.length - pending }) : null));
+  const section = (label, lines) => lines.length ? el("div", { class: "ra-block" }, el("b", { text: label }),
+    lines.map((text) => el("div", { class: "pre", text }))) : null;
+  const evidence = el("details", { class: "ra-evidence", open: !it.questions.length || QA.open.has(raKey(it)) ? "" : null,
+    ontoggle: (e) => e.target.open ? QA.open.add(raKey(it)) : QA.open.delete(raKey(it)) },
+    el("summary", { text: `Review basis  ·  ${review.acceptance.length} ${review.acceptance.length === 1 ? "criterion" : "criteria"}  /  ${review.technical.length} code reference${review.technical.length === 1 ? "" : "s"}` }),
+    section("Scope", review.scope), section("Out of scope", review.excluded),
+    section("Acceptance", review.acceptance.map((a) => `${a.id}  ·  ${a.expected}  —  ${a.source}`)),
+    section("Code evidence", review.technical.map((f) => `${f.file}:${f.line}  ·  ${f.fact}`)),
+    section("Snapshot", [b.run, `Requirement  ${b.requirement}`, `Conclusion  ${b.version}`, `Code  ${it.value.preBase}`]));
+  card.append(evidence);
+  for (const decision of it.decisions.filter((d) => d.kind === "recheck")) {
+    card.append(el("details", { class: "ra-evidence", open: phase === "approval" ? "" : null },
+      el("summary", { text: `Round ${decision.binding.round} · answers approved by ${decision.by} · ${fmtTime(decision.at)}` }),
+      decision.answers.map((a) => section(a.question, [a.answer, `${a.by} · ${fmtTime(a.at)} · v${a.version}`]))));
+  }
+  for (const q of it.questions) card.append(qaCard(it, q, it.answers[q.id], it.editable));
+  if (it.editable) {
+    const decide = (action) => {
+      const message = action === "reject" ? "Return this review without releasing it?" : it.questions.length
+        ? "Approve these saved answers and run verification again? This does not release CK3."
+        : "Approve this PASS and release it for CK3? No downstream task will start.";
+      if (confirm(`${b.ticket} · round ${b.round} · revision ${b.revision}\n${message}`)) raSend(it, action);
+    };
+    card.append(row(el("button", { class: "ghost", text: "Return", disabled: busy ? "" : null, onclick: () => decide("reject") }),
+      sub(editing ? "Save or cancel edits first" : `Revision ${b.revision}`), el("span", { class: "spacer" }),
+      el("button", { class: "ra-approve", text: busy ? "Confirming…" : "Approve and continue",
+        disabled: busy || editing || pending ? "" : null, onclick: () => decide("approve") })));
+  } else if (["questions", "approval"].includes(phase)) card.append(sub("Read only · A run decider must approve."));
+  if (QA.note[b.run]) card.append(el("div", { class: "err", role: "alert", text: QA.note[b.run] }));
+  return card;
+}
+
+async function raSend(it, action, question = "") {
+  const { run } = it.binding, key = raKey(it), k = raKey(it, question);
+  const text = question ? (QA.draft[k] || "").trim() : "";
+  if (QA.busy.has(key)) return;
+  if (question && !text) { QA.note[k] = "Write the answer first."; qaRedraw(); return; }
+  delete QA.note[run]; QA.busy.add(key); qaRedraw();
+  try {
+    await api(`/api/runs/${enc(run)}/do/ra`, { method: "POST", signal: AbortSignal.timeout(22000),
+      body: { binding: it.binding, viewer: it.viewer, action, question, text } });
+    delete QA.draft[k]; delete QA.note[k]; QA.editing.delete(k);
+  } catch (e) { QA.note[run] = `Update not confirmed: ${e.message} Check the current revision.`; }
+  await loadDetail(run, true);
+  QA.busy.delete(key);
+  if (run === S.run) qaRedraw();
+  loadRuns();
+}
 
 // The answer to show: one just saved here, else the run's record, else what the document already held.
 function qaAnswer(it, q) {
@@ -905,7 +1005,7 @@ function questionsGate(it) {
 }
 
 function qaCard(it, q, ans, may) {
-  const k = qaKey(it.step, q.id);
+  const k = it.binding ? raKey(it, q.id) : qaKey(it.step, q.id);
   const editing = may && (!ans || QA.editing.has(k));
   const refs = Object.entries(q.refs || {}).map(([label, v]) => `${label} ${v}`).join(" · ");
   let detail = null;
@@ -925,18 +1025,20 @@ function qaCard(it, q, ans, may) {
         may ? el("button", { type: "button", class: "ghost small", text: "Edit", onclick: () => { QA.editing.add(k); QA.draft[k] ??= ans.text; qaRedraw(); } }) : null));
   } else body = el("div", { class: "qa-meta", text: "Not answered yet." });
   return el("div", { class: `qa-card${q.blocking && !ans ? " blocking" : ""}`, "data-q": q.id },
-    el("div", { class: "qa-head" }, el("span", { class: "qa-id", text: q.id }),
-      el("span", { class: `tag${q.blocking ? " wait" : ""}`, text: q.blocking ? "blocking" : "not blocking" }),
+    el("div", { class: "qa-head" }, el("span", { class: "qa-id", text: it.binding ? `${q.id.startsWith("G-") ? "Technical gap" : "Product question"} ${it.questions.indexOf(q) + 1}` : q.id }),
+      it.binding && ans ? null : el("span", { class: `tag${q.blocking ? " wait" : ""}`, text: q.blocking ? "blocking" : "not blocking" }),
       ans ? el("span", { class: "tag ok", text: ans.pending ? "saving…" : "answered" }) : null),
     el("div", { class: "qa-text", text: q.text }), refs ? el("div", { class: "qa-refs", text: refs }) : null, detail, body);
 }
 
 function qaForm(it, q, ans, k) {
-  const busy = QA.busy.has(k);
+  const busy = QA.busy.has(it.binding ? raKey(it) : k);
   const ta = el("textarea", { class: "qa-input", rows: "3", maxlength: "4000", "data-qkey": k, placeholder: "The answer, in the PM's words", disabled: busy ? "" : null });
   ta.value = QA.draft[k] ?? "";
   const note = el("span", { class: `qa-note${QA.note[k] ? " err" : ""}`, text: QA.note[k] || "" });
-  const save = el("button", { type: "button", class: "small", text: busy ? "Saving…" : "Save answer", disabled: busy ? "" : null, onclick: () => qaSave(it.step, q.id, k) });
+  if (it.binding) ta.placeholder = "Clarify this point and cite the source…";
+  const save = el("button", { type: "button", class: "small", text: busy ? "Saving…" : "Save answer", disabled: busy ? "" : null,
+    onclick: () => it.binding ? raSend(it, "answer", q.id) : qaSave(it.step, q.id, k) });
   ta.addEventListener("input", () => { QA.draft[k] = ta.value; if (QA.note[k]) { delete QA.note[k]; note.textContent = ""; } });
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save.click(); } });
   const cancel = ans ? el("button", { type: "button", class: "ghost small", text: "Cancel", onclick: () => { QA.editing.delete(k); delete QA.draft[k]; delete QA.note[k]; qaRedraw(); } }) : null;
@@ -954,7 +1056,7 @@ async function qaSave(step, qid, k) {
     delete QA.draft[k]; delete QA.note[k]; QA.editing.delete(k);
   } catch (e) { QA.note[k] = `Not saved: ${e.message}`; }
   QA.busy.delete(k);
-  if (run === S.run) { qaRedraw(); loadDetail(); }
+  if (run === S.run) { qaRedraw(); loadDetail(run, true); }
 }
 
 async function qaSendBack(it, answered, unsaved) {
@@ -975,11 +1077,12 @@ async function qaDecide(action, step) {
   try {
     await api(`/api/runs/${enc(S.run)}/do/${action}`, { method: "POST", body: { step, text: "" } });
     S.convKey = null;
-    await loadDetail(); loadRuns();
+    await loadDetail(S.run, true); loadRuns();
   } catch (e) { $("#sendError").textContent = `Not done: ${e.message}`; }
 }
 
 function renderComposer(d, target) {
+  if (d.ra && target.step === "ra-release") target = { mode: "ra" };
   S.target = target;
   const input = $("#input"), send = $("#sendBtn"), hint = $("#composerHint");
   // Anyone who sees the run's project answers, approves, cancels or re-runs it (deciders null). A run
@@ -1007,6 +1110,11 @@ function renderComposer(d, target) {
       : `${target.step} waits for your approval: ${target.missing}`;
     placeholder = "Approval note (optional). Recorded with the approval or rejection.";
     hint.textContent = asks ? "Each answer is saved on its own, in the questions above." : "Look at Changes before you decide.";
+    can = false;
+  } else if (target.mode === "ra") {
+    label = `RA Verify · ${raPhase[d.ra.phase]}`;
+    placeholder = d.ra.editable ? "Review and decide in the card above." : "Read only";
+    hint.textContent = "";
     can = false;
   } else if (target.mode === "busy") {
     label = `Running: ${target.running.join(", ") || "scheduling"}`;
@@ -1064,7 +1172,7 @@ async function sendMessage() {
     $("#input").value = ""; delete DRAFT[run];
     ATTACH[run] = []; renderAttachBar();
     S.convKey = null;
-    await loadDetail();
+    await loadDetail(S.run, true);
   } catch (e) { $("#sendError").textContent = `Not sent: ${e.message}`; }
   $("#sendBtn").textContent = "Send";
   $("#sendBtn").disabled = false;
@@ -1192,13 +1300,13 @@ async function decideApproval(action) {
     await api(`/api/runs/${enc(S.run)}/do/${action}`, { method: "POST", body: { step: S.target.step, text: $("#input").value } });
     $("#input").value = ""; delete DRAFT[S.run];
     S.convKey = null;
-    await loadDetail(); loadRuns();
+    await loadDetail(S.run, true); loadRuns();
   } catch (e) { $("#sendError").textContent = `Not done: ${e.message}`; }
 }
 
 async function cancelRun() {
   if (!S.run || !confirm(`Cancel run ${S.run}? Running steps are stopped.`)) return;
-  try { await api(`/api/runs/${enc(S.run)}/do/cancel`, { method: "POST", body: {} }); S.convKey = null; loadDetail(); loadRuns(); }
+  try { await api(`/api/runs/${enc(S.run)}/do/cancel`, { method: "POST", body: {} }); S.convKey = null; loadDetail(S.run, true); loadRuns(); }
   catch (e) { $("#sendError").textContent = `Not cancelled: ${e.message}`; }
 }
 
@@ -1225,6 +1333,7 @@ function stepKnowledge(run, i) {
 // as the conversation's box. The text survives a redraw and other tabs.
 const STEP_DRAFT = {};  // `${run}/${step}` -> text
 function stepAskBox(run, d, w) {
+  if (d.ra && w.step === "ra-release") return el("button", { text: "Open RA review", onclick: () => selectRun(run) });
   const approval = w.kind === "approval", k = `${run}/${w.step}`, deciders = (d.deciders || []).join(", ");
   const head = [el("h4", { text: approval ? "Waiting for your approval" : "Waiting for your reply" }), el("div", { class: "pre", text: w.text })];
   if (d.can_act === false) {
@@ -1243,7 +1352,7 @@ function stepAskBox(run, d, w) {
     try {
       await api(`/api/runs/${enc(run)}/do/${action}`, { method: "POST", body: { step: w.step, text } });
       delete STEP_DRAFT[k]; S.convKey = null;
-      await loadDetail(run); loadRuns();
+      await loadDetail(run, true); loadRuns();
     } catch (e) { note.textContent = `Not done: ${e.message}`; button.disabled = false; }
   };
   const button = (text, action, cls) => { const b = el("button", { type: "button", class: cls, text, onclick: () => act(action, b) }); return b; };
@@ -1476,6 +1585,7 @@ function panelConnect(key) {
   const box = $("#pbody");
   if (!key) { box.replaceChildren(); return; }
   const t = PANEL.tabs.find((x) => x.key === key);
+  if (!DETAIL.has(t.run)) loadDetail(t.run);
   const body = el("div", { class: `liveout${PANEL.wrap ? "" : " nowrap"}` },
     el("div", { class: "lo-meta", text: panelStatus(t) === "running" ? "Waiting for output…" : "Reading the output record… (output is kept 7 days; if there is none, click \"Full log\")" }));
   body.addEventListener("scroll", () => { PANEL.stick = body.scrollTop + body.clientHeight >= body.scrollHeight - 24; });
@@ -1818,6 +1928,8 @@ $("#cancelRunBtn").addEventListener("click", cancelRun);
 $("#resumeRunBtn").addEventListener("click", () => resumeRun(null));
 $("#continueRunBtn").addEventListener("click", () => continueRun());
 $("#projectFilter").addEventListener("change", (e) => { S.project = e.target.value; loadRuns(); });
+$("#runPrev").addEventListener("click", () => loadRuns(-1));
+$("#runNext").addEventListener("click", () => loadRuns(1));
 S.scope = store.get("myorch.runs.scope", "running") === "all" ? "all" : "running";
 $("#runScope").addEventListener("click", (e) => { const b = e.target.closest("[data-scope]"); if (b) setScope(b.dataset.scope); });
 S.mine = store.get("myorch.runs.mine", false) === true;
@@ -1825,7 +1937,11 @@ $("#runMine").classList.toggle("on", S.mine);
 $("#runMine").setAttribute("aria-pressed", String(S.mine));
 $("#runMine").addEventListener("click", () => setMine(!S.mine));
 let searchTimer = null;
-$("#runSearch").addEventListener("input", (e) => { clearTimeout(searchTimer); searchTimer = setTimeout(() => setSearch(e.target.value), 300); });
+$("#runSearch").addEventListener("input", (e) => {
+  pages.request?.abort();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => setSearch(e.target.value), 300);
+});
 document.querySelectorAll(".activity [data-view]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view, true)));
 $("#userBtn").addEventListener("click", () => toggle($("#userPanel")));
 $("#stInbox").addEventListener("click", () => showView("inbox"));
@@ -1890,19 +2006,21 @@ applySizes();
 // EventSource reconnects by itself and sends Last-Event-ID, so nothing is missed. A slow poll stays as a
 // safety net: runs started before the event-detail patch, and a run terminated from outside, write no events.
 
-const EVENT_KINDS = ["run_started", "question", "approval", "approval_reminder", "pr_opened", "run_finished",
+const EVENT_KINDS = ["run_started", "run_resumed", "question", "approval", "approval_reminder", "pr_opened", "run_finished",
   "step_started", "step_finished", "approval_progress", "loop_round", "replied", "changes_requested", "chain_started", "chain_blocked",
   "answered"];
 const LIVE = { timers: {}, ok: false };
 function liveSoon(key, fn, ms) { clearTimeout(LIVE.timers[key]); LIVE.timers[key] = setTimeout(fn, ms); }
-const watched = (run) => run === S.run || EXP.has(run) || TABS.list.some((t) => t.run === run) || PANEL.tabs.some((t) => t.run === run);
+const watched = (run) => run === S.run || (EXP.has(run) && runOf(run)) ||
+  (PANEL.open && PANEL.tabs.some((t) => t.key === PANEL.active && t.run === run));
 function connectLive(after) {
   if (!window.EventSource) return;
   const es = new EventSource(`/channel/events?after=${after}`);
   const on = (m) => {
     let e = null;
     try { e = JSON.parse(m.data); } catch { return; }
-    if (e.run_id && watched(e.run_id)) liveSoon(`detail:${e.run_id}`, () => loadDetail(e.run_id), 120);
+    if (e.run_id && watched(e.run_id)) liveSoon(`detail:${e.run_id}`, () => loadDetail(e.run_id, true), 120);
+    else if (e.run_id) DETAIL.delete(e.run_id);
     window.onLiveEvent?.(e);  // me.js: a run of yours finished
     liveSoon("runs", loadRuns, 400);
     if (e.run_id === S.run && e.kind === "step_finished") {
@@ -1924,14 +2042,15 @@ function connectLive(after) {
   if (store.get("myorch.side", "on") === "off") document.body.classList.add("side-off");
   $("#work").classList.toggle("panel-off", !PANEL.open);
   $("#panelBtn").classList.toggle("on", PANEL.open);
-  restoreTabs();
+  restoreTabs(new URLSearchParams(location.hash.slice(1)).get("run"));
   if (applyHash()) BOOT.picked = true;
   else if (TABS.list.length) BOOT.picked = true;
   else showPane(null);
   renderPanel();
-  for (const t of PANEL.tabs) if (!DETAIL.has(t.run)) loadDetail(t.run).then(renderPanelBar);
   loadRuns();
   connectLive(seq);
   setInterval(loadRuns, 30000);  // safety net, see above
-  setInterval(() => { if (S.run && (!LIVE.ok || S.detail?.source === "engine")) loadDetail(); }, 5000);
+  setInterval(() => {
+    if (!document.hidden && S.run && (S.retryDetail || (ACTIVE.has(S.detail?.status) && (!LIVE.ok || S.detail.source === "engine")))) loadDetail();
+  }, 5000);
 })();

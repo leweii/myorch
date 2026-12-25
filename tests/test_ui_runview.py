@@ -100,8 +100,17 @@ class FakeRelay:
     async def runs(self, limit, *, include_active=False):
         return [{"run_id": "r1", "status": "RUNNING", **STARTED[2]}]
 
+    async def run_status(self, run_id):
+        return "RUNNING"
+
+    async def activity_events(self, ids):
+        return {rid: [e for e in self.evs if e.run_id == rid] for rid in ids}
+
     async def read_file(self, run_id, rel):
         return {".myorch/flow.yaml": FLOW, "docs/external/request.md": "# Original request (from web)\n\nNote\n\nAdd a feature to the blog"}.get(rel)
+
+    async def read_texts(self, run_id, paths):
+        return [await self.read_file(run_id, path) for path in paths]
 
     async def reply(self, *a, **kw):
         self.calls.append(("reply", a, kw))

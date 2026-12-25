@@ -20,17 +20,19 @@ import re
 import secrets
 import threading
 from collections.abc import AsyncIterator, Callable
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from myorch.attachments import ATTACH_DIR
 from myorch.channels.model import ChannelsConfig, load_config
+from myorch.core import ra
 from myorch.core.inputs import label_matches
 from myorch.engines.temporal import client as tc
 from myorch.flowfile import renamed_flow
-from myorch.runs import flow_inputs_of, inherited_labels, label_index, run_labels, started_lookup
+from myorch.runs import flow_inputs_of, inherited_labels, label_index, referenced_runs, run_labels, started_lookup
 from myorch.storage.base import run_dir, step_dir
-from myorch.storage.events import EventLog, LoggedEvent, OutputChunk
+from myorch.storage.events import ACTIVITY_KINDS, EventLog, LoggedEvent, OutputChunk
 
 class NotAllowed(ValueError):
     """The person may not act on this run: not one of their projects, or (without sign-in) not its
@@ -45,6 +47,8 @@ log = logging.getLogger(__name__)
 REQUEST_FILE = "docs/external/request.md"
 FOLLOW_INTERVAL = 0.5  # seconds between event-log reads while an adapter follows the log
 SEARCH_ENGINE_RUNS = 5000  # a search looks up the engine status of this many newest runs
+ARCHIVE_START = 2**63 - 1  # exclusive upper bound for SQLite event sequence numbers
+RunCursor = bytes | int | None  # Temporal token, archive sequence, or first page
 # The engine status of a run Temporal no longer keeps, from its run_finished event.
 ENDED_STATUS = {"succeeded": "COMPLETED", "rejected": "COMPLETED", "failed": "FAILED", "cancelled": "CANCELED"}
 
@@ -96,13 +100,18 @@ class Relay:
 
     # ---- what a person sees (channels/people.py) ------------------------------------------
 
-    async def project_of(self, run_id: str) -> str | None:
+    async def started(self, run_id: str) -> dict[str, Any] | None:
+        return await asyncio.to_thread(started_lookup(self.events_log), check_run_id(run_id))
+
+    async def project_of(self, run_id: str, *, recorded_only: bool = False) -> str | None:
         """The run's project ("" for none); None when the run is not known (yet)."""
         if run_id in self._projects:
             return self._projects[run_id]
-        started = await asyncio.to_thread(started_lookup(self.events_log), check_run_id(run_id))
+        started = await self.started(run_id)
         project = (started or {}).get("project")
         if started is None:  # just started, run_started not written yet: the engine knows
+            if recorded_only:
+                return None
             try:
                 state = await tc.get_status(self.client, run_id)
             except Exception:  # no such run
@@ -116,11 +125,11 @@ class Relay:
     def sees_project(self, person: str, project: str | None) -> bool:
         return self.directory is None or self.directory.visible(person, project or None)
 
-    async def sees_run(self, run_id: str, person: str) -> bool:
+    async def sees_run(self, run_id: str, person: str, *, recorded_only: bool = False) -> bool:
         """Whether the person may see the run at all: its project is one of theirs (admins: every run)."""
         if self.directory is None or self.directory.visible_projects(person) is None:
             return True
-        project = await self.project_of(run_id)
+        project = await self.project_of(run_id, recorded_only=recorded_only)
         return project is not None and self.directory.visible(person, project or None)
 
     # ---- who ---------------------------------------------------------------------------
@@ -168,6 +177,83 @@ class Relay:
                  "AND ExecutionStatus = 'Running'")
         return {wf.id async for wf in self.client.list_workflows(query)}
 
+    def _run_summaries(self, ids: list[str], label: str | None) -> list[dict[str, Any]]:
+        events = self.events_log.run_events(ids, ("run_started", "run_finished", "run_resumed", "pr_opened"))
+        starts = {rid: next((e.data for e in evs if e.kind == "run_started"), {}) for rid, evs in events.items()}
+        refs = {ref for rid, d in starts.items() for ref in referenced_runs(rid, d.get("inputs") or {})} - starts.keys()
+        if refs:
+            starts.update({rid: evs[0].data for rid, evs in self.events_log.run_events(list(refs), ("run_started",)).items() if evs})
+        # Resolve a project-specific declaration once per batch, never across edits.
+        declared = lru_cache(maxsize=None)(flow_inputs_of(self.config_dir / "flows", self.kb_root))
+        rows = []
+        for rid, evs in events.items():
+            d = starts[rid]
+            labels = run_labels(rid, d, starts.get, declared)
+            if label and not label_matches(label, rid, labels):
+                continue
+            row = {k: d[k] for k in ("flow", "role", "project", "initiator", "requested_at", "inputs") if k in d}
+            row.update(run_id=rid, labels=labels, status="UNKNOWN")
+            for e in evs:
+                if e.kind == "run_finished":
+                    row["status"] = ENDED_STATUS.get(e.data.get("status"), "UNKNOWN")
+                elif e.kind == "run_resumed":
+                    row["status"] = "UNKNOWN"
+                elif e.kind == "pr_opened" and e.data.get("url"):
+                    row["pr_url"] = e.data["url"]
+            rows.append(row)
+        return rows
+
+    async def run_batch(self, start: RunCursor, size: int, running: bool,
+                        label: str | None) -> tuple[list[dict[str, Any]], dict[str, int], RunCursor]:
+        """Temporal's native order, then starts no longer in visibility, in reverse log order.
+        Return raw positions alongside hits so a filtered page can stop inside either batch."""
+        if isinstance(start, int):
+            starts = await asyncio.to_thread(self.events_log.starts_before, start, size)
+            positions = {rid: seq for seq, rid in starts}
+            rows = await asyncio.to_thread(self._run_summaries, list(positions), label)
+            retained = await tc.latest_runs(self.client, [r["run_id"] for r in rows])
+            return ([r for r in rows if r["run_id"] not in retained], positions,
+                    starts[-1][0] if len(starts) == size else None)
+
+        batch, token = await tc.run_batch(self.client, start, size, running)
+        current, positions = {}, {}
+        for i, wf in enumerate(batch, 1):
+            if wf.id in current:
+                continue
+            current[wf.id] = wf
+            positions[wf.id] = i
+        rows = await asyncio.to_thread(self._run_summaries, list(current), label)
+        # Only matching IDs need a cross-page check for a newer execution.
+        if not running and start is not None and rows:
+            latest = await tc.latest_runs(self.client, [r["run_id"] for r in rows])
+            rows = [r for r in rows if (rid := r["run_id"]) not in latest or latest[rid].run_id == current[rid].run_id]
+        for row in rows:
+            wf = current[row["run_id"]]
+            row["status"] = wf.status.name if wf.status else "UNKNOWN"
+        return rows, positions, token if token or running else ARCHIVE_START
+
+    async def run_boundary(self, start: RunCursor, position: int, running: bool, rid: str) -> RunCursor:
+        if isinstance(start, int):
+            return position
+        # Visibility tokens only mark batch ends. Ask for just the consumed prefix once.
+        prefix, token = await tc.run_batch(self.client, start, position, running)
+        if not prefix or prefix[-1].id != rid:
+            raise ValueError("The run list changed while paging. Please retry.")
+        return token if token or running else ARCHIVE_START
+
+    async def run_status(self, run_id: str) -> str | None:
+        wf = (await tc.latest_runs(self.client, [check_run_id(run_id)])).get(run_id)
+        return wf.status.name if wf and wf.status else None
+
+    async def waiting_events(self, alerts: set[str], active: set[str]) -> dict[str, list[LoggedEvent]]:
+        ids = (set(await asyncio.to_thread(self.events_log.wait_candidates)) | alerts) - active
+        latest = await tc.latest_runs(self.client, sorted(ids))
+        return await self.activity_events(sorted(active | {rid for rid, w in latest.items()
+                                                            if w.status and w.status.name == "RUNNING"}))
+
+    async def activity_events(self, ids: list[str]) -> dict[str, list[LoggedEvent]]:
+        return await asyncio.to_thread(self.events_log.run_events, ids, ACTIVITY_KINDS)
+
     async def runs(self, limit: int = 60, label: str | None = None, *, include_active: bool = False) -> list[dict[str, Any]]:
         """Recent runs: what each run_started event said, with the engine's status and the run's labels
         (myorch/runs.py). The status comes from Temporal because a run terminated from outside (temporal
@@ -177,7 +263,8 @@ class Relay:
         `label`: only runs with this label (any case), or whose id contains it. The whole log is searched
         before `limit` applies."""
         started, ended, prs = await asyncio.to_thread(self._started_events)
-        labels = label_index(started, flow_inputs_of(self.config_dir / "flows", self.kb_root))
+        declared = lru_cache(maxsize=None)(flow_inputs_of(self.config_dir / "flows", self.kb_root))
+        labels = await asyncio.to_thread(label_index, started, declared)
 
         def row(rid: str, status: str) -> dict[str, Any]:
             return {"run_id": rid, "status": status, **started.get(rid, {}), "labels": labels.get(rid, []),
@@ -406,6 +493,18 @@ class Relay:
     async def approve(self, run_id: str, step: str, *, via: str, account: str) -> None:
         await tc.approve(self.client, run_id, step, await self.decider(run_id, via=via, account=account))
 
+    async def decide_ra(self, run_id: str, body: dict, *, via: str, account: str) -> None:
+        person = await self.decider(run_id, via=via, account=account)
+        if body.get("viewer") != account:
+            raise NotAllowed("Signed-in user changed. Reload the review.")
+        fields = {k: v for k, v in body.items() if k != "viewer"}
+        if "by" in fields:
+            raise NotAllowed("The server supplies the reviewer identity")
+        cmd = ra.Command.model_validate({**fields, "by": person})
+        if cmd.binding.run != run_id:
+            raise ValueError("RA review belongs to another run")
+        await tc.decide_ra(self.client, cmd)
+
     async def reject(self, run_id: str, step: str, *, via: str, account: str) -> None:
         await tc.reject(self.client, run_id, step, await self.decider(run_id, via=via, account=account))
 
@@ -432,6 +531,10 @@ class Relay:
 
     async def read_file(self, run_id: str, rel: str) -> str | None:
         return await asyncio.to_thread(self.store.read_file, f"{run_dir(check_run_id(run_id))}/{safe_rel(rel)}")
+
+    async def read_texts(self, run_id: str, paths: list[str]) -> list[str | None]:
+        root = run_dir(check_run_id(run_id))
+        return await asyncio.to_thread(self.store.read_texts, [f"{root}/{safe_rel(p)}" for p in paths])
 
     async def read_bytes(self, run_id: str, rel: str, max_bytes: int) -> bytes | None:
         return await asyncio.to_thread(self.store.read_bytes, f"{run_dir(check_run_id(run_id))}/{safe_rel(rel)}", max_bytes)

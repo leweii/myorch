@@ -40,8 +40,10 @@ from myorch.channels.http import HUMAN_ONLY
 from myorch.channels.http import allowed_hosts as channel_allowed_hosts
 from myorch.channels.http import labels_of
 from myorch.channels.relay import NotAllowed
+from myorch.core import ra
+from myorch.ui import runview
 from myorch.ui.flowgraph import FlowDefs
-from myorch.ui.service import Service, image_type
+from myorch.ui.service import ReadUnavailable, Service, image_type
 
 STATIC = Path(__file__).parent / "static"
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
@@ -198,24 +200,55 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                 return err(str(e))
             return JSONResponse({"run_id": run_id})
         q = req.query_params
-        data = await svc.runs(limit=int(q.get("limit", 60)), project=q.get("project") or None,
-                              label=q.get("label") or q.get("q") or None, mine=q.get("mine") == "1")
-        if watchdog is not None:  # steps that are alive but not getting anywhere (myorch/watchdog.py)
+        filters = dict(project=q.get("project") or None, label=q.get("label") or q.get("q") or None,
+                       mine=q.get("mine") == "1")
+        alerts = watchdog.alerts() if watchdog is not None else []
+        paged = "cursor" in q or "scope" in q
+        try:
+            limit = int(q.get("limit", 20 if paged else 60))
+        except ValueError:
+            return err("Expected an integer limit.")
+        if paged:
+            try:
+                data = await svc.run_page(limit=limit, cursor=q.get("cursor", ""), scope=q.get("scope", "all"),
+                                          alerts=alerts, choices=q.get("choices") == "1", **filters)
+            except ValueError as e:
+                return err(str(e))
+            live = data.pop("_live", {})
+        else:
+            data = await svc.runs(limit=limit, **filters)
             live = {r["run_id"]: r for r in data["runs"] if r["status"] == "RUNNING"}
+        if alerts and live:  # steps that are alive but not getting anywhere (myorch/watchdog.py)
             data["inbox"] += [{"kind": "watchdog", "run_id": a["run_id"], "step": a["instance"], "alert": a["id"],
                                "text": f"{a['label']}: {a['reason']}", "project": live[a["run_id"]].get("project"),
-                               "flow": live[a["run_id"]].get("flow")} for a in watchdog.alerts() if a["run_id"] in live]
+                               "flow": live[a["run_id"]].get("flow")} for a in alerts if a["run_id"] in live]
         return JSONResponse(data)
+
+    async def waiting(req: Request) -> Response:
+        """Waiting-step hints for the CLI's already listed running IDs."""
+        ids = req.query_params.get("runs", "").split(",")
+        if len(ids) > 50 or not all(RUN_ID_TEXT.fullmatch(rid) for rid in ids):
+            return err("Expected 1-50 run IDs.")
+        result = {}
+        for rid, evs in (await relay.activity_events(ids)).items():
+            view = runview.activity(evs)
+            if svc.sees(view["mandate"].get("project")) and svc.can_act(view):
+                result[rid] = [w["step"] for w in view["waiting"]]
+        return JSONResponse(result)
 
     async def run_detail(req: Request) -> Response:
         rid = req.path_params["rid"]
         try:
+            if req.query_params.get("summary") == "1":
+                started = await relay.started(rid)
+                if started is None:
+                    return err("The run does not exist or has not started yet.", 404)
+                return JSONResponse({"run_id": rid, "initiator": started.get("initiator")})
             d = await svc.run_detail(rid)
         except ValueError as e:
             return err(str(e))
         if not d:
-            why = svc.state_errors.pop(rid, "")
-            return err(f"Cannot read the state of this run: {why}" if why else "The run does not exist or has not started yet.", 404)
+            return err("The run does not exist or has not started yet.", 404)
         from myorch.core.flow import role_of
 
         d["role"] = role_of(d.get("flow") or "", d.get("role"))  # what the flow does: the page decides by role
@@ -230,6 +263,11 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                 items.append({"kind": "watchdog", "step": a["instance"], "alert": a["id"], "label": a["label"],
                               "reason": a["reason"], "evidence": a["evidence"], "at": a["at"]})
         d["can_request_changes"] = svc.can_request_changes
+        if d["flow"] == ra.FLOW:
+            d["ra"] = await svc.ra_detail(rid, d)
+            d["ra"]["viewer"] = svc.user
+            d["ra"]["editable"] = (d["status"] == "running" and acting_kind() != "token" and svc.can_act(d)
+                                  and d["ra"]["phase"] in ("questions", "approval"))
         deciders = svc.deciders(d)
         d["deciders"], d["can_act"] = sorted(deciders) if deciders is not None else None, svc.can_act(d)
         return JSONResponse(d)
@@ -239,10 +277,14 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         rid, action = req.path_params["rid"], req.path_params["action"]
         b = await body_of(req)
         step, text = str(b.get("step") or ""), str(b.get("text") or "")
+        if action == "ra" and acting_kind() == "token":
+            return err("Sign in to the console to answer or decide a review.", 403)
         if action in HUMAN_ONLY and acting_kind() == "token":
             return err(f"A personal token cannot {action}: sign in to the console, or use Slack.", 403)
         try:
-            if action == "reply":
+            if action == "ra":
+                await relay.decide_ra(rid, b, via="web", account=svc.user)
+            elif action == "reply":
                 files = [f if isinstance(f, dict) else str(f) for f in [*(b.get("files") or []), *(b.get("images") or [])]]
                 if not text.strip() and not files:
                     return err("The reply cannot be empty.")
@@ -415,7 +457,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         return JSONResponse(d)
 
     async def flows(_: Request) -> Response:
-        return JSONResponse(svc.flows())
+        return JSONResponse(await asyncio.to_thread(svc.flows))
 
     async def projects(req: Request) -> Response:
         if req.method == "POST":
@@ -425,7 +467,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
                 return JSONResponse(await svc.create_project(await body_of(req)))
             except (ValueError, RuntimeError, FileNotFoundError) as e:
                 return err(str(e))
-        return JSONResponse(svc.projects())
+        return JSONResponse(await asyncio.to_thread(svc.projects))
 
     async def templates(_: Request) -> Response:
         if (denied := admin_only()) is not None:
@@ -600,6 +642,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         Route("/", index),
         Route("/api/meta", meta),
         Route("/api/runs", runs, methods=["GET", "POST"]),
+        Route("/api/waiting", waiting),
         Route("/api/runs/{rid}", run_detail),
         Route("/api/runs/{rid}/do/{action:str}", act, methods=["POST"]),
         Route("/api/runs/{rid}/attachments", attach, methods=["POST"]),
@@ -630,7 +673,10 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
         Route("/api/admin/people/{person}/{op:str}", admin_person, methods=["POST"]),
         Mount("/static", app=StaticFiles(directory=STATIC)),
     ]
-    app = Starlette(routes=routes)
+    async def unavailable(_: Request, exc: ReadUnavailable) -> Response:
+        return JSONResponse({"error": str(exc)}, status_code=503, headers={"Retry-After": "5"})
+
+    app = Starlette(routes=routes, exception_handlers={ReadUnavailable: unavailable})
     allowed_hosts = channel_allowed_hosts(port)
 
     class Guard:
@@ -651,7 +697,7 @@ def create_app(*, client, store, config: Path, kb_root: Path, data_root: Path, p
             m = RUN_ROUTE.match(path)  # the path is already decoded: the id checked is the id the route gets
             if m:
                 try:
-                    seen = await relay.sees_run(m.group(1), relay.person("web", svc.user))
+                    seen = await relay.sees_run(m.group(1), relay.person("web", svc.user), recorded_only=method == "GET")
                 except ValueError:  # not a run id at all
                     seen = False
                 if not seen:

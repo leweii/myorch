@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field, PrivateAttr
 from myorch.core.expr import evaluate
 from myorch.core.flow import Flow, Loop, Step, load_flow, render_template
 from myorch.core.manifest import Manifest, Question
+from myorch.core.ra import Decision
 from myorch.core.types import StepResult
 
 InstanceStatus = Literal[
@@ -267,6 +268,8 @@ class RunState(BaseModel):
     # opens, and the answers given so far. Answers are kept by question id across visits.
     questions: dict[str, list[GateQuestion]] = Field(default_factory=dict)
     answers: dict[str, dict[str, AnswerRecord]] = Field(default_factory=dict)
+    ra_decisions: list[Decision] = Field(default_factory=list)
+    ra_receipts: list[str] = Field(default_factory=list)
 
     _flow: Flow | None = PrivateAttr(default=None)
 

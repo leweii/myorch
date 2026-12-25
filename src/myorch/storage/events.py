@@ -16,6 +16,9 @@ from typing import Any
 
 from pydantic import BaseModel
 
+ACTIVITY_KINDS = ("run_started", "run_resumed", "run_finished", "step_started", "step_finished", "question", "approval",
+                  "approval_progress", "loop_round", "changes_requested")
+
 
 class LoggedEvent(BaseModel):
     seq: int
@@ -39,6 +42,8 @@ CREATE TABLE IF NOT EXISTS events (
   UNIQUE (run_id, key)
 );
 CREATE INDEX IF NOT EXISTS events_run ON events (run_id, seq);
+CREATE INDEX IF NOT EXISTS events_starts ON events (seq, run_id) WHERE kind = 'run_started';
+CREATE INDEX IF NOT EXISTS events_waits ON events (run_id, seq) WHERE kind IN ('question', 'approval');
 CREATE TABLE IF NOT EXISTS output (
   seq    INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id TEXT NOT NULL,
@@ -97,6 +102,18 @@ class EventLog:
         return [LoggedEvent(seq=r[0], run_id=r[1], key=r[2], kind=r[3], step=r[4], at=r[5], data=json.loads(r[6]))
                 for r in rows]
 
+    def ra_phases(self, ids: list[str]) -> dict[str, str]:
+        """Latest compact review event per visible run, without reading questions or answers."""
+        phases = {}
+        with self._db() as db:
+            for i in range(0, len(ids), 500):
+                batch = ids[i:i + 500]
+                query = (f"SELECT run_id, data FROM events WHERE kind = 'ra_phase' "
+                         f"AND run_id IN ({','.join('?' * len(batch))}) ORDER BY seq")
+                for rid, data in db.execute(query, batch):
+                    phases[rid] = json.loads(data)["phase"]
+        return phases
+
     def read_kind(self, kind: str, since: float = 0.0) -> list[LoggedEvent]:
         """Every event of one kind written after `since` (a time), oldest first."""
         with self._db() as db:
@@ -104,6 +121,37 @@ class EventLog:
                               (kind, since)).fetchall()
         return [LoggedEvent(seq=r[0], run_id=r[1], key=r[2], kind=r[3], step=r[4], at=r[5], data=json.loads(r[6]))
                 for r in rows]
+
+    def starts_before(self, before: int, limit: int) -> list[tuple[int, str]]:
+        """The first start of each run, newest first. seq is stable even for simultaneous starts."""
+        with self._db() as db:
+            return db.execute("""
+                SELECT seq, run_id FROM events e WHERE kind = 'run_started' AND seq < ?
+                AND NOT EXISTS (SELECT 1 FROM events p WHERE p.run_id = e.run_id
+                                AND p.kind = 'run_started' AND p.seq < e.seq)
+                ORDER BY seq DESC LIMIT ?""", (before, limit)).fetchall()
+
+    def wait_candidates(self) -> list[str]:
+        """Only runs with a question or approval since their last finish."""
+        with self._db() as db:
+            return [r[0] for r in db.execute("""
+                SELECT DISTINCT run_id FROM events e WHERE kind IN ('question', 'approval')
+                AND NOT EXISTS (SELECT 1 FROM events f WHERE f.run_id = e.run_id
+                                AND f.seq > e.seq AND f.kind = 'run_finished')""")]
+
+    def run_events(self, ids: list[str], kinds: tuple[str, ...]) -> dict[str, list[LoggedEvent]]:
+        """Read a batch in one query, without separate lookups per run."""
+        out: dict[str, list[LoggedEvent]] = {rid: [] for rid in ids}
+        with self._db() as db:
+            for i in range(0, len(ids), 500):
+                batch = ids[i:i + 500]
+                query = (f"SELECT seq, run_id, key, kind, step, at, data FROM events "
+                         f"WHERE run_id IN ({','.join('?' * len(batch))}) "
+                         f"AND kind IN ({','.join('?' * len(kinds))}) ORDER BY run_id, seq")
+                for seq, rid, key, kind, step, at, data in db.execute(query, [*batch, *kinds]):
+                    out[rid].append(LoggedEvent(seq=seq, run_id=rid, key=key, kind=kind, step=step,
+                                                at=at, data=json.loads(data)))
+        return out
 
     # ---- live output -------------------------------------------------------------------
     # A separate table: a step can write thousands of lines, and the readers of `events` (run lists,

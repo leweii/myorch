@@ -2,6 +2,8 @@
 # Docs: https://leweii.github.io/myorch/workflows/#fragments--qa-requirement
 fragment: qa-requirement
 description: Reads the ticket, UI sub-tasks, PM comments and linked documents into docs/qa/input/requirement/
+params:
+  snapshot: {type: string, default: normal, enum: [normal, pin, refresh]}
 
 item:
   harness: script
@@ -15,11 +17,20 @@ item:
     qa="$MYORCH_WORKSPACE/project/qa"
     [ -f "$qa/config.json" ] || { echo "The project pack has no qa/ (project/qa/config.json): this flow cannot run for it." >&2; exit 1; }
     export QA_JIRA_URL="{{project.jira.url}}" QA_JIRA_KEY="{{project.jira.key}}" QA_JIRA_AUTH="{{project.jira.auth}}" QA_JIRA_EMAIL="{{project.jira.email}}"
-    python3 "$qa/bin/requirement.py" "$MYORCH_WORKSPACE/docs/qa/input/requirement" > /tmp/req.json
-    python3 - <<'PY'
-    import json
+    root="$MYORCH_WORKSPACE/docs/qa"
+    if [ "{{params.snapshot}}" = refresh ]; then root=$(mktemp -d); fi
+    python3 "$qa/bin/requirement.py" "$root/input/requirement" > /tmp/req.json
+    python3 - "$root" "$qa/bin" <<'PY'
+    import json, sys
+    from pathlib import Path
     r = json.load(open("/tmp/req.json"))
+    outputs = {"key": r["key"], "title": r["title"], "status": r["status"]}
+    if "{{params.snapshot}}" != "normal":
+        sys.path.insert(0, sys.argv[2])
+        import verified
+        ticket, outputs["requirement"] = verified.requirement(Path(sys.argv[1]))
+        verified.require(ticket == r["key"], "wrong requirement ticket")
     ui = ", ".join(u["key"] for u in r["ui_subtasks"]) or "none"
     json.dump({"status": "ok", "summary": f"{r['key']} {r['title']}: {len(r['ui_subtasks'])} UI sub-task(s) ({ui}), {r['pm_comments']} PM comment(s)",
-               "files": [], "outputs": {"key": r["key"], "title": r["title"], "status": r["status"]}}, open("/sandbox/out/manifest.json", "w"), ensure_ascii=False)
+               "files": [], "outputs": outputs}, open("/sandbox/out/manifest.json", "w"), ensure_ascii=False)
     PY

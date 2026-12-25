@@ -110,14 +110,17 @@ def _print_state(state) -> None:
                     _print_instance(state, inst, "  ")
 
 
-async def _run_records(client, store) -> list:
-    """Every run with a Mandate, newest first, with its engine status and PR (myorch.runs)."""
+async def _run_records(client, store, ids: list[str] | None = None) -> list:
+    """Mandates newest first, with PR and (unless selecting a batch with known statuses) engine status."""
     import asyncio
 
     from myorch.engines.temporal import client as tc
     from myorch.runs import RunRecord
 
-    raw, statuses = await asyncio.gather(asyncio.to_thread(store.run_records), tc.list_runs(client, 1000))
+    if ids is None:
+        raw, statuses = await asyncio.gather(asyncio.to_thread(store.run_records), tc.list_runs(client, 1000))
+    else:
+        raw, statuses = await asyncio.to_thread(store.run_records, ids), []
     status = dict(statuses)
     out = []
     for run_id, mandate, pr in raw:
@@ -133,6 +136,33 @@ async def _run_records(client, store) -> list:
         rec.status = status.get(run_id, "UNKNOWN")
         out.append(rec)
     return sorted(out, key=lambda r: r.requested_at, reverse=True)
+
+
+async def _waiting_steps(data_root: Path, ids: list[str]) -> dict[str, list[str]]:
+    """Read waiting hints in batches, never a consistent workflow query per list row."""
+    from myorch.channels.claude_code import Myorch
+    from myorch.storage.events import ACTIVITY_KINDS, HttpEventLog, open_event_log
+    from myorch.ui.runview import activity
+
+    if not ids:
+        return {}
+    log = open_event_log(data_root)
+    if not isinstance(log, HttpEventLog):
+        events = await asyncio.to_thread(log.run_events, ids, ACTIVITY_KINDS)
+        return {rid: [w["step"] for w in activity(evs)["waiting"]] for rid, evs in events.items()}
+    import aiohttp
+
+    api = Myorch(log.url)
+    try:
+        hints = {}
+        for i in range(0, len(ids), 50):
+            hints.update(await asyncio.wait_for(api.get("/api/waiting", runs=",".join(ids[i:i + 50])), 5))
+        return hints
+    except (aiohttp.ClientError, RuntimeError, TimeoutError, ValueError) as e:
+        print(f"Waiting steps unavailable: {e or type(e).__name__}", file=sys.stderr)
+        return {}
+    finally:
+        await api.close()
 
 
 def _with_labels(records: list, flows_dir: Path, kb_root: Path | None = None) -> list:
@@ -642,14 +672,12 @@ async def _main(args: argparse.Namespace) -> int:
             records = [r for r in records
                        if (not args.project or r.project == args.project) and (not args.flow or r.flow == args.flow)
                        and all(label_matches(q, r.run_id, r.labels) for q in args.label)]
-            for r in records[: args.limit]:
+            shown = records[: args.limit]
+            pending = await _waiting_steps(data_root, [r.run_id for r in shown if r.status == "RUNNING"])
+            for r in shown:
                 hint = r.pr_url or (r.source if r.source.startswith("http") else "")
-                if r.status == "RUNNING":
-                    st = await tc.get_status(client, r.run_id)
-                    if st is not None:
-                        waiting = [i.id for i in st.instances.values() if i.status in ("waiting_input", "waiting_approval")]
-                        waiting += [lp.id for lp in st.loops.values() if lp.status == "waiting_input"]
-                        hint = f"waiting on you: {', '.join(waiting)}" if waiting else hint
+                if waiting := pending.get(r.run_id):
+                    hint = f"waiting on you: {', '.join(waiting)}"
                 when = _local_time(r.requested_at)
                 tags = ",".join(r.labels) or "-"
                 print(f"{when}  {(r.project or '-'):<9} {r.flow:<12} {r.status:<10} {r.run_id:<34} {tags:<12} {hint}")
